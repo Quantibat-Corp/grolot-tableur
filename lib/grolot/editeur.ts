@@ -160,13 +160,29 @@ function rgb(builder: any, valeur: string): any {
   return builder.CreateColorFromRGB((n >> 16) & 255, (n >> 8) & 255, n & 255);
 }
 
-/** Écrit une cellule (valeur ou formule, puis style complet) ; ``null`` la vide. */
-export function ecrireCellule(builder: any, sheet: any, ligne: number, colonne: number, cellule: CelluleLue | null) {
+/** Séparateur décimal de la langue de l'éditeur, avec lequel il lit une saisie. */
+export function separateurDecimal(win: any): string {
+  return win?.AscCommon?.g_oDefaultCultureInfo?.NumberDecimalSeparator || '.';
+}
+
+/**
+ * Écrit une cellule (valeur ou formule, puis style complet) ; ``null`` la vide. Un nombre est écrit comme on
+ * le saisirait (17,5 en français) : sinon l'éditeur garde « 17.5 » comme du texte, ignoré par les formules.
+ */
+export function ecrireCellule(
+  builder: any,
+  sheet: any,
+  ligne: number,
+  colonne: number,
+  cellule: CelluleLue | null,
+  separateur = '.',
+) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
   range.Clear();
   if (!cellule) return;
   if (cellule.f) range.SetValue(cellule.f);
-  else if (cellule.v !== '') range.SetValue(cellule.t === 'n' ? Number(cellule.v) : cellule.v);
+  else if (cellule.v !== '')
+    range.SetValue(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
   const s = cellule.s || {};
   if (s.nf) range.SetNumberFormat(s.nf);
   if (s.b) range.SetBold(true);

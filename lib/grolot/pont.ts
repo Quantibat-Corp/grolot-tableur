@@ -4,16 +4,27 @@
 //   sheet:snapshot -> sheet:snapshot-ready { feuilles } : contenu du fichier ouvert, pour créer le classeur ;
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
-//   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente.
+//   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente ;
+//   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée.
 // Message émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur.
 
 import { aligner, appliquer, type Instantane } from './application';
+import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
 import { Ombre, type Operation, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 
 const DELAI = 400;
+/** Attente du classeur : `document:opened` part avant la fin du chargement du fichier par l'éditeur. */
+const ATTENTE_CLASSEUR = 90_000;
+const SONDE_CLASSEUR = 100;
+
+async function classeurCharge(): Promise<void> {
+  const limite = Date.now() + ATTENTE_CLASSEUR;
+  await waitForDocumentContentReady(ATTENTE_CLASSEUR);
+  while (!cadre() && Date.now() < limite) await new Promise((fin) => setTimeout(fin, SONDE_CLASSEUR));
+}
 
 export class PontGrolot {
   private ombre = new Ombre();
@@ -177,6 +188,18 @@ export class PontGrolot {
     await this.sansEcho(() => appliquer(win, this.ombre, operations));
   }
 
+  /** Affiche la feuille enregistrée `id` (sans effet si elle n'est pas dans le classeur). */
+  async activer(id: string): Promise<boolean> {
+    const feuille = this.lie ? this.ombre.parId(id) : undefined;
+    if (!feuille) return false;
+    const api = this.win().Asc.editor;
+    const ws = api.wbModel.getWorksheetByName(feuille.nom);
+    if (!ws) return false;
+    // Comme un clic sur l'onglet : la vue suit, pas seulement le modèle.
+    await this.sansEcho(async () => api.asc_showWorksheet(ws.getIndex()));
+    return true;
+  }
+
   delier(): void {
     this.lie = false;
     this.ombre = new Ombre();
@@ -185,6 +208,7 @@ export class PontGrolot {
   }
 
   async recevoir(type: string, payload: Record<string, any>, id?: string): Promise<boolean> {
+    if (type.startsWith('sheet:')) await classeurCharge();
     switch (type) {
       case 'sheet:snapshot':
         this.delier();
@@ -197,6 +221,9 @@ export class PontGrolot {
       case 'sheet:apply':
         await this.appliquer((payload.operations || []) as Operation[]);
         this.envoyer('sheet:applied', {}, id);
+        return true;
+      case 'sheet:activate':
+        this.envoyer('sheet:activated', { active: await this.activer(String(payload.feuille || '')) }, id);
         return true;
       case 'sheet:flush':
         this.vider();

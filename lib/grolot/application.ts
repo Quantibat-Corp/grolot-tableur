@@ -1,7 +1,7 @@
 // Application dans l'éditeur des opérations venues de Grolot (synchronisation, refus, journal d'un autre
 // poste) et alignement d'un fichier fraîchement ouvert sur le classeur enregistré.
 
-import { cle, ecrireCellule, executer, feuilles, lireFeuille, type CelluleLue } from './editeur';
+import { cle, ecrireCellule, executer, feuilles, lireFeuille, separateurDecimal, type CelluleLue } from './editeur';
 import { celluleEgale, type CelluleDb, type FeuilleOmbre, type Ombre, type Operation } from './ombre';
 
 export type InstantaneFeuille = {
@@ -62,9 +62,18 @@ function dimension(sheet: any, axe: 'lignes' | 'colonnes', position: number, tai
 }
 
 /** Applique des opérations de Grolot ; la copie fantôme suit sans rien émettre. */
+/**
+ * Formules recalculées sur tout le classeur : les écritures par l'API de construction ne réévaluent pas les
+ * formules qui dépendent des cellules écrites (une quantité restait à 0 sous un VPP renseigné).
+ */
+function recalculer(win: any): void {
+  win.Asc.editor.asc_calculate(win.Asc.c_oAscCalculateType.All);
+}
+
 export async function appliquer(win: any, ombre: Ombre, operations: Operation[]): Promise<void> {
   const touchees = new Set<FeuilleOmbre>();
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
+  const separateur = separateurDecimal(win);
   await executer(win, (builder) => {
     for (const op of operations) {
       if (op.op === 'feuille.creer') {
@@ -146,7 +155,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           for (const cellule of op.cellules as CelluleDb[]) {
             const r = feuille.lignes.indexOf(cellule.l);
             const c = feuille.colonnes.indexOf(cellule.c);
-            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, lue(cellule));
+            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, lue(cellule), separateur);
           }
           touchees.add(feuille);
           break;
@@ -156,6 +165,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
     }
     actif?.SetActive?.();
   });
+  recalculer(win);
   for (const feuille of touchees) {
     const ws = wsDe(win, feuille.wsId);
     if (ws) ombre.absorber(feuille, lireFeuille(ws));
@@ -166,6 +176,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
 export async function aligner(win: any, ombre: Ombre, instantane: Instantane): Promise<void> {
   ombre.feuilles = [];
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
+  const separateur = separateurDecimal(win);
   const nomsDb = new Set(instantane.feuilles.map((f) => f.nom));
   await executer(win, (builder) => {
     for (const ws of feuilles(win)) {
@@ -198,7 +209,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       for (const [position, contenu] of voulues) {
         if (!celluleEgale(actuelle.cellules.get(position), contenu)) {
           const [r, c] = position.split(':').map(Number);
-          ecrireCellule(builder, sheet, r, c, contenu);
+          ecrireCellule(builder, sheet, r, c, contenu, separateur);
         }
       }
       for (const position of actuelle.cellules.keys()) {
@@ -230,6 +241,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
     });
     actif?.SetActive?.();
   });
+  recalculer(win);
   for (const feuille of ombre.feuilles) {
     const ws = wsDe(win, feuille.wsId);
     if (ws) ombre.absorber(feuille, lireFeuille(ws));

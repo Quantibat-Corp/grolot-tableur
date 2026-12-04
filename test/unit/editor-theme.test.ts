@@ -52,6 +52,18 @@ describe('resolveEditorUiTheme', () => {
     expect(resolveEditorUiTheme(LIGHT)).toBe('theme-white');
   });
 
+  it('a theme pinned by the embedding host wins over a stored editor theme', () => {
+    window.history.replaceState(null, '', '/editor?embed=1&theme=light');
+    try {
+      html.setAttribute('data-ran-theme', 'light');
+      window.localStorage.setItem('ui-theme-id', 'theme-dark');
+      expect(hasUserPickedEditorTheme()).toBe(false);
+      expect(resolveEditorUiTheme(LIGHT)).toBe(LIGHT);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('an editor-persisted copy of the driven theme is not a user choice', () => {
     html.setAttribute('data-ran-theme', 'dark');
     resolveEditorUiTheme(LIGHT);

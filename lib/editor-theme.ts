@@ -64,8 +64,22 @@ export function uiThemeForSite(lightDefault: string): string {
   return isSiteDark() ? DARK_UI_THEME : lightDefault;
 }
 
-/** True when `ui-theme-id` holds a choice the user made inside the editor. */
+/** Theme pinned by an embedding host (`?theme=light|dark`), see editor.html. */
+function hostPinnedTheme(): boolean {
+  try {
+    const value = new URLSearchParams(window.location.search).get('theme');
+    return value === 'light' || value === 'dark';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when `ui-theme-id` holds a choice the user made inside the editor. A theme
+ * pinned by the embedding host outranks it.
+ */
 export function hasUserPickedEditorTheme(): boolean {
+  if (hostPinnedTheme()) return false;
   const stored = storageGet(EDITOR_THEME_STORAGE_KEY);
   if (!stored || !stored.trim()) return false;
   return stored.trim() !== storageGet(SITE_DRIVEN_THEME_STORAGE_KEY);
