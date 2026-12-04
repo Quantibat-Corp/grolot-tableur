@@ -1,0 +1,209 @@
+// Pont Grolot : le classeur ouvert dans l'éditeur tenu en phase avec le classeur enregistré par Grolot.
+//
+// Messages reçus de la page hôte (même contrôle d'origine que l'API d'intégration) :
+//   sheet:snapshot -> sheet:snapshot-ready { feuilles } : contenu du fichier ouvert, pour créer le classeur ;
+//   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
+//   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
+//   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente.
+// Message émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur.
+
+import { aligner, appliquer, type Instantane } from './application';
+import { cadre, feuilles, lireFeuille } from './editeur';
+import { Ombre, type Operation, type Structure } from './ombre';
+
+type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
+
+const DELAI = 400;
+
+export class PontGrolot {
+  private ombre = new Ombre();
+  private lie = false;
+  private silence = false;
+  private structures: Structure[] = [];
+  private sales = new Set<string>();
+  private toutSale = false;
+  private minuteur: ReturnType<typeof setTimeout> | null = null;
+  private fenetre: any = null;
+
+  constructor(private envoyer: Envoi) {}
+
+  private win(): any {
+    const win = cadre();
+    if (!win) throw new Error('Aucun classeur ouvert.');
+    if (win !== this.fenetre) this.accrocher(win);
+    return win;
+  }
+
+  /** Accroches sur le modèle : insertions et suppressions de lignes et de colonnes, toute écriture. */
+  private accrocher(win: any): void {
+    this.fenetre = win;
+    const signalerStructure = (evenement: Structure) => this.structure(evenement);
+    const signalerEcriture = (wsId: string | null) => this.salir(wsId);
+    const proto = win.AscCommonExcel.Worksheet.prototype;
+    const accroche = (nom: string, fabrique: (ws: any, a: number, b: number) => Structure) => {
+      const origine = proto[nom];
+      if (origine.__grolot) return;
+      const remplacee = function (this: any, a: number, b: number, ...reste: any[]) {
+        const resultat = origine.call(this, a, b, ...reste);
+        signalerStructure(fabrique(this, a, b));
+        return resultat;
+      };
+      (remplacee as any).__grolot = true;
+      proto[nom] = remplacee;
+    };
+    accroche('_insertRowsBefore', (ws, a, b) => ({ type: 'lignes+', ws: String(ws.getId()), position: a, nombre: b }));
+    accroche('_removeRows', (ws, a, b) => ({ type: 'lignes-', ws: String(ws.getId()), debut: a, fin: b }));
+    accroche('_insertColsBefore', (ws, a, b) => ({
+      type: 'colonnes+',
+      ws: String(ws.getId()),
+      position: a,
+      nombre: b,
+    }));
+    accroche('_removeCols', (ws, a, b) => ({ type: 'colonnes-', ws: String(ws.getId()), debut: a, fin: b }));
+
+    const historique = win.AscCommon.History;
+    const ajout = historique.Add;
+    if (!ajout.__grolot) {
+      historique.Add = function (this: any, ...args: any[]) {
+        signalerEcriture(typeof args[2] === 'string' || typeof args[2] === 'number' ? String(args[2]) : null);
+        return ajout.apply(this, args);
+      };
+      historique.Add.__grolot = true;
+      for (const nom of ['Undo', 'Redo']) {
+        const origine = historique[nom];
+        historique[nom] = function (this: any, ...args: any[]) {
+          const resultat = origine.apply(this, args);
+          signalerEcriture(null);
+          return resultat;
+        };
+      }
+    }
+  }
+
+  private structure(evenement: Structure): void {
+    if (!this.lie || this.silence) return;
+    this.structures.push(evenement);
+    this.salir(evenement.ws);
+  }
+
+  private salir(wsId: string | null): void {
+    if (!this.lie || this.silence) return;
+    if (wsId) this.sales.add(wsId);
+    else this.toutSale = true;
+    if (this.minuteur) clearTimeout(this.minuteur);
+    this.minuteur = setTimeout(() => this.vider(), DELAI);
+  }
+
+  /** Calcule et envoie les changements faits dans l'éditeur depuis le dernier envoi. */
+  vider(): void {
+    if (this.minuteur) clearTimeout(this.minuteur);
+    this.minuteur = null;
+    if (!this.lie || this.silence) return;
+    const win = this.win();
+    if (win.Asc.editor.isLongAction?.() || win.Asc.editor.isCellEdited) {
+      this.minuteur = setTimeout(() => this.vider(), DELAI);
+      return;
+    }
+    const ops: Operation[] = [];
+    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
+    const presentes = feuilles(win);
+    const ids = new Set(presentes.map((ws) => String(ws.getId())));
+    for (const feuille of this.ombre.feuilles.slice()) {
+      if (ids.has(feuille.wsId)) continue;
+      this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
+      ops.push({ op: 'feuille.supprimer', feuille: feuille.id });
+    }
+    presentes.forEach((ws, index) => {
+      const wsId = String(ws.getId());
+      const feuille = this.ombre.parWs(wsId);
+      if (!feuille) {
+        ops.push(...this.ombre.creer(lireFeuille(ws), index).ops);
+        return;
+      }
+      if (this.toutSale || this.sales.has(wsId)) ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws)));
+    });
+    presentes.forEach((ws, index) => {
+      const feuille = this.ombre.parWs(String(ws.getId()));
+      if (!feuille || this.ombre.feuilles.indexOf(feuille) === index) return;
+      this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
+      this.ombre.feuilles.splice(index, 0, feuille);
+      ops.push({ op: 'feuille.modifier', feuille: feuille.id, position: index });
+    });
+    this.sales.clear();
+    this.toutSale = false;
+    if (ops.length) this.envoyer('sheet:changes', { operations: ops });
+  }
+
+  private async sansEcho<T>(fn: () => Promise<T>): Promise<T> {
+    this.vider();
+    this.silence = true;
+    try {
+      return await fn();
+    } finally {
+      this.structures = [];
+      this.sales.clear();
+      this.toutSale = false;
+      this.silence = false;
+    }
+  }
+
+  instantane(): Record<string, any> {
+    const win = this.win();
+    const ombre = new Ombre();
+    const resultat = feuilles(win).map((ws, index) => {
+      const { feuille } = ombre.creer(lireFeuille(ws), index);
+      return ombre.exporter(feuille);
+    });
+    return { feuilles: resultat };
+  }
+
+  async lier(instantane: Instantane): Promise<void> {
+    const win = this.win();
+    this.lie = false;
+    this.silence = true;
+    try {
+      await aligner(win, this.ombre, instantane);
+    } finally {
+      this.structures = [];
+      this.sales.clear();
+      this.silence = false;
+    }
+    this.lie = true;
+  }
+
+  async appliquer(operations: Operation[]): Promise<void> {
+    if (!this.lie) return;
+    const win = this.win();
+    await this.sansEcho(() => appliquer(win, this.ombre, operations));
+  }
+
+  delier(): void {
+    this.lie = false;
+    this.ombre = new Ombre();
+    this.structures = [];
+    this.sales.clear();
+  }
+
+  async recevoir(type: string, payload: Record<string, any>, id?: string): Promise<boolean> {
+    switch (type) {
+      case 'sheet:snapshot':
+        this.delier();
+        this.envoyer('sheet:snapshot-ready', this.instantane(), id);
+        return true;
+      case 'sheet:bind':
+        await this.lier(payload.instantane as Instantane);
+        this.envoyer('sheet:bound', { version: payload.instantane?.version }, id);
+        return true;
+      case 'sheet:apply':
+        await this.appliquer((payload.operations || []) as Operation[]);
+        this.envoyer('sheet:applied', {}, id);
+        return true;
+      case 'sheet:flush':
+        this.vider();
+        this.envoyer('sheet:flushed', {}, id);
+        return true;
+      default:
+        return false;
+    }
+  }
+}
