@@ -413,9 +413,9 @@ export function createEditorInstance(config: {
     // Additional delay to ensure cleanup completes before creating new editor
     // This is especially important when switching between different document types
     // When switching editors, especially involving PPT, we need more time
+    // A first editor has nothing to wait for: opening starts at once.
     const isPresentation = fileType === 'pptx' || fileType === 'ppt';
-    const cleanupDelay = hasExistingEditor && isPresentation ? 400 : hasExistingEditor ? 250 : 150;
-    await new Promise((resolve) => setTimeout(resolve, cleanupDelay));
+    if (hasExistingEditor) await new Promise((resolve) => setTimeout(resolve, isPresentation ? 400 : 250));
 
     const editorLang = getOnlyOfficeLang();
     console.log('Creating new editor instance for:', fileName, 'type:', fileType);

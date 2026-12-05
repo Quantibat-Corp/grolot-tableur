@@ -271,3 +271,17 @@ describe('feuille en construction', () => {
     expect(construire).not.toHaveBeenCalled();
   });
 });
+
+describe('colonne entière sélectionnée', () => {
+  it('n’agrandit pas la grille jusqu’au bout du format', () => {
+    const { win, vue, ws } = moteur();
+    ws.selectionRange = { getLast: () => ({ r2: MAX_LIGNES - 1, c2: 24 }) };
+    new GrilleBornee().installer(win);
+    vue.defiler();
+    expect(vue.nRowsCount).toBe(LIGNES);
+    ws.selectionRange = { getLast: () => ({ r2: 120, c2: MAX_COLONNES - 1 }) };
+    vue.defiler();
+    expect(vue.nRowsCount).toBe(121);
+    expect(vue.nColsCount).toBe(COLONNES);
+  });
+});

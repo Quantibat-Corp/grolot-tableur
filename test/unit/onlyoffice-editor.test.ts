@@ -287,18 +287,21 @@ describe('onlyoffice-editor', () => {
       expect(DocEditor).toHaveBeenCalledTimes(2);
     });
 
-    it('does not mount an obsolete editor after asynchronous cleanup', async () => {
+    it('does not mount an obsolete editor', async () => {
+      const DocEditor = vi.fn();
+      (window as any).DocsAPI = { DocEditor };
+      const opening = createEditorInstance({ fileName: 'stale.docx', fileType: 'docx', isCurrent: () => false });
+      await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+      expect(DocEditor).not.toHaveBeenCalled();
+    });
+
+    it('mounts a first editor without waiting', async () => {
       vi.useFakeTimers();
       const DocEditor = vi.fn();
       (window as any).DocsAPI = { DocEditor };
-      let current = true;
-      const opening = createEditorInstance({ fileName: 'stale.docx', fileType: 'docx', isCurrent: () => current });
-      const failed = expect(opening).rejects.toMatchObject({ name: 'AbortError' });
-      await vi.advanceTimersByTimeAsync(50);
-      current = false;
-      await vi.advanceTimersByTimeAsync(200);
-      await failed;
-      expect(DocEditor).not.toHaveBeenCalled();
+      void createEditorInstance({ fileName: 'first.xlsx', fileType: 'xlsx', isCurrent: () => true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(DocEditor).toHaveBeenCalledOnce();
     });
 
     it('finishes a replacement after teardown when a newer download fails', async () => {

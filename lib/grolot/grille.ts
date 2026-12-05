@@ -42,9 +42,11 @@ export function limites(vue: any): { lignes: number; colonnes: number } | null {
   if (!ws?.getRowsCount) return null;
   const b = bornesDe(ws);
   const selection = ws.selectionRange?.getLast?.();
+  // Une colonne ou une ligne entière sélectionnée va jusqu'au bout du format : elle n'agrandit pas la grille.
+  const jusquA = (fin: number | undefined, max: number) => (fin !== undefined && fin < max - 1 ? fin + 1 : 0);
   return {
-    lignes: Math.max(b.lignes, ws.getRowsCount(), selection ? selection.r2 + 1 : 0),
-    colonnes: Math.max(b.colonnes, ws.getColsCount(), selection ? selection.c2 + 1 : 0),
+    lignes: Math.max(b.lignes, ws.getRowsCount(), jusquA(selection?.r2, MAX_LIGNES)),
+    colonnes: Math.max(b.colonnes, ws.getColsCount(), jusquA(selection?.c2, MAX_COLONNES)),
   };
 }
 
