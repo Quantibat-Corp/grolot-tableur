@@ -11,6 +11,8 @@ import { onDocumentOpenFailed } from './onlyoffice/open-state';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
 import { PontGrolot } from './grolot/pont';
 import { BarreHote } from './grolot/barre-hote';
+import { GrilleBornee } from './grolot/grille';
+import { cadre } from './grolot/editeur';
 
 type EmbedMessageType =
   | 'document:open'
@@ -37,6 +39,7 @@ let acceptedParentOrigin: string | null = null;
 let isEmbedMode = false;
 const pontGrolot = new PontGrolot((type, payload, id) => postToParent(type, payload, id));
 const barreHote = new BarreHote((type, payload) => postToParent(type, payload));
+const grille = new GrilleBornee();
 /** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues et la pièce (host:status, host:views, host:piece). */
 const FONCTIONS = { hostBar: true, hostPiece: true };
 
@@ -231,7 +234,12 @@ async function handleMessage(event: MessageEvent): Promise<void> {
       case 'document:get-state':
         postToParent(
           'document:state',
-          { readonly: getReadonlyMode(), hasDocument: Boolean(window.editor), dirty: hasUnsavedChanges(), ...FONCTIONS },
+          {
+            readonly: getReadonlyMode(),
+            hasDocument: Boolean(window.editor),
+            dirty: hasUnsavedChanges(),
+            ...FONCTIONS,
+          },
           message.id,
         );
         break;
@@ -280,7 +288,10 @@ export function initEmbedApi(): void {
     void handleMessage(event);
   });
   // La barre de l'éditeur peut être construite après les premiers messages de l'hôte.
-  window.addEventListener('document:content-ready', () => barreHote.rendre());
+  window.addEventListener('document:content-ready', () => {
+    barreHote.rendre();
+    grille.installer(cadre());
+  });
 
   window.addEventListener('load', () => {
     postToParent('document:ready', FONCTIONS);

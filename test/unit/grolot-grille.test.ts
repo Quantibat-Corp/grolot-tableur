@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AJOUT, COLONNES, GrilleBornee, LIGNES, bornesDe, positionAjout } from '../../lib/grolot/grille';
+
+const MAX_LIGNES = 1048576;
+const MAX_COLONNES = 16384;
+
+function moteur(donnees = { lignes: 0, colonnes: 0 }) {
+  class Worksheet {
+    lignes = donnees.lignes;
+    colonnes = donnees.colonnes;
+    selectionRange: any = { getLast: () => ({ r2: 0, c2: 0 }) };
+    getRowsCount() {
+      return this.lignes;
+    }
+    getColsCount() {
+      return this.colonnes;
+    }
+    _insertRowsBefore(_a: number, _b: number) {}
+    _removeRows(_a: number, _b: number) {}
+    _insertColsBefore(_a: number, _b: number) {}
+    _removeCols(_a: number, _b: number) {}
+  }
+  class WorksheetView {
+    nRowsCount = 0;
+    nColsCount = 0;
+    visibleRange = { r1: 0, r2: 0 };
+    constructor(public model: Worksheet) {}
+    setColsCount(n: number) {
+      this.nColsCount = n;
+    }
+    defiler() {
+      // Comme le moteur : chaque défilement réclame plus de lignes, jusqu'à la limite du format.
+      this.nRowsCount = Math.min(this.nRowsCount + 40, MAX_LIGNES);
+      this.setColsCount(Math.min(this.nColsCount + 10, MAX_COLONNES));
+    }
+    draw() {}
+  }
+  const ws = new Worksheet();
+  const vue = new WorksheetView(ws);
+  vue.nRowsCount = 60;
+  vue.setColsCount(30);
+  const win: any = {
+    AscCommonExcel: { WorksheetView, Worksheet, recalcType: {}, c_oAscScrollType: {} },
+    Asc: { editor: { canEdit: () => true, wb: { wsViews: [vue], getWorksheet: () => vue } } },
+    document,
+    requestAnimationFrame: (f: () => void) => setTimeout(f, 0),
+    addEventListener: vi.fn(),
+  };
+  return { win, ws, vue };
+}
+
+describe('GrilleBornee', () => {
+  it('borne une feuille vide à 1000 lignes et 26 colonnes, même en défilant', () => {
+    const { win, vue } = moteur();
+    expect(new GrilleBornee().installer(win)).toBe(true);
+    for (let i = 0; i < 100; i++) vue.defiler();
+    expect(vue.nRowsCount).toBe(LIGNES);
+    expect(vue.nColsCount).toBe(COLONNES);
+  });
+
+  it('montre toutes les données quand elles dépassent la borne', () => {
+    const { win, vue } = moteur({ lignes: 4200, colonnes: 40 });
+    new GrilleBornee().installer(win);
+    for (let i = 0; i < 200; i++) vue.defiler();
+    expect(vue.nRowsCount).toBe(4200);
+    expect(vue.nColsCount).toBe(40);
+  });
+
+  it('une insertion agrandit la borne, une suppression la réduit', () => {
+    const { win, ws } = moteur();
+    new GrilleBornee().installer(win);
+    ws._insertRowsBefore(10, 5);
+    ws._insertColsBefore(3, 2);
+    expect(bornesDe(ws)).toEqual({ lignes: LIGNES + 5, colonnes: COLONNES + 2 });
+    ws._removeRows(0, 9);
+    ws._removeCols(0, 0);
+    expect(bornesDe(ws)).toEqual({ lignes: LIGNES - 5, colonnes: COLONNES + 1 });
+  });
+
+  it('ne s’installe pas hors d’un classeur', () => {
+    expect(new GrilleBornee().installer({ Asc: {} })).toBe(false);
+    expect(new GrilleBornee().installer(null)).toBe(false);
+  });
+
+  it('« Ajouter 1000 lignes » sous la dernière ligne agrandit la grille', async () => {
+    const { win, vue } = moteur();
+    const parent = document.createElement('div');
+    const canevas = document.createElement('canvas');
+    canevas.id = 'ws-canvas';
+    canevas.getBoundingClientRect = () => ({ height: 400 }) as DOMRect;
+    parent.appendChild(canevas);
+    document.body.appendChild(parent);
+    Object.assign(vue, {
+      cellsTop: 20,
+      cellsLeft: 46,
+      drawingCtx: { getHeight: () => 400 },
+      getScrollCorrect: () => 0,
+      _getRowTop: (r: number) => r * 20,
+      _getRowHeight: () => 20,
+    });
+    new GrilleBornee().installer(win);
+    vue.visibleRange = { r1: LIGNES - 10, r2: LIGNES - 1 };
+    vue.draw();
+    await new Promise((fin) => setTimeout(fin, 5));
+    const bouton = document.getElementById('grolot-ajout') as HTMLButtonElement;
+    expect(bouton.textContent).toBe(`Ajouter ${AJOUT} lignes`);
+    expect(bouton.style.display).toBe('inline-flex');
+    expect(bouton.style.top).toBe('232px');
+    bouton.click();
+    expect(vue.nRowsCount).toBe(LIGNES + AJOUT);
+    vue.visibleRange = { r1: 0, r2: 19 };
+    vue.draw();
+    await new Promise((fin) => setTimeout(fin, 5));
+    expect(bouton.style.display).toBe('none');
+  });
+
+  it('pas de bouton quand la dernière ligne n’est pas à l’écran', () => {
+    const vue = {
+      nRowsCount: 1000,
+      visibleRange: { r1: 0, r2: 40 },
+      drawingCtx: { getHeight: () => 400 },
+    };
+    expect(positionAjout(vue, { height: 400 })).toBeNull();
+  });
+});
