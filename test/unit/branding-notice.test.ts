@@ -47,7 +47,7 @@ describe('neutral editor with legal attribution', () => {
     document.querySelector('#branding-fixture')?.remove();
     document.querySelector('#oo-local-chrome-css')?.remove();
   });
-  it('hides product marks but preserves the About entry, copyright and version', () => {
+  it('keeps the ONLYOFFICE logo, the About entry, copyright and version visible', () => {
     const doc = document;
     const fixture = doc.createElement('section');
     fixture.id = 'branding-fixture';
@@ -58,10 +58,14 @@ describe('neutral editor with legal attribution', () => {
       <label class="asc-about-companyname">Ascensio System SIA</label>
       <label id="id-about-licensor-version-name">9.3.0</label></div>`;
     injectLocalChromeCss(doc);
-    for (const selector of ['#header-logo', '.asc-about-office', '#id-about-company-logo']) {
-      expect(window.getComputedStyle(doc.querySelector(selector)!).display).toBe('none');
-    }
-    for (const selector of ['#left-btn-about', '.asc-about-companyname', '#id-about-licensor-version-name']) {
+    for (const selector of [
+      '#header-logo',
+      '.asc-about-office',
+      '#id-about-company-logo',
+      '#left-btn-about',
+      '.asc-about-companyname',
+      '#id-about-licensor-version-name',
+    ]) {
       expect(window.getComputedStyle(doc.querySelector(selector)!).display).not.toBe('none');
     }
   });

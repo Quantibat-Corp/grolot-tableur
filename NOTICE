@@ -214,5 +214,10 @@ version 3:
   application. It removes the text, presentation, PDF and Visio editors and the
   fonts of non-Latin scripts. The ONLYOFFICE logo and notices are kept
   unchanged (Section 7(b)).
+- lib/onlyoffice/guards/chrome.ts and the editors' HTML pages under
+  public/web-apps/apps/ (style block "neutral-product-presentation" removed):
+  the ONLYOFFICE logo is shown in the editor header and in About. For this repository, this replaces the neutral
+  presentation described in "Neutral presentation and retained legal notices"
+  above: the original Product logo is retained.
 
-No file under public/sdkjs/ or public/web-apps/ is modified by these changes.
+No other file under public/sdkjs/ or public/web-apps/ is modified by these changes.
