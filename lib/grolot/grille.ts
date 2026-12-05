@@ -177,7 +177,10 @@ export class GrilleBornee {
               if (reste < args[0]) {
                 // La barre a déjà avancé du cran entier : elle est recalée sur la vue, sinon elle garde l'avance et
                 // la remontée suivante ne fait que la résorber.
-                if (reste > 0) defiler.call(this, reste, ...args.slice(1));
+                if (reste > 0) {
+                  defiler.call(this, reste, ...args.slice(1));
+                  this.draw?.();
+                }
                 this.handlers?.trigger?.('reinitializeScroll', win.AscCommonExcel?.c_oAscScrollType?.ScrollVertical);
                 return null;
               }
