@@ -51,7 +51,7 @@ function moteur(donnees = { lignes: 0, colonnes: 0 }) {
   vue.setColsCount(30);
   const win: any = {
     AscCommonExcel: { WorksheetView, Worksheet, recalcType: {}, c_oAscScrollType: {} },
-    Asc: { editor: { canEdit: () => true, wb: { wsViews: [vue], getWorksheet: () => vue } } },
+    Asc: { editor: { canEdit: () => true, wb: { wsViews: [vue], wsActive: 0, getWorksheet: () => vue } } },
     document,
     requestAnimationFrame: (f: () => void) => setTimeout(f, 0),
     addEventListener: vi.fn(),
@@ -181,7 +181,7 @@ describe('bout de la grille', () => {
       const vue = new WorksheetView(new Worksheet());
       const win: any = {
         AscCommonExcel: { WorksheetView, Worksheet, recalcType: {}, c_oAscScrollType: {} },
-        Asc: { editor: { wb: { wsViews: [vue], getWorksheet: () => vue } } },
+        Asc: { editor: { wb: { wsViews: [vue], wsActive: 0, getWorksheet: () => vue } } },
         document,
         requestAnimationFrame: (f: () => void) => setTimeout(f, 0),
         addEventListener: vi.fn(),
@@ -257,5 +257,17 @@ describe('bout de la grille à droite', () => {
     defile.mockClear();
     (vue as any).scrollHorizontal(-3);
     expect(defile).toHaveBeenCalledWith(-3);
+  });
+});
+
+describe('feuille en construction', () => {
+  it('le calcul des lignes visibles ne reconstruit pas la feuille active', () => {
+    const { win, vue } = moteur();
+    const construire = vi.fn(() => vue);
+    win.Asc.editor.wb = { wsViews: [], wsActive: 0, getWorksheet: construire };
+    (win.AscCommonExcel.WorksheetView.prototype as any)._updateVisibleRowsCount = function () {};
+    new GrilleBornee().installer(win);
+    (vue as any)._updateVisibleRowsCount();
+    expect(construire).not.toHaveBeenCalled();
   });
 });

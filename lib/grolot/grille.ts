@@ -79,7 +79,10 @@ function suivre(proto: any, nom: string, axe: 'lignes' | 'colonnes', signe: 1 | 
 }
 
 function vueActive(win: any): any {
-  return win.Asc?.editor?.wb?.getWorksheet?.() ?? null;
+  const wb = win.Asc?.editor?.wb;
+  // Lue sans `getWorksheet()`, qui construit la vue quand elle manque : appelée pendant cette construction (calcul
+  // des lignes visibles), elle en relancerait une autre, sans fin.
+  return wb?.wsViews?.[wb.wsActive] ?? null;
 }
 
 /** Recalcule la vue après un changement de borne : hauteurs, lignes visibles, barre de défilement, dessin. */
@@ -243,7 +246,8 @@ export class GrilleBornee {
             const resultat = defiler.apply(this, args);
             // Le moteur dessine par morceaux ce qui entre à l'écran, sans regarder la borne : au bout de la grille,
             // la vue est redessinée en entier pour ne montrer que ses lignes et ses colonnes.
-            if (this[axe.compte] < axe.max && this.visibleRange?.[axe.fin] >= this[axe.compte] - 1) this.draw?.();
+            if (args[0] && this[axe.compte] < axe.max && this.visibleRange?.[axe.fin] >= this[axe.compte] - 1)
+              this.draw?.();
             return resultat;
           };
         }

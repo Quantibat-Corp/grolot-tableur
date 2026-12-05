@@ -9,7 +9,8 @@
  * moteur ne choisit plus de lui-même une famille retirée, et un document qui en nomme une s'affiche dans la police
  * gardée de son écriture (NanumGothic pour le coréen, SimSun sinon) au lieu d'échouer sur un fichier absent. Les
  * lignes du catalogue restent en place, la vignette de chaque police étant tirée de sa position. Le logo et les
- * mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). Le répertoire produit est archivé tel quel.
+ * mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). La mesure d'audience Google du site d'origine est
+ * retirée des pages : l'app de bureau n'envoie rien à Google. Le répertoire produit est archivé tel quel.
  *
  * Usage : node bin/build-grolot.mjs [dist] [dist-grolot]
  */
@@ -136,6 +137,29 @@ cpSync(source, cible, {
 });
 
 writeFileSync(join(cible, 'sdkjs/common/AllFonts.js'), catalogueSansPolicesRetirees(source, polices));
+
+// La balise Google Analytics du site d'origine, son script d'amorçage et les origines Google de la politique de
+// sécurité des pages.
+const MESURE_GOOGLE =
+  /\s*<script async src="https:\/\/www\.googletagmanager\.com\/gtag\/js[^"]*"><\/script>\s*<script>[\s\S]*?gtag\('config',[^)]*\);?\s*<\/script>/g;
+const ORIGINES_GOOGLE =
+  / https:\/\/(?:www\.googletagmanager\.com|www\.google-analytics\.com|\*\.google-analytics\.com)/g;
+const pagesAvecGoogle = [];
+const sansGoogle = (dossier) => {
+  for (const entree of readdirSync(dossier)) {
+    const chemin = join(dossier, entree);
+    if (statSync(chemin).isDirectory()) sansGoogle(chemin);
+    if (!entree.endsWith('.html')) continue;
+    const page = readFileSync(chemin, 'utf8').replace(MESURE_GOOGLE, '').replace(ORIGINES_GOOGLE, '');
+    writeFileSync(chemin, page);
+    if (/googletagmanager|google-analytics|gtag\(/.test(page)) pagesAvecGoogle.push(relative(cible, chemin));
+  }
+};
+sansGoogle(cible);
+if (pagesAvecGoogle.length) {
+  console.error(`Mesure d'audience Google encore présente : ${pagesAvecGoogle.join(', ')}.`);
+  process.exit(1);
+}
 
 let taille = 0;
 const parcourir = (dossier) => {
