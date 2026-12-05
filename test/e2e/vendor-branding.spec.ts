@@ -34,7 +34,9 @@ async function openAbout(frame: Frame): Promise<string> {
 
 test.describe('ONLYOFFICE logo and legal notices', () => {
   for (const format of ['docx', 'xlsx', 'pptx']) {
-    test(`${format} shows the ONLYOFFICE logo and keeps legal information reachable`, async ({ page }) => {
+    test(`${format} shows the ONLYOFFICE logo in About only and keeps legal information reachable`, async ({
+      page,
+    }) => {
       test.setTimeout(90_000);
       await page.goto(`/editor?new=${format}`);
       const frame = () =>
@@ -42,7 +44,7 @@ test.describe('ONLYOFFICE logo and legal notices', () => {
       await expect.poll(() => frame()?.url() ?? null, { timeout: 60_000 }).not.toBeNull();
       const editor = frame()!;
       await expect(editor.locator('#left-btn-about')).toBeVisible({ timeout: 60_000 });
-      await expect(editor.locator('#header-logo')).toBeVisible();
+      await expect(editor.locator('#header-logo')).toBeHidden();
       await expect.poll(() => editor.title()).not.toMatch(/ONLYOFFICE$/i);
       await openAbout(editor);
       await expect(editor.locator('.asc-about-office')).toBeVisible();

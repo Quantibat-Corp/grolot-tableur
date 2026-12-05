@@ -6,9 +6,9 @@ import { COMPACT_VIEWPORT_MAX_WIDTH } from '../viewport';
  * session this build cannot have -- and hide the right panel on phone-sized
  * viewports. There is no DocEditor config switch for either in this build.
  *
- * The ONLYOFFICE logo stays visible in the header and in About (Section 7(b));
- * About keeps the upstream copyright and version and adds the license and
- * source links. NOTICE, section 5, records this Grolot decision.
+ * The ONLYOFFICE logo is shown in About only, not in the editor header;
+ * About keeps the upstream logo, copyright and version and adds the license
+ * and source links. NOTICE, section 5, records this Grolot decision.
  */
 export function injectLocalChromeCss(doc: Document): void {
   if (!doc.getElementById('oo-local-chrome-css')) {
@@ -21,6 +21,7 @@ export function injectLocalChromeCss(doc: Document): void {
     // cannot: the thumbnails panel and the SDK's own canvas geometry.
     style.textContent = [
       '.btn-current-user, #tlb-box-users { display: none !important; }',
+      '#header-logo, .brand-logo { display: none !important; }',
       `@media (max-width: ${COMPACT_VIEWPORT_MAX_WIDTH}px), (pointer: coarse) and (max-height: ${COMPACT_VIEWPORT_MAX_WIDTH}px) {`,
       '  [data-layout-name="rightMenu"] { display: none !important; }',
       '}',
