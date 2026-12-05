@@ -7,6 +7,7 @@ import {
   bornesDe,
   positionAjout,
   tientAvecBouton,
+  resteVersLeBas,
 } from '../../lib/grolot/grille';
 
 const MAX_LIGNES = 1048576;
@@ -145,5 +146,75 @@ describe('tientAvecBouton', () => {
   });
   it('une grille qui remplit la vue défile jusqu’au bouton', () => {
     expect(tientAvecBouton(vue(18), 1)).toBe(false);
+  });
+});
+
+describe('bout de la grille', () => {
+  it('à la borne, le défilement ne réclame plus de lignes ni ne réinitialise la barre', () => {
+    const { win, vue } = (() => {
+      class Worksheet {
+        selectionRange = { getLast: () => ({ r2: 0, c2: 0 }) };
+        getRowsCount() {
+          return 0;
+        }
+        getColsCount() {
+          return 0;
+        }
+      }
+      const reinit = vi.fn();
+      class WorksheetView {
+        nRowsCount = 0;
+        nColsCount = 0;
+        visibleRange = { r1: 0, r2: 0 };
+        handlers = { trigger: reinit };
+        calcul = 0;
+        constructor(public model: Worksheet) {}
+        _calcVisibleRows() {
+          this.calcul++;
+        }
+        _updateVisibleRowsCount() {
+          this.nRowsCount = this.nRowsCount + 5;
+          this.handlers.trigger('reinitializeScroll');
+        }
+      }
+      const vue = new WorksheetView(new Worksheet());
+      const win: any = {
+        AscCommonExcel: { WorksheetView, Worksheet, recalcType: {}, c_oAscScrollType: {} },
+        Asc: { editor: { wb: { wsViews: [vue], getWorksheet: () => vue } } },
+        document,
+        requestAnimationFrame: (f: () => void) => setTimeout(f, 0),
+        addEventListener: vi.fn(),
+      };
+      return { win, vue };
+    })();
+    new GrilleBornee().installer(win);
+    vue.handlers.trigger.mockClear();
+    vue.nRowsCount = LIGNES;
+    vue._updateVisibleRowsCount();
+    expect(vue.nRowsCount).toBe(LIGNES);
+    expect(vue.handlers.trigger).not.toHaveBeenCalled();
+    expect(vue.calcul).toBeGreaterThan(0);
+  });
+});
+
+describe('resteVersLeBas', () => {
+  const vue = (r1: number, correction: number) => ({
+    visibleRange: { r1 },
+    workbook: { getSmoothScrolling: () => true },
+    getVScrollStep: () => 20,
+    getScrollCorrect: () => correction,
+    getVerticalSmoothScrollRange: () => 83,
+    _getRowTop: (r: number) => 20 + r * 20,
+  });
+  it('s’arrête sur la dernière position de la barre de défilement', () => {
+    expect(resteVersLeBas(vue(80, 0))).toBe(3);
+    expect(resteVersLeBas(vue(83, 0))).toBe(0);
+    expect(resteVersLeBas(vue(82, 10))).toBe(0.5);
+  });
+  it('sans défilement fluide, compte en lignes', () => {
+    expect(resteVersLeBas({ visibleRange: { r1: 70 }, getVerticalScrollRange: () => 74 })).toBe(4);
+  });
+  it('laisse les volets figés au moteur', () => {
+    expect(resteVersLeBas({ ...vue(0, 0), topLeftFrozenCell: {} })).toBeNull();
   });
 });

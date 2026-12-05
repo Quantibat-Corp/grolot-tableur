@@ -55,8 +55,10 @@ function borner(proto: any, nom: string, cle: symbol, axe: 'lignes' | 'colonnes'
       return this[cle] ?? 0;
     },
     set(this: any, valeur: number) {
+      // Le moteur recalcule le compte sur la dernière ligne visible : borné, il reste sur la borne, sans quoi il
+      // varie au défilement et la barre de défilement saute.
       const l = limites(this);
-      this[cle] = l ? Math.min(valeur, l[axe]) : valeur;
+      this[cle] = l ? l[axe] : valeur;
     },
   });
 }
@@ -121,6 +123,19 @@ export function tientAvecBouton(vue: any, ratio: number): boolean {
   return bas + (12 + 28 + 8) * ratio <= hauteur;
 }
 
+/**
+ * Défilement encore possible vers le bas, dans l'unité de `scrollVertical` (lignes, fractionnaires en défilement
+ * fluide), jusqu'à la dernière position de la barre de défilement ; null avec des volets figés, laissés au moteur.
+ */
+export function resteVersLeBas(vue: any): number | null {
+  if (vue.topLeftFrozenCell) return null;
+  const r1 = vue.visibleRange?.r1 ?? 0;
+  if (!vue.workbook?.getSmoothScrolling?.()) return vue.getVerticalScrollRange() - r1;
+  const pas = vue.getVScrollStep?.() || 1;
+  const position = vue._getRowTop(r1) - vue._getRowTop(0) + (vue.getScrollCorrect?.() ?? 0);
+  return vue.getVerticalSmoothScrollRange() - position / pas;
+}
+
 export class GrilleBornee {
   private bouton: HTMLButtonElement | null = null;
   private image = 0;
@@ -136,39 +151,72 @@ export class GrilleBornee {
       borner(Vue.prototype, 'nColsCount', COLONNES_VUE, 'colonnes');
       const placer = () => this.planifier(win);
       const max = win.AscCommon?.gc_nMaxRow ?? 1048576;
-      const plage = Vue.prototype.getVerticalScrollRange;
-      if (typeof plage === 'function') {
-        Vue.prototype.getVerticalScrollRange = function (this: any, ...args: any[]) {
+      // La mesure du défilement va MARGE lignes au-delà de la dernière, pour laisser la place du bouton ; une
+      // grille qui tient à l'écran avec le bouton dessous ne défile pas. En défilement fluide, la mesure par ligne
+      // passe par la mesure fluide : une seule des deux porte la marge.
+      const etendre = (nom: string, fluide: boolean) => {
+        const plage = Vue.prototype[nom];
+        if (typeof plage !== 'function') return;
+        Vue.prototype[nom] = function (this: any, ...args: any[]) {
           const r = plage.apply(this, args);
-          if (this.nRowsCount >= max) return r;
-          // Une grille qui tient à l'écran avec le bouton dessous ne défile pas.
+          if (Boolean(this.workbook?.getSmoothScrolling?.()) !== fluide || this.nRowsCount >= max) return r;
           if (r === 0 && tientAvecBouton(this, win.devicePixelRatio || 1)) return 0;
           return r + MARGE;
         };
-      }
-      // Le défilement dessine par morceaux les lignes qui entrent à l'écran, sans regarder la borne : au bout de
-      // la grille, la vue est redessinée en entier pour ne montrer que ses lignes.
+      };
+      etendre('getVerticalScrollRange', false);
+      etendre('getVerticalSmoothScrollRange', true);
+      // Le moteur n'a pas de fin de grille : au-delà, il défile puis la barre le ramène, et la vue rebondit à
+      // chaque cran. Le défilement vers le bas s'arrête donc sur la dernière position de la barre.
       const defiler = Vue.prototype.scrollVertical;
       if (typeof defiler === 'function') {
         Vue.prototype.scrollVertical = function (this: any, ...args: any[]) {
-          // Une grille qui tient à l'écran avec son bouton ne défile pas vers le bas.
-          const bloque =
-            this.nRowsCount < max &&
-            args[0] > 0 &&
-            (this.visibleRange?.r1 ?? 0) === 0 &&
-            tientAvecBouton(this, win.devicePixelRatio || 1);
-          if (bloque) return null;
+          if (this.nRowsCount < max && args[0] > 0) {
+            const reste = resteVersLeBas(this);
+            if (reste !== null) {
+              if (reste < args[0]) {
+                // La barre a déjà avancé du cran entier : elle est recalée sur la vue, sinon elle garde l'avance et
+                // la remontée suivante ne fait que la résorber.
+                if (reste > 0) defiler.call(this, reste, ...args.slice(1));
+                this.handlers?.trigger?.('reinitializeScroll', win.AscCommonExcel?.c_oAscScrollType?.ScrollVertical);
+                return null;
+              }
+            }
+          }
           const resultat = defiler.apply(this, args);
+          // Le moteur dessine par morceaux les lignes qui entrent à l'écran, sans regarder la borne : au bout de la
+          // grille, la vue est redessinée en entier pour ne montrer que ses lignes.
           if (this.nRowsCount < max && this.visibleRange?.r2 >= this.nRowsCount - 1) this.draw?.();
           return resultat;
         };
       }
+      // Au bout de la grille, le moteur réclame encore des lignes à chaque défilement et réinitialise la barre de
+      // défilement, qui saute : arrivé à la borne, il recalcule seulement les lignes visibles.
+      const completer = Vue.prototype._updateVisibleRowsCount;
+      if (typeof completer === 'function') {
+        Vue.prototype._updateVisibleRowsCount = function (this: any, ...args: any[]) {
+          const l = limites(this);
+          if (
+            l &&
+            this.nRowsCount < max &&
+            this.nRowsCount >= l.lignes &&
+            typeof this._calcVisibleRows === 'function'
+          ) {
+            this._calcVisibleRows();
+            this._updateDrawingArea?.();
+            return undefined;
+          }
+          return completer.apply(this, args);
+        };
+      }
+      // Le bouton suit la dernière ligne dans la même image que le dessin, sans retard d'une image au défilement.
+      const suivreDessin = () => this.placer(win);
       for (const nom of ['draw', 'scrollVertical', '_updateVisibleRowsCount']) {
         const origine = Vue.prototype[nom];
         if (typeof origine !== 'function') continue;
         Vue.prototype[nom] = function (this: any, ...args: any[]) {
           const resultat = origine.apply(this, args);
-          placer();
+          if (this === vueActive(win)) suivreDessin();
           return resultat;
         };
       }
