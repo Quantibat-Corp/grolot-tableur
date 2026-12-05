@@ -71,13 +71,16 @@ function distFactice(editeurs = EDITEURS) {
   writeFileSync(join(dist, 'fonts/001'), 'latin');
   writeFileSync(join(dist, 'fonts/002'), 'cjk');
   writeFileSync(join(dist, 'fonts/003'), 'simsun');
+  writeFileSync(join(dist, 'fonts/004'), 'nanum gothic');
+  writeFileSync(join(dist, 'fonts/005'), 'noto sans kr');
+  writeFileSync(join(dist, 'fonts/006'), 'nanum myeongjo');
   writeFileSync(
     join(dist, 'sdkjs/common/AllFonts.js'),
     [
       '\uFEFFwindow["__all_fonts_js_version__"] = 2;',
-      "window.__fonts_files = ['001', '002', '003'];",
-      "window.__fonts_infos = [['Liberation Sans', 0, -1, -1, -1, -1, -1, -1, -1], ['AR PL UMing', 1, -1, -1, -1, -1, -1, -1, -1], ['SimSun', 2, -1, -1, -1, -1, -1, -1, -1]];",
-      `window.g_fonts_selection_bin = "${selection(['Liberation Sans', 'AR PL UMing', 'SimSun'])}";`,
+      "window.__fonts_files = ['001', '002', '003', '004', '005', '006'];",
+      "window.__fonts_infos = [['Liberation Sans', 0, -1, -1, -1, -1, -1, -1, -1], ['AR PL UMing', 1, -1, -1, -1, -1, -1, -1, -1], ['SimSun', 2, -1, -1, -1, -1, -1, -1, -1], ['NanumGothic', 3, -1, -1, -1, -1, -1, -1, -1], ['Noto Sans KR', 4, -1, -1, -1, -1, -1, -1, -1], ['NanumMyeongjo', 5, -1, -1, -1, -1, -1, -1, -1]];",
+      `window.g_fonts_selection_bin = "${selection(['Liberation Sans', 'AR PL UMing', 'SimSun', 'NanumGothic', 'Noto Sans KR', 'NanumMyeongjo'])}";`,
     ].join('\n'),
   );
   return { racine, dist, cible: join(racine, 'dist-grolot') };
@@ -118,19 +121,27 @@ describe('bin/build-grolot.mjs', () => {
     expect(existsSync(join(cible, 'fonts/002'))).toBe(false);
     const manifeste = JSON.parse(readFileSync(join(cible, 'grolot-build.json'), 'utf8'));
     expect(manifeste.editeursGardes).toContain('web-apps/apps/documenteditor');
-    expect(manifeste.policesRetirees).toEqual(['002']);
+    expect(manifeste.policesRetirees).toEqual(['002', '005', '006']);
   });
 
-  it('points the removed font files to SimSun and drops their families from automatic selection', () => {
+  it('points the removed font files to the kept font of their script and drops their families from automatic selection', () => {
     const { dist, cible } = distFactice();
     const resultat = construire(dist, cible);
     expect(resultat.status, resultat.stderr).toBe(0);
     const apres = catalogue(cible);
-    expect(apres.__fonts_files).toEqual(['001', '003', '003']);
-    expect(apres.__fonts_infos.map((ligne) => ligne[0])).toEqual(['Liberation Sans', 'AR PL UMing', 'SimSun']);
+    expect(apres.__fonts_files).toEqual(['001', '003', '003', '004', '004', '004']);
+    expect(apres.__fonts_infos.map((ligne) => ligne[0])).toEqual([
+      'Liberation Sans',
+      'AR PL UMing',
+      'SimSun',
+      'NanumGothic',
+      'Noto Sans KR',
+      'NanumMyeongjo',
+    ]);
     expect(decode(apres.g_fonts_selection_bin).records.map((r: { name: string }) => r.name)).toEqual([
       'Liberation Sans',
       'SimSun',
+      'NanumGothic',
     ]);
     for (const fichier of new Set(apres.__fonts_files)) expect(existsSync(join(cible, 'fonts', fichier)), fichier).toBe(true);
   });

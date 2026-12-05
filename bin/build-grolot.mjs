@@ -5,8 +5,9 @@
  * Grolot ouvre des classeurs (Métré, Chiffrage, pièces), des documents Word et des PDF (pièces du Dépôt) :
  * les éditeurs de présentation et de Visio sont retirés, ainsi que les polices des écritures non latines dont
  * aucun nom n'est appelé en dur par le moteur (SimSun et Microsoft YaHei restent : `sdk-all.js` les nomme comme
- * polices par défaut). Le catalogue des polices est réécrit en conséquence : le moteur ne choisit plus de lui-même une
- * famille retirée, et un document qui en nomme une s'affiche en SimSun au lieu d'échouer sur un fichier absent. Les
+ * polices par défaut ; NanumGothic reste pour le coréen). Le catalogue des polices est réécrit en conséquence : le
+ * moteur ne choisit plus de lui-même une famille retirée, et un document qui en nomme une s'affiche dans la police
+ * gardée de son écriture (NanumGothic pour le coréen, SimSun sinon) au lieu d'échouer sur un fichier absent. Les
  * lignes du catalogue restent en place, la vignette de chaque police étant tirée de sa position. Le logo et les
  * mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). Le répertoire produit est archivé tel quel.
  *
@@ -42,7 +43,7 @@ const FAMILLES_RETIREES = [
   /^WenQuanYi/,
   /^Takao/,
   /^Noto Sans KR/,
-  /^Nanum/,
+  /^Nanum(?!Gothic$)/,
   /^Tibetan Machine/,
   /^Droid Sans Fallback/,
   /^Noto Sans (Cuneiform|EgyptHiero)/,
@@ -89,13 +90,26 @@ function selectionSansRetirees(base64) {
   return encode({ ...selection, records: selection.records.filter((fiche) => !retiree(fiche.name)) });
 }
 
-/** Catalogue réécrit : les fichiers retirés pointent vers SimSun, la liste de choix ignore leurs familles. */
+// Police gardée qui remplace une famille retirée de la même écriture ; SimSun pour les autres.
+const REPLIS = [{ motif: /^(Noto Sans KR|Nanum)/, famille: 'NanumGothic' }];
+const REPLI_PAR_DEFAUT = 'SimSun';
+
+/** Catalogue réécrit : les fichiers retirés pointent vers une police gardée, la liste de choix ignore leurs familles. */
 function catalogueSansPolicesRetirees(dist, retirees) {
   const catalogue = lireCatalogue(dist);
   const fichiers = catalogue.__fonts_files;
-  const simsun = catalogue.__fonts_infos.find((ligne) => ligne[0] === 'SimSun');
-  const repli = simsun ? fichiers[simsun[1]] : fichiers.find((fichier) => !retirees.has(fichier));
-  catalogue.__fonts_files = fichiers.map((fichier) => (retirees.has(fichier) ? repli : fichier));
+  const familles = famillesParFichier(dist);
+  const fichierDe = (famille) => {
+    const ligne = catalogue.__fonts_infos.find((candidate) => candidate[0] === famille);
+    return ligne && ligne[1] >= 0 && !retirees.has(fichiers[ligne[1]]) ? fichiers[ligne[1]] : null;
+  };
+  const parDefaut = fichierDe(REPLI_PAR_DEFAUT) ?? fichiers.find((fichier) => !retirees.has(fichier));
+  const repliDe = (fichier) => {
+    const noms = [...(familles.get(fichier) ?? [])];
+    const repli = REPLIS.find(({ motif }) => noms.some((nom) => motif.test(nom)));
+    return (repli && fichierDe(repli.famille)) ?? parDefaut;
+  };
+  catalogue.__fonts_files = fichiers.map((fichier) => (retirees.has(fichier) ? repliDe(fichier) : fichier));
   if (catalogue.g_fonts_selection_bin)
     catalogue.g_fonts_selection_bin = selectionSansRetirees(catalogue.g_fonts_selection_bin);
   return `\uFEFF${Object.entries(catalogue)
