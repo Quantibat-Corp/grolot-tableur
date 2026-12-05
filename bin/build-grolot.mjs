@@ -5,13 +5,16 @@
  * Grolot ouvre des classeurs (Métré, Chiffrage, pièces), des documents Word et des PDF (pièces du Dépôt) :
  * les éditeurs de présentation et de Visio sont retirés, ainsi que les polices des écritures non latines dont
  * aucun nom n'est appelé en dur par le moteur (SimSun et Microsoft YaHei restent : `sdk-all.js` les nomme comme
- * polices par défaut). Le logo et les mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). Le
- * répertoire produit est archivé tel quel.
+ * polices par défaut). Le catalogue des polices est réécrit en conséquence : le moteur ne choisit plus de lui-même une
+ * famille retirée, et un document qui en nomme une s'affiche en SimSun au lieu d'échouer sur un fichier absent. Les
+ * lignes du catalogue restent en place, la vignette de chaque police étant tirée de sa position. Le logo et les
+ * mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). Le répertoire produit est archivé tel quel.
  *
  * Usage : node bin/build-grolot.mjs [dist] [dist-grolot]
  */
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { decode, encode } from './lib/selection-bin.mjs';
 
 const source = process.argv[2] || 'dist';
 const cible = process.argv[3] || 'dist-grolot';
@@ -47,9 +50,14 @@ const FAMILLES_RETIREES = [
   /^Abyssinica/,
 ];
 
-function famillesParFichier(dist) {
+function lireCatalogue(dist) {
   const window = {};
   new Function('window', readFileSync(join(dist, 'sdkjs/common/AllFonts.js'), 'utf8'))(window);
+  return window;
+}
+
+function famillesParFichier(dist) {
+  const window = lireCatalogue(dist);
   const fichiers = window.__fonts_files;
   const resultat = new Map();
   for (const ligne of window.__fonts_infos) {
@@ -66,11 +74,33 @@ function famillesParFichier(dist) {
 function policesRetirees(dist) {
   const retirees = new Set();
   for (const [fichier, familles] of famillesParFichier(dist)) {
-    if ([...familles].every((famille) => FAMILLES_RETIREES.some((motif) => motif.test(famille)))) {
+    if ([...familles].every(retiree)) {
       retirees.add(fichier);
     }
   }
   return retirees;
+}
+
+const retiree = (famille) => FAMILLES_RETIREES.some((motif) => motif.test(famille));
+
+/** Liste de choix des polices (`g_fonts_selection_bin`) sans les familles retirées. */
+function selectionSansRetirees(base64) {
+  const selection = decode(base64);
+  return encode({ ...selection, records: selection.records.filter((fiche) => !retiree(fiche.name)) });
+}
+
+/** Catalogue réécrit : les fichiers retirés pointent vers SimSun, la liste de choix ignore leurs familles. */
+function catalogueSansPolicesRetirees(dist, retirees) {
+  const catalogue = lireCatalogue(dist);
+  const fichiers = catalogue.__fonts_files;
+  const simsun = catalogue.__fonts_infos.find((ligne) => ligne[0] === 'SimSun');
+  const repli = simsun ? fichiers[simsun[1]] : fichiers.find((fichier) => !retirees.has(fichier));
+  catalogue.__fonts_files = fichiers.map((fichier) => (retirees.has(fichier) ? repli : fichier));
+  if (catalogue.g_fonts_selection_bin)
+    catalogue.g_fonts_selection_bin = selectionSansRetirees(catalogue.g_fonts_selection_bin);
+  return `\uFEFF${Object.entries(catalogue)
+    .map(([cle, valeur]) => `window[${JSON.stringify(cle)}] = ${JSON.stringify(valeur)};`)
+    .join('\n')}\n`;
 }
 
 if (!existsSync(join(source, 'editor.html'))) {
@@ -90,6 +120,8 @@ cpSync(source, cible, {
   recursive: true,
   filter: (chemin) => !exclus.has(relative(source, chemin).split(sep).join('/')),
 });
+
+writeFileSync(join(cible, 'sdkjs/common/AllFonts.js'), catalogueSansPolicesRetirees(source, polices));
 
 let taille = 0;
 const parcourir = (dossier) => {

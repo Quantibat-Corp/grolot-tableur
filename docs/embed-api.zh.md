@@ -216,5 +216,6 @@ window.addEventListener('message', (event) => {
 | iframe → 父页面 | `document:readonly-changed` | 只读状态已切换                             |
 | iframe → 父页面 | `document:saved`            | 保存完成，返回文件（含 `dirty`）           |
 | iframe → 父页面 | `document:dirty-changed`    | 未保存标志翻转（`{ dirty }`）              |
+| iframe → 父页面 | `document:open-failed`      | `document:opened` 之后文件未能加载（`{ message }`） |
 | iframe → 父页面 | `document:state`            | 当前状态响应                               |
 | iframe → 父页面 | `document:error`            | 操作失败                                   |

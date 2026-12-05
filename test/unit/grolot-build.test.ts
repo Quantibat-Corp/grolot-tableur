@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { decode, encode } from '../../bin/lib/selection-bin.mjs';
 
 const EDITEURS = [
   'sdkjs/cell',
@@ -19,6 +20,43 @@ const EDITEURS = [
 
 const dossiers: string[] = [];
 
+function fiche(name: string) {
+  return {
+    name,
+    altNames: [],
+    path: `/fonts/${name}.ttf`,
+    index: 0,
+    italic: 0,
+    bold: 0,
+    fixed: 0,
+    panose: Array(10).fill(0),
+    unicodeRange: [0, 0, 0, 0],
+    codePageRange: [0, 0],
+    weight: 400,
+    width: 5,
+    familyClass: 0,
+    format: 0,
+    avgCharWidth: 0,
+    ascent: 0,
+    descent: 0,
+    lineGap: 0,
+    xHeight: 0,
+    capHeight: 0,
+    type: 0,
+    trailing: Buffer.alloc(0),
+  };
+}
+
+function selection(familles: string[]) {
+  return encode({ records: familles.map(fiche) });
+}
+
+function catalogue(cible: string) {
+  const window: Record<string, unknown> = {};
+  new Function('window', readFileSync(join(cible, 'sdkjs/common/AllFonts.js'), 'utf8'))(window);
+  return window as { __fonts_files: string[]; __fonts_infos: unknown[][]; g_fonts_selection_bin: string };
+}
+
 function distFactice(editeurs = EDITEURS) {
   const racine = mkdtempSync(join(tmpdir(), 'grolot-build-'));
   dossiers.push(racine);
@@ -32,9 +70,15 @@ function distFactice(editeurs = EDITEURS) {
   writeFileSync(join(dist, 'editor.html'), '<!doctype html>');
   writeFileSync(join(dist, 'fonts/001'), 'latin');
   writeFileSync(join(dist, 'fonts/002'), 'cjk');
+  writeFileSync(join(dist, 'fonts/003'), 'simsun');
   writeFileSync(
     join(dist, 'sdkjs/common/AllFonts.js'),
-    "window.__fonts_files = ['001', '002'];\nwindow.__fonts_infos = [['Liberation Sans', 0, -1, -1, -1, -1, -1, -1, -1], ['AR PL UMing', 1, -1, -1, -1, -1, -1, -1, -1]];",
+    [
+      '\uFEFFwindow["__all_fonts_js_version__"] = 2;',
+      "window.__fonts_files = ['001', '002', '003'];",
+      "window.__fonts_infos = [['Liberation Sans', 0, -1, -1, -1, -1, -1, -1, -1], ['AR PL UMing', 1, -1, -1, -1, -1, -1, -1, -1], ['SimSun', 2, -1, -1, -1, -1, -1, -1, -1]];",
+      `window.g_fonts_selection_bin = "${selection(['Liberation Sans', 'AR PL UMing', 'SimSun'])}";`,
+    ].join('\n'),
   );
   return { racine, dist, cible: join(racine, 'dist-grolot') };
 }
@@ -75,6 +119,20 @@ describe('bin/build-grolot.mjs', () => {
     const manifeste = JSON.parse(readFileSync(join(cible, 'grolot-build.json'), 'utf8'));
     expect(manifeste.editeursGardes).toContain('web-apps/apps/documenteditor');
     expect(manifeste.policesRetirees).toEqual(['002']);
+  });
+
+  it('points the removed font files to SimSun and drops their families from automatic selection', () => {
+    const { dist, cible } = distFactice();
+    const resultat = construire(dist, cible);
+    expect(resultat.status, resultat.stderr).toBe(0);
+    const apres = catalogue(cible);
+    expect(apres.__fonts_files).toEqual(['001', '003', '003']);
+    expect(apres.__fonts_infos.map((ligne) => ligne[0])).toEqual(['Liberation Sans', 'AR PL UMing', 'SimSun']);
+    expect(decode(apres.g_fonts_selection_bin).records.map((r: { name: string }) => r.name)).toEqual([
+      'Liberation Sans',
+      'SimSun',
+    ]);
+    for (const fichier of new Set(apres.__fonts_files)) expect(existsSync(join(cible, 'fonts', fichier)), fichier).toBe(true);
   });
 
   it('refuses a dist without one of the kept editors', () => {

@@ -287,6 +287,22 @@ describe('embed-api', () => {
       expect(dirtyMessages).toEqual([true, false]);
     });
 
+    it('pushes document:open-failed when an open ends after document:opened', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      const { markDocumentOpenFailed, resetOpenState } = await import('../../lib/onlyoffice/open-state');
+      initEmbedApi();
+      resetOpenState();
+
+      markDocumentOpenFailed('editor reported error -26');
+      markDocumentOpenFailed('fallout');
+
+      const failures = postedMessages(postMessageSpy)
+        .filter((msg) => msg?.type === 'document:open-failed')
+        .map((msg) => msg.payload?.message);
+      expect(failures).toEqual(['editor reported error -26']);
+    });
+
     it('keeps the document dirty after a save it cannot pin to a history point', async () => {
       // No editor frame in jsdom: the save point cannot be captured, so the
       // host must not be told its copy is current.

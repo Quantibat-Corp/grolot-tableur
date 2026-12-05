@@ -92,9 +92,19 @@ export function resetOpenState(): void {
   contentReadyWaiters = [];
 }
 
+type OpenFailureListener = (reason: string) => void;
+const openFailureListeners = new Set<OpenFailureListener>();
+
+/** Called once per failed open, with its reason: the embed API tells the host page, which would otherwise wait. */
+export function onDocumentOpenFailed(listener: OpenFailureListener): () => void {
+  openFailureListeners.add(listener);
+  return () => openFailureListeners.delete(listener);
+}
+
 export function markDocumentOpenFailed(reason: string): void {
   if (documentOpenError) return;
   documentOpenError = reason;
+  openFailureListeners.forEach((listener) => listener(reason));
   // Release anyone waiting for readiness; they check documentOpenError.
   const waiters = contentReadyWaiters;
   contentReadyWaiters = [];

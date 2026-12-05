@@ -41,6 +41,9 @@ import {
   syncCompactLayout,
 } from './onlyoffice/viewport';
 
+/** Editor errors that end an open still in progress: conversion (-82), font fetch (-26), format mismatch (-85). */
+const OPEN_ENDING_ERRORS = new Set([-82, -26, -85]);
+
 /**
  * Editor lifecycle: mount a document in the vendor's v9 build, rebuild it for
  * the next one, and load the API bundle. Everything the mounted editor needs
@@ -327,8 +330,10 @@ function createPersonalEditorInstance(config: {
         const cause = describeOpenFailure(code, getDocumentOpenError(), getLastFrameError());
         // A -82 the vendor raised itself (its window.onerror path) never went
         // through installOpenFailureGuard, so nothing has marked the document
-        // as failed yet and every save would wait out its full timeout.
-        if (code === -82 && !isDocumentContentReady()) {
+        // as failed yet and every save would wait out its full timeout. A font
+        // that cannot be fetched (-26) or content that does not match its
+        // extension (-85) ends the open the same way.
+        if (code !== undefined && OPEN_ENDING_ERRORS.has(code) && !isDocumentContentReady()) {
           markDocumentOpenFailed(getDocumentOpenError() ?? getLastFrameError() ?? `editor reported error ${code}`);
         }
         const detail = [code !== undefined ? `code ${code}` : '', data?.errorDescription].filter(Boolean).join(', ');

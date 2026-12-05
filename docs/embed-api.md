@@ -251,5 +251,6 @@ window.addEventListener('message', (event) => {
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
 | iframe → parent | `document:dirty-changed`    | Unsaved-changes flag flipped (`{ dirty }`)      |
+| iframe → parent | `document:open-failed`      | The file did not load after `document:opened` (`{ message }`) |
 | iframe → parent | `document:state`            | Current state response                          |
 | iframe → parent | `document:error`            | Operation failed                                |

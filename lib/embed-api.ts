@@ -7,6 +7,7 @@ import { handleDocumentOperation, loadEditorApi } from './converter';
 import { openDocumentFromUrl } from './document';
 import { getReadonlyMode, requestSaveDocument, setReadonlyMode } from './onlyoffice-editor';
 import { captureSavePoint, commitSavePoint } from './onlyoffice/save-point';
+import { onDocumentOpenFailed } from './onlyoffice/open-state';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
 import { PontGrolot } from './grolot/pont';
 
@@ -257,6 +258,12 @@ export function initEmbedApi(): void {
   // switch, an idle timer) without exporting documents nobody touched.
   onUnsavedChangesChange((dirty) => {
     postToParent('document:dirty-changed', { dirty });
+  });
+  // document:opened answers once the editor is built, before the file has
+  // loaded: an open that fails after it must reach the host too, or the host
+  // shows a document that never arrives.
+  onDocumentOpenFailed((reason) => {
+    postToParent('document:open-failed', { message: reason });
   });
   window.addEventListener('message', (event) => {
     void handleMessage(event);
