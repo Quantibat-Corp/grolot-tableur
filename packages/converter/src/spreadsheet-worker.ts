@@ -1,6 +1,6 @@
 import { BASE_PATH } from '@ranuts/shared/document-utils';
 
-export type SpreadsheetOperation = 'csv-to-xlsx' | 'html-to-xlsx' | 'xlsx-to-csv';
+export type SpreadsheetOperation = 'cells-to-xlsx' | 'html-to-xlsx' | 'xlsx-to-cells';
 const CONVERSION_TIMEOUT_MS = 120_000;
 
 /** Own one worker per conversion so cancellation never interrupts another document. */

@@ -48,79 +48,50 @@ describe('X2TConverter', () => {
     });
   });
 
-  describe('convertCsvToXlsx (private) — GitHub #33/#13 "can CSV files be opened"', () => {
-    const convert = (data: Uint8Array, fileName: string) =>
-      (new X2TConverter() as any).convertCsvToXlsx(data, fileName) as Promise<File>;
+  describe('convertCsvToXlsx — GitHub #33/#13 "can CSV files be opened"', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
-    const stubXlsx = (readSpy: ReturnType<typeof vi.fn>) => {
-      (window as any).XLSX = {
-        read: readSpy,
-        write: vi.fn().mockReturnValue(new Uint8Array([1, 2, 3])),
-      };
+    // The worker builds the workbook; the page reads the CSV and hands it the cells.
+    const stubWorker = (reply: { ok: boolean; data?: ArrayBuffer; error?: string }) => {
+      const sent: unknown[] = [];
+      vi.stubGlobal(
+        'Worker',
+        class {
+          onmessage: ((event: MessageEvent) => void) | null = null;
+          onerror = null;
+          onmessageerror = null;
+          terminate() {}
+          postMessage(message: unknown) {
+            sent.push(message);
+            queueMicrotask(() => this.onmessage?.({ data: reply } as MessageEvent));
+          }
+        },
+      );
+      return sent;
     };
 
-    it('strips a UTF-8 BOM before handing text to SheetJS', async () => {
-      const readSpy = vi.fn().mockReturnValue({});
-      stubXlsx(readSpy);
-      const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
-      const body = new TextEncoder().encode('a,b\n1,2');
-      const data = new Uint8Array([...bom, ...body]);
-
-      await convert(data, 'sheet.csv');
-
-      expect(readSpy).toHaveBeenCalledWith('a,b\n1,2', expect.objectContaining({ type: 'string' }));
-    });
-
-    it('decodes as UTF-8 directly when there is no BOM', async () => {
-      const readSpy = vi.fn().mockReturnValue({});
-      stubXlsx(readSpy);
-      const data = new TextEncoder().encode('name,age\n李雷,20');
-
-      await convert(data, 'sheet.csv');
-
-      expect(readSpy).toHaveBeenCalledWith('name,age\n李雷,20', expect.objectContaining({ type: 'string' }));
-    });
-
-    it('returns an XLSX File with the .csv extension swapped to .xlsx', async () => {
-      stubXlsx(vi.fn().mockReturnValue({}));
-
-      const file = await convert(new TextEncoder().encode('a,b\n1,2'), 'report.csv');
-
+    it('sends the cells read with the file\'s own decimal mark and returns an XLSX File', async () => {
+      const sent = stubWorker({ ok: true, data: new Uint8Array([0x50, 0x4b]).buffer });
+      const file = await new X2TConverter().convertCsvToXlsx(
+        new TextEncoder().encode('Désignation;Prix\nPeinture;12,5'),
+        'report.csv',
+      );
       expect(file.name).toBe('report.xlsx');
       expect(file.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      expect(sent[0]).toEqual({
+        operation: 'cells-to-xlsx',
+        data: JSON.stringify([
+          ['Désignation', 'Prix'],
+          ['Peinture', 12.5],
+        ]),
+      });
     });
 
-    it('decodes GBK bytes (Excel zh-CN "ANSI" CSV) instead of producing U+FFFD mojibake', async () => {
-      const readSpy = vi.fn().mockReturnValue({});
-      stubXlsx(readSpy);
-      // "姓名,值\n张三,1" encoded as GBK: 姓=0xD0D5 名=0xC3FB 张=0xD5C5 三=0xC8FD
-      const data = new Uint8Array([0xd0, 0xd5, 0xc3, 0xfb, 0x2c, 0xd6, 0xb5, 0x0a, 0xd5, 0xc5, 0xc8, 0xfd, 0x2c, 0x31]);
-
-      await convert(data, 'gbk.csv');
-
-      expect(readSpy).toHaveBeenCalledWith('姓名,值\n张三,1', expect.objectContaining({ type: 'string' }));
-    });
-
-    it('falls back to latin1 for bytes invalid in both UTF-8 and GB18030', async () => {
-      const readSpy = vi.fn().mockReturnValue({});
-      stubXlsx(readSpy);
-      // "café,1" in latin1: 0xE9 is an invalid UTF-8 sequence, and as a GB18030
-      // lead byte it cannot be followed by 0x2C, so both strict decoders throw.
-      const data = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31]);
-
-      await convert(data, 'latin1.csv');
-
-      expect(readSpy).toHaveBeenCalledWith('café,1', expect.objectContaining({ type: 'string' }));
-    });
-
-    it('wraps SheetJS errors with actionable guidance instead of the raw parser error', async () => {
-      (window as any).XLSX = {
-        read: vi.fn(() => {
-          throw new Error('bad csv');
-        }),
-      };
-
-      await expect(convert(new TextEncoder().encode('garbage'), 'bad.csv')).rejects.toThrow(
+    it('wraps worker errors with actionable guidance instead of the raw parser error', async () => {
+      stubWorker({ ok: false, error: 'bad csv' });
+      await expect(new X2TConverter().convertCsvToXlsx(new TextEncoder().encode('garbage'), 'bad.csv')).rejects.toThrow(
         /Failed to convert CSV to XLSX.*bad csv.*convert your CSV file to XLSX format manually/s,
       );
     });

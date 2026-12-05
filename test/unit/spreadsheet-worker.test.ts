@@ -21,7 +21,7 @@ afterEach(() => {
 it('transfers an exact copied view and terminates after a valid result', async () => {
   setup();
   const source = new Uint8Array([9, 1, 2, 9]);
-  const result = runSpreadsheetWorker('xlsx-to-csv', source.subarray(1, 3));
+  const result = runSpreadsheetWorker('xlsx-to-cells', source.subarray(1, 3));
   const worker = FakeWorker.current;
   const [message, transfer] = worker.postMessage.mock.calls[0];
   expect([...new Uint8Array(message.data)]).toEqual([1, 2]);
@@ -37,7 +37,7 @@ it.each(['abort', 'timeout', 'error', 'messageerror', 'invalid'] as const)(
     setup();
     vi.useFakeTimers();
     const controller = new AbortController();
-    const result = runSpreadsheetWorker('csv-to-xlsx', 'a,b', controller.signal);
+    const result = runSpreadsheetWorker('cells-to-xlsx', 'a,b', controller.signal);
     const rejected = expect(result).rejects.toBeInstanceOf(Error);
     const worker = FakeWorker.current;
     if (reason === 'abort') controller.abort();
@@ -55,7 +55,7 @@ it('rejects an already canceled request without constructing a worker', async ()
   vi.stubGlobal('Worker', worker);
   const controller = new AbortController();
   controller.abort();
-  await expect(runSpreadsheetWorker('csv-to-xlsx', 'a', controller.signal)).rejects.toMatchObject({
+  await expect(runSpreadsheetWorker('cells-to-xlsx', 'a', controller.signal)).rejects.toMatchObject({
     name: 'AbortError',
   });
   expect(worker).not.toHaveBeenCalled();

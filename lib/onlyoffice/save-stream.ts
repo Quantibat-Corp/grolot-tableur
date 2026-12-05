@@ -8,6 +8,7 @@ import { isEmbedMode } from '../embed-mode';
 import { markDocumentSaved } from '../unsaved-guard';
 import type { SaveOutcome } from '../save-target';
 import { captureSavePoint, commitSavePoint, isSavePointCurrent } from './save-point';
+import { csvDialectOf } from '../csv-dialects';
 
 /**
  * Notified when bytes actually reach the user's disk.
@@ -339,7 +340,7 @@ function handleFileStreamMessage(event: MessageEvent): void {
     void (async () => {
       try {
         sheetJsConverter ??= new X2TConverter();
-        const csvBytes = await sheetJsConverter.xlsxToCsvBytes(new Uint8Array(buffer));
+        const csvBytes = await sheetJsConverter.xlsxToCsvBytes(new Uint8Array(buffer), undefined, csvDialectOf(docName));
         routeSavedFile(new File([csvBytes], `${baseName}.csv`, { type: 'text/csv' }), state);
       } catch (error) {
         console.error('Failed to convert saved XLSX back to CSV, keeping XLSX:', error);

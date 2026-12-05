@@ -1,3 +1,4 @@
+import { type CsvCell, type CsvDialect, DEFAULT_CSV_DIALECT, readCsv, writeCsv } from './csv';
 import { runSpreadsheetWorker } from './spreadsheet-worker';
 import { decodeTextBytes } from 'ranuts/utils';
 import { BASE_PATH } from '@ranuts/shared/document-utils';
@@ -13,7 +14,9 @@ import { BASE_PATH } from '@ranuts/shared/document-utils';
  * Both decode through `decodeTextBytes`: a non-fatal utf-8 TextDecoder never
  * throws (invalid sequences become U+FFFD), so strict decoding is the only way
  * to detect a legacy encoding at all. Excel on zh-CN Windows still exports CSV
- * in the ANSI code page, which is why gb18030 is tried before latin1.
+ * in the ANSI code page, which is why gb18030 is tried before latin1. A CSV is
+ * read and written on the page with its own dialect (./csv.ts); SheetJS, in a
+ * worker, only turns rows of cells into a workbook and back.
  */
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -40,18 +43,20 @@ export async function loadXlsxLibrary(): Promise<any> {
   });
 }
 
-/** CSV in, a real XLSX File out, because the engine will not read CSV. */
-export async function convertCsvToXlsx(csvData: Uint8Array, fileName: string, signal?: AbortSignal): Promise<File> {
+/**
+ * A CSV opened as a real XLSX, because the engine will not read CSV, with the dialect to write it back in. The file
+ * is read on the page (separator, decimal mark, encoding: ./csv.ts); the worker only builds the workbook.
+ */
+export async function openCsvAsXlsx(
+  csvData: Uint8Array,
+  fileName: string,
+  signal?: AbortSignal,
+): Promise<{ file: File; dialect: CsvDialect }> {
   try {
     signal?.throwIfAborted();
-    if (typeof Worker !== 'undefined') {
-      const bytes = await runSpreadsheetWorker('csv-to-xlsx', decodeTextBytes(csvData), signal);
-      return new File([bytes], fileName.replace(/\.csv$/i, '.xlsx'), { type: XLSX_MIME });
-    }
-    const XLSX = await loadXlsxLibrary();
-    const workbook = XLSX.read(decodeTextBytes(csvData), { type: 'string', raw: false });
-    const xlsxBuffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
-    return new File([xlsxBuffer], fileName.replace(/\.csv$/i, '.xlsx'), { type: XLSX_MIME });
+    const { cells, dialect } = readCsv(csvData);
+    const bytes = await runSpreadsheetWorker('cells-to-xlsx', JSON.stringify(cells), signal);
+    return { file: new File([bytes], fileName.replace(/\.csv$/i, '.xlsx'), { type: XLSX_MIME }), dialect };
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     throw new Error(
@@ -59,6 +64,22 @@ export async function convertCsvToXlsx(csvData: Uint8Array, fileName: string, si
         'Please convert your CSV file to XLSX format manually and try again.',
     );
   }
+}
+
+/** CSV in, a real XLSX File out. */
+export async function convertCsvToXlsx(csvData: Uint8Array, fileName: string, signal?: AbortSignal): Promise<File> {
+  return (await openCsvAsXlsx(csvData, fileName, signal)).file;
+}
+
+/** The first sheet of an XLSX written as CSV in `dialect` (the source CSV's own, when there is one). */
+export async function convertXlsxToCsv(
+  xlsxData: Uint8Array,
+  dialect: CsvDialect = DEFAULT_CSV_DIALECT,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  signal?.throwIfAborted();
+  const json = await runSpreadsheetWorker('xlsx-to-cells', xlsxData, signal);
+  return writeCsv(JSON.parse(new TextDecoder().decode(json)) as CsvCell[][], dialect);
 }
 
 /**

@@ -32,6 +32,7 @@ export {
   preprocessXlsxLineBreaks,
   unwrapRubyXml,
 } from './docx-zip';
+export { type CsvCell, type CsvDialect, DEFAULT_CSV_DIALECT, parseCsv, readCsv, writeCsv } from './csv';
 export { canonicalizeOleStreamNames, isOleCompound } from './ole-canonicalize';
 export { repairPptSlidePersistIds } from './ole-ppt-persist';
 export { repairLegacyWordFib } from './ole-word-fib';

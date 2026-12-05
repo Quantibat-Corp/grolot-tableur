@@ -1,4 +1,3 @@
-import { runSpreadsheetWorker } from './spreadsheet-worker';
 import { createObjectURL, isZipContainer, scriptOnLoad } from 'ranuts/utils';
 import type {
   BinConversionResult,
@@ -11,7 +10,8 @@ import { extractDocxMediaUrls } from './docx-zip';
 import { MIME_MAP, hasEditorBinSignature, saveFileToDisk } from './file-meta';
 import { canStreamWasm, fetchWasmResponse, x2tInstantiateError } from './x2t-loading';
 import { loadFontsForPdf } from './pdf-fonts';
-import { convertCsvToXlsx, convertHtmlTableToXlsx, loadXlsxLibrary } from './spreadsheet';
+import type { CsvDialect } from './csv';
+import { convertCsvToXlsx, convertHtmlTableToXlsx, convertXlsxToCsv, openCsvAsXlsx } from './spreadsheet';
 
 // The public surface of @ranuts/converter is this module; the pieces above
 // were split out of it on 2026-09-12 and are re-exported so nothing importing
@@ -19,7 +19,7 @@ import { convertCsvToXlsx, convertHtmlTableToXlsx, loadXlsxLibrary } from './spr
 export { MIME_MAP, hasEditorBinSignature, isHtmlDocument, isZipContainer, saveFileToDisk } from './file-meta';
 export { canStreamWasm, fetchWasmResponse, x2tInstantiateError } from './x2t-loading';
 export { PDF_FONT_MANIFEST, decodeCatalogFont } from './pdf-fonts';
-export { convertCsvToXlsx, convertHtmlTableToXlsx, loadXlsxLibrary } from './spreadsheet';
+export { convertCsvToXlsx, convertHtmlTableToXlsx, convertXlsxToCsv, loadXlsxLibrary, openCsvAsXlsx } from './spreadsheet';
 
 // x2t input-format constant for the editor's canvas render stream. When the
 // editor exports via "Print to PDF" (and similar render-based paths) it emits a
@@ -463,6 +463,15 @@ export class X2TConverter {
     return convertCsvToXlsx(csvData, fileName, signal);
   }
 
+  /** CSV in, a real XLSX File out, with the dialect to save it back in; see ./csv.ts. */
+  async openCsvAsXlsx(
+    csvData: Uint8Array,
+    fileName: string,
+    signal?: AbortSignal,
+  ): Promise<{ file: File; dialect: CsvDialect }> {
+    return openCsvAsXlsx(csvData, fileName, signal);
+  }
+
   /** An HTML table wearing a spreadsheet extension; see ./spreadsheet.ts. */
   async convertHtmlTableToXlsx(htmlData: Uint8Array, fileName: string, signal?: AbortSignal): Promise<File> {
     return convertHtmlTableToXlsx(htmlData, fileName, signal);
@@ -738,24 +747,13 @@ export class X2TConverter {
     }
   }
 
-  /**
-   * Convert XLSX bytes to CSV bytes (UTF-8 with BOM) via SheetJS.
-   */
-  async xlsxToCsvBytes(xlsxArray: Uint8Array, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-    signal?.throwIfAborted();
-    if (typeof Worker !== 'undefined')
-      return new Uint8Array(await runSpreadsheetWorker('xlsx-to-csv', xlsxArray, signal));
-    const XLSX = await loadXlsxLibrary();
-    const workbook = XLSX.read(xlsxArray, { type: 'array' });
-    const firstSheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[firstSheetName];
-    const csvText = XLSX.utils.sheet_to_csv(worksheet);
-    const csvBOM = new Uint8Array([0xef, 0xbb, 0xbf]);
-    const csvTextBytes = new TextEncoder().encode(csvText);
-    const csvArray = new Uint8Array(csvBOM.length + csvTextBytes.length);
-    csvArray.set(csvBOM, 0);
-    csvArray.set(csvTextBytes, csvBOM.length);
-    return csvArray;
+  /** XLSX bytes written as CSV, in the source CSV's own dialect when there is one; see ./csv.ts. */
+  async xlsxToCsvBytes(
+    xlsxArray: Uint8Array,
+    signal?: AbortSignal,
+    dialect?: CsvDialect,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    return convertXlsxToCsv(xlsxArray, dialect, signal);
   }
 
   /**

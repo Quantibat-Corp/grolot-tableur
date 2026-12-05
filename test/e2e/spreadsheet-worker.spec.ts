@@ -18,18 +18,18 @@ test('large spreadsheet conversion leaves the main thread responsive and round t
         };
         worker.postMessage({ operation, data });
       });
-    const input = 'name,value\n' + Array.from({ length: 50000 }, (_, i) => `项目${i},${i}`).join('\n');
+    const input = JSON.stringify([['name', 'value'], ...Array.from({ length: 50000 }, (_, i) => [`项目${i}`, i])]);
     let ticks = 0;
     const timer = setInterval(() => ticks++, 10);
     try {
-      const xlsx = await convert('csv-to-xlsx', input);
+      const xlsx = await convert('cells-to-xlsx', input);
       const conversionTicks = ticks;
-      const csv = new TextDecoder().decode(await convert('xlsx-to-csv', xlsx));
+      const csv = new TextDecoder().decode(await convert('xlsx-to-cells', xlsx));
       const html = await convert('html-to-xlsx', '<table><tr><td>中文</td><td>12</td></tr></table>');
       return {
         ticks: conversionTicks,
-        first: csv.includes('项目0,0'),
-        last: csv.includes('项目49999,49999'),
+        first: csv.includes('["项目0",0]'),
+        last: csv.includes('["项目49999",49999]'),
         htmlBytes: html.byteLength,
       };
     } finally {
@@ -65,7 +65,7 @@ test('first spreadsheet conversion is available offline after app preparation', 
             worker.terminate();
             reject(new Error(event.message));
           };
-          worker.postMessage({ operation: 'csv-to-xlsx', data: 'name,value\n离线,12' });
+          worker.postMessage({ operation: 'cells-to-xlsx', data: JSON.stringify([['name', 'value'], ['离线', 12]]) });
         }),
     );
     expect(magic).toEqual([0x50, 0x4b]);

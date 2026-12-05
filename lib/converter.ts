@@ -9,6 +9,7 @@ import {
   sanitizeEmbeddedPngs,
 } from '@ranuts/converter';
 import { createEditorInstance, loadEditorApi } from './onlyoffice-editor';
+import { rememberCsvDialect } from './csv-dialects';
 import { getDocumentExtension, getDocumentType } from '@ranuts/shared/document-utils';
 
 // Export types
@@ -105,8 +106,10 @@ export async function handleDocumentOperation(options: {
         // XLSX with SheetJS and open that instead; saves are converted back
         // to CSV in handleFileStreamMessage so the user still gets a .csv
         // out (GitHub #13/#33).
+        // Its separator, decimal mark and encoding are kept to write it back the same way.
         const csvData = new Uint8Array(await file.arrayBuffer());
-        const xlsxFile = await x2tConverter.convertCsvToXlsx(csvData, fileName, options.signal);
+        const { file: xlsxFile, dialect } = await x2tConverter.openCsvAsXlsx(csvData, fileName, options.signal);
+        rememberCsvDialect(fileName, dialect);
         binData = await xlsxFile.arrayBuffer();
         openFileType = 'xlsx';
       } else {
