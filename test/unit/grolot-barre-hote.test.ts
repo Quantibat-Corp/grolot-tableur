@@ -6,7 +6,7 @@ function editeur(): { frame: HTMLIFrameElement; doc: Document } {
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
   doc.body.innerHTML = `
-    <section id="box-document-title"><div id="id-box-doc-name"><input id="title-doc-name" value="acte.docx"></div></section>
+    <section id="box-document-title" style="background: rgb(68, 105, 149)"><div class="hedset" id="rapide"></div><div id="id-box-doc-name"><input id="title-doc-name" value="acte.docx"></div><div class="hedset" id="utilisateur"></div></section>
     <div class="box-tabs"><section id="box-right-btn-group"><div class="hedset" id="edition"></div></section></div>`;
   return { frame, doc };
 }
@@ -93,5 +93,54 @@ describe('BarreHote', () => {
     expect(doc.getElementById('grolot-vues')!.hidden).toBe(true);
     barre.reinitialiser();
     expect(doc.getElementById('grolot-etat')!.hidden).toBe(true);
+  });
+
+  it('pièce : état et action à droite de la ligne du titre ; le clic renvoie host:action', () => {
+    const { doc } = editeur();
+    const envoyer = vi.fn();
+    const barre = new BarreHote(envoyer);
+    expect(
+      barre.recevoir('host:piece', {
+        status: { label: 'En cours', tone: 'neutral' },
+        action: { id: 'mark-ready', label: 'Marquer prête', disabled: false, busy: false },
+      }),
+    ).toBe(true);
+    const piece = doc.getElementById('grolot-piece')!;
+    expect(piece.nextElementSibling!.id).toBe('utilisateur');
+    expect(piece.hidden).toBe(false);
+    expect(piece.querySelector('.etat')!.textContent).toBe('En cours');
+    const bouton = piece.querySelector('button')!;
+    expect(bouton.textContent).toBe('Marquer prête');
+    expect(bouton.style.color).toBe('rgb(68, 105, 149)');
+    bouton.click();
+    expect(envoyer).toHaveBeenCalledWith('host:action', { id: 'mark-ready' });
+  });
+
+  it('pièce : action en cours ou désactivée sans envoi ; null retire le groupe', () => {
+    const { doc } = editeur();
+    const envoyer = vi.fn();
+    const barre = new BarreHote(envoyer);
+    barre.recevoir('host:piece', {
+      status: { label: 'Prête', tone: 'success' },
+      action: { id: 'mark-ready', label: 'Prête', disabled: true, busy: false },
+    });
+    const piece = doc.getElementById('grolot-piece')!;
+    expect(piece.querySelector('.etat svg')).not.toBeNull();
+    const bouton = piece.querySelector('button')!;
+    expect(bouton.disabled).toBe(true);
+    bouton.click();
+    barre.recevoir('host:piece', {
+      status: { label: 'En cours', tone: 'neutral' },
+      action: { id: 'mark-ready', label: 'Marquer prête', busy: true },
+    });
+    expect(bouton.getAttribute('aria-busy')).toBe('true');
+    expect(bouton.disabled).toBe(true);
+    expect(envoyer).not.toHaveBeenCalled();
+    barre.recevoir('host:piece', { status: null, action: null });
+    expect(piece.hidden).toBe(true);
+    barre.recevoir('host:piece', { status: { label: 'En cours', tone: 'neutral' }, action: null });
+    expect(piece.hidden).toBe(false);
+    barre.reinitialiser();
+    expect(piece.hidden).toBe(true);
   });
 });

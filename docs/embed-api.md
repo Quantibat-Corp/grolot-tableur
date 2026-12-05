@@ -246,7 +246,7 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `document:set-readonly`     | Set read-only or editable                       |
 | parent → iframe | `document:save`             | Save and return `File`                          |
 | parent → iframe | `document:get-state`        | Query current state                             |
-| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true }`)        |
+| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true }`) |
 | iframe → parent | `document:opened`           | Document opened                                 |
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
@@ -256,5 +256,6 @@ window.addEventListener('message', (event) => {
 | iframe → parent | `document:error`            | Operation failed                                |
 | parent → iframe | `host:status`               | Host save state shown after the file name (`{ state: 'saved' \| 'saving' \| 'waiting' }`) |
 | parent → iframe | `host:views`                | Host views, as a selector in the tab row (`{ items: [{ id, label }], current }`) |
-| iframe → parent | `host:action`               | Host action clicked (`{ id: 'retry' }`)         |
+| parent → iframe | `host:piece`                | Host file state and action, right of the title row (`{ status: { label, tone } \| null, action: { id, label, disabled?, busy? } \| null }`) |
+| iframe → parent | `host:action`               | Host action clicked (`{ id: 'retry' }`, or the `host:piece` action id) |
 | iframe → parent | `host:view`                 | Host view chosen (`{ id }`)                     |

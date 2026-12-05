@@ -5,11 +5,19 @@
 //     après le nom du fichier (icône seule une fois enregistré, texte pendant un envoi ou hors ligne) ;
 //   host:views { items: [{ id, label }], current } : vues proposées par l'hôte, en sélecteur à gauche des boutons
 //     de droite de la ligne des onglets ; une liste vide retire le sélecteur.
-// Messages émis : host:action { id: 'retry' } (« Réessayer »), host:view { id } (choix d'une vue).
+//   host:piece { status: { label, tone } | null, action: { id, label, disabled?, busy? } | null } : état du fichier
+//     chez l'hôte et son action (pièce « En cours », « Marquer prête »), à droite de la ligne du titre ; null les
+//     retire.
+// Messages émis : host:action { id } (« Réessayer » : retry ; action de host:piece : son id), host:view { id }
+// (choix d'une vue).
 
 type Envoi = (type: string, payload?: Record<string, any>) => void;
 export type EtatHote = 'saved' | 'saving' | 'waiting';
 export type VueHote = { id: string; label: string };
+export type PieceHote = {
+  status: { label: string; tone: string } | null;
+  action: { id: string; label: string; disabled: boolean; busy: boolean } | null;
+};
 
 /** Un envoi bref ne fait pas clignoter l'état : « Enregistrement… » s'affiche après ce délai. */
 const DELAI_ENVOI = 300;
@@ -34,6 +42,15 @@ const CSS = `
 #grolot-etat[data-etat="saved"] svg { opacity: .8; }
 #grolot-etat button { height: 20px; padding: 0 4px; border: 0; background: transparent; cursor: pointer;
   color: inherit; font: bold 12px Arial, Helvetica, sans-serif; text-decoration: underline; text-underline-offset: 2px; }
+#grolot-piece { display: flex; align-items: center; gap: 10px; margin: 0 8px; white-space: nowrap;
+  color: var(--text-toolbar-header, #fff); font-size: 12px; line-height: 28px; }
+#grolot-piece[hidden] { display: none !important; }
+#grolot-piece .etat { display: inline-flex; align-items: center; gap: 4px; opacity: .85; }
+#grolot-piece button { height: 20px; padding: 0 10px; border: 0; border-radius: 2px; cursor: pointer;
+  background: #fff; font: bold 12px Arial, Helvetica, sans-serif; }
+#grolot-piece button:hover:not(:disabled) { background: rgba(255, 255, 255, .85); }
+#grolot-piece button:disabled { cursor: default; background: rgba(255, 255, 255, .25); color: inherit; }
+#grolot-piece button[aria-busy="true"] { cursor: progress; opacity: .7; }
 #grolot-vues { display: flex; align-items: center; }
 #grolot-vues > button { display: flex; align-items: center; gap: 6px; height: 22px; margin: 0 4px; padding: 0 8px;
   border: 0; border-radius: 2px; background: transparent; cursor: pointer;
@@ -79,12 +96,38 @@ function documentsEditeurs(): Document[] {
   return docs;
 }
 
+function lirePiece(payload: Record<string, any>): PieceHote | null {
+  const status = payload?.status;
+  const action = payload?.action;
+  const piece: PieceHote = {
+    status:
+      status && typeof status.label === 'string'
+        ? { label: status.label, tone: typeof status.tone === 'string' ? status.tone : 'neutral' }
+        : null,
+    action:
+      action && typeof action.id === 'string' && typeof action.label === 'string'
+        ? { id: action.id, label: action.label, disabled: action.disabled === true, busy: action.busy === true }
+        : null,
+  };
+  return piece.status || piece.action ? piece : null;
+}
+
+/** Couleur de fond de la barre du titre, remontée jusqu'au premier fond opaque. */
+function teinteBarre(element: HTMLElement): string {
+  for (let noeud: HTMLElement | null = element; noeud; noeud = noeud.parentElement) {
+    const fond = noeud.ownerDocument.defaultView?.getComputedStyle(noeud).backgroundColor;
+    if (fond && fond !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(fond)) return fond;
+  }
+  return '#446995';
+}
+
 export class BarreHote {
   private etat: EtatHote | null = null;
   private envoiLent = false;
   private minuteur: ReturnType<typeof setTimeout> | null = null;
   private vues: VueHote[] = [];
   private vueCourante: string | null = null;
+  private piece: PieceHote | null = null;
 
   constructor(private envoyer: Envoi) {}
 
@@ -103,6 +146,11 @@ export class BarreHote {
       this.rendre();
       return true;
     }
+    if (type === 'host:piece') {
+      this.piece = lirePiece(payload);
+      this.rendre();
+      return true;
+    }
     return false;
   }
 
@@ -111,6 +159,7 @@ export class BarreHote {
     this.changerEtat(null);
     this.vues = [];
     this.vueCourante = null;
+    this.piece = null;
     this.rendre();
   }
 
@@ -134,14 +183,60 @@ export class BarreHote {
 
   private rendreDans(doc: Document): void {
     if (!doc.getElementById('grolot-barre-css')) {
-      if (this.etat === null && !this.vues.length) return;
+      if (this.etat === null && !this.vues.length && !this.piece) return;
       const style = doc.createElement('style');
       style.id = 'grolot-barre-css';
       style.textContent = CSS;
       (doc.head || doc.documentElement).appendChild(style);
     }
     this.rendreEtat(doc);
+    this.rendrePiece(doc);
     this.rendreVues(doc);
+  }
+
+  private rendrePiece(doc: Document): void {
+    const titre = doc.getElementById('box-document-title');
+    if (!titre) return;
+    let boite = doc.getElementById('grolot-piece');
+    if (!boite) {
+      boite = doc.createElement('div');
+      boite.id = 'grolot-piece';
+      const etat = doc.createElement('span');
+      etat.className = 'etat';
+      etat.setAttribute('role', 'status');
+      const bouton = doc.createElement('button');
+      bouton.type = 'button';
+      bouton.addEventListener('click', () => {
+        const id = bouton.dataset.action;
+        if (id && !bouton.disabled) this.envoyer('host:action', { id });
+      });
+      boite.append(etat, bouton);
+    }
+    // À droite de la ligne du titre, avant le groupe de l'utilisateur et de la fermeture.
+    const groupes = titre.querySelectorAll(':scope > .hedset');
+    const dernier = groupes[groupes.length - 1] ?? null;
+    if (boite.parentElement !== titre || boite.nextElementSibling !== dernier) titre.insertBefore(boite, dernier);
+    const piece = this.piece;
+    boite.hidden = !piece || (!piece.status && !piece.action);
+    if (!piece) return;
+    const etat = boite.querySelector('.etat') as HTMLElement;
+    etat.hidden = !piece.status;
+    const cle = piece.status ? `${piece.status.tone}|${piece.status.label}` : '';
+    if (etat.dataset.cle !== cle) {
+      etat.dataset.cle = cle;
+      etat.replaceChildren();
+      if (piece.status?.tone === 'success') etat.appendChild(icone(doc, ['m5 12 5 5 9-10'], 12));
+      if (piece.status) etat.appendChild(doc.createTextNode(piece.status.label));
+    }
+    const bouton = boite.querySelector('button') as HTMLButtonElement;
+    bouton.hidden = !piece.action;
+    if (!piece.action) return;
+    bouton.dataset.action = piece.action.id;
+    bouton.textContent = piece.action.label;
+    bouton.disabled = piece.action.disabled || piece.action.busy;
+    bouton.setAttribute('aria-busy', String(piece.action.busy));
+    // Le texte du bouton prend la teinte de la barre de l'éditeur (texte, classeur ou PDF).
+    bouton.style.color = piece.action.disabled ? '' : teinteBarre(titre);
   }
 
   private rendreEtat(doc: Document): void {

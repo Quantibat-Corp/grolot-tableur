@@ -37,8 +37,8 @@ let acceptedParentOrigin: string | null = null;
 let isEmbedMode = false;
 const pontGrolot = new PontGrolot((type, payload, id) => postToParent(type, payload, id));
 const barreHote = new BarreHote((type, payload) => postToParent(type, payload));
-/** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement et ses vues (host:status, host:views). */
-const FONCTIONS = { hostBar: true };
+/** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues et la pièce (host:status, host:views, host:piece). */
+const FONCTIONS = { hostBar: true, hostPiece: true };
 
 function getQueryValue(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
