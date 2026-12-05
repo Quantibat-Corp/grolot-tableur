@@ -110,6 +110,17 @@ export function positionAjout(vue: any, canevas: { height: number }): { left: nu
   return { left: (vue.cellsLeft + 12) * ratio, top };
 }
 
+/** Vrai si toutes les lignes et le bouton tiennent dans la hauteur de la vue, sans défiler. */
+export function tientAvecBouton(vue: any, ratio: number): boolean {
+  const n = vue.nRowsCount;
+  const hauteur = vue.drawingCtx?.getHeight?.();
+  if (!n || !hauteur) return false;
+  const gele = vue.topLeftFrozenCell?.getRow0?.();
+  const depart = gele ? vue._getRowTop(gele) : vue.cellsTop;
+  const bas = depart + vue._getRowTop(n - 1) + vue._getRowHeight(n - 1) - vue._getRowTop(0);
+  return bas + (12 + 28 + 8) * ratio <= hauteur;
+}
+
 export class GrilleBornee {
   private bouton: HTMLButtonElement | null = null;
   private image = 0;
@@ -129,7 +140,10 @@ export class GrilleBornee {
       if (typeof plage === 'function') {
         Vue.prototype.getVerticalScrollRange = function (this: any, ...args: any[]) {
           const r = plage.apply(this, args);
-          return this.nRowsCount < max ? r + MARGE : r;
+          if (this.nRowsCount >= max) return r;
+          // Une grille qui tient à l'écran avec le bouton dessous ne défile pas.
+          if (r === 0 && tientAvecBouton(this, win.devicePixelRatio || 1)) return 0;
+          return r + MARGE;
         };
       }
       // Le défilement dessine par morceaux les lignes qui entrent à l'écran, sans regarder la borne : au bout de

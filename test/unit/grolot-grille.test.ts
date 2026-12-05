@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AJOUT, COLONNES, GrilleBornee, LIGNES, bornesDe, positionAjout } from '../../lib/grolot/grille';
+import {
+  AJOUT,
+  COLONNES,
+  GrilleBornee,
+  LIGNES,
+  bornesDe,
+  positionAjout,
+  tientAvecBouton,
+} from '../../lib/grolot/grille';
 
 const MAX_LIGNES = 1048576;
 const MAX_COLONNES = 16384;
@@ -121,5 +129,21 @@ describe('GrilleBornee', () => {
       drawingCtx: { getHeight: () => 400 },
     };
     expect(positionAjout(vue, { height: 400 })).toBeNull();
+  });
+});
+
+describe('tientAvecBouton', () => {
+  const vue = (lignes: number) => ({
+    nRowsCount: lignes,
+    cellsTop: 20,
+    drawingCtx: { getHeight: () => 400 },
+    _getRowTop: (r: number) => r * 20,
+    _getRowHeight: () => 20,
+  });
+  it('une grille courte tient avec son bouton : pas de défilement', () => {
+    expect(tientAvecBouton(vue(10), 1)).toBe(true);
+  });
+  it('une grille qui remplit la vue défile jusqu’au bouton', () => {
+    expect(tientAvecBouton(vue(18), 1)).toBe(false);
   });
 });
