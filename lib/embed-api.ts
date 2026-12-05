@@ -10,6 +10,7 @@ import { captureSavePoint, commitSavePoint } from './onlyoffice/save-point';
 import { onDocumentOpenFailed } from './onlyoffice/open-state';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
 import { PontGrolot } from './grolot/pont';
+import { BarreHote } from './grolot/barre-hote';
 
 type EmbedMessageType =
   | 'document:open'
@@ -35,6 +36,9 @@ let parentOrigin = '*';
 let acceptedParentOrigin: string | null = null;
 let isEmbedMode = false;
 const pontGrolot = new PontGrolot((type, payload, id) => postToParent(type, payload, id));
+const barreHote = new BarreHote((type, payload) => postToParent(type, payload));
+/** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement et ses vues (host:status, host:views). */
+const FONCTIONS = { hostBar: true };
 
 function getQueryValue(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
@@ -146,7 +150,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
     !message ||
     typeof message !== 'object' ||
     typeof message.type !== 'string' ||
-    !(message.type.startsWith('document:') || message.type.startsWith('sheet:'))
+    !(message.type.startsWith('document:') || message.type.startsWith('sheet:') || message.type.startsWith('host:'))
   ) {
     return;
   }
@@ -160,13 +164,20 @@ async function handleMessage(event: MessageEvent): Promise<void> {
   const payload = message.payload || {};
 
   try {
+    if (message.type.startsWith('host:')) {
+      barreHote.recevoir(message.type, payload);
+      return;
+    }
     if (message.type.startsWith('sheet:')) {
       if (!(await pontGrolot.recevoir(message.type, payload, message.id))) {
         postToParent('sheet:error', { message: `Unknown message ${message.type}` }, message.id);
       }
       return;
     }
-    if (message.type.startsWith('document:open')) pontGrolot.delier();
+    if (message.type.startsWith('document:open')) {
+      pontGrolot.delier();
+      barreHote.reinitialiser();
+    }
     switch (message.type) {
       case 'document:open':
       case 'document:open-url':
@@ -220,7 +231,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
       case 'document:get-state':
         postToParent(
           'document:state',
-          { readonly: getReadonlyMode(), hasDocument: Boolean(window.editor), dirty: hasUnsavedChanges() },
+          { readonly: getReadonlyMode(), hasDocument: Boolean(window.editor), dirty: hasUnsavedChanges(), ...FONCTIONS },
           message.id,
         );
         break;
@@ -268,8 +279,10 @@ export function initEmbedApi(): void {
   window.addEventListener('message', (event) => {
     void handleMessage(event);
   });
+  // La barre de l'éditeur peut être construite après les premiers messages de l'hôte.
+  window.addEventListener('document:content-ready', () => barreHote.rendre());
 
   window.addEventListener('load', () => {
-    postToParent('document:ready');
+    postToParent('document:ready', FONCTIONS);
   });
 }

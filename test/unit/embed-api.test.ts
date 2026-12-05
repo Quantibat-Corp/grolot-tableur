@@ -202,6 +202,22 @@ describe('embed-api', () => {
       expectMessageNotPosted(postMessageSpy, 'parent-origin-changed');
     });
 
+    it('announces the host bar in its state', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      await dispatchMessage({ type: 'document:get-state', id: 'host-bar-state' });
+      expectMessagePosted(postMessageSpy, 'document:state', 'host-bar-state', { hostBar: true });
+    });
+
+    it('takes host messages without answering them', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      await dispatchMessage({ type: 'host:status', id: 'host-status', payload: { state: 'saved' } });
+      expectMessageNotPosted(postMessageSpy, 'host-status');
+    });
+
     it('ignores malformed message types without an unhandled rejection', async () => {
       window.history.pushState({}, '', '/?embed=1');
       const { initEmbedApi } = await import('../../lib/embed-api');
