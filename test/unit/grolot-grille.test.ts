@@ -58,7 +58,7 @@ function moteur(donnees = { lignes: 0, colonnes: 0 }) {
 }
 
 describe('GrilleBornee', () => {
-  it('borne une feuille vide à 10 lignes et 26 colonnes, même en défilant', () => {
+  it('borne une feuille vide à 100 lignes et 26 colonnes, même en défilant', () => {
     const { win, vue } = moteur();
     expect(new GrilleBornee().installer(win)).toBe(true);
     for (let i = 0; i < 100; i++) vue.defiler();

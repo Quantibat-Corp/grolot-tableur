@@ -1,4 +1,4 @@
-// Grille bornée : une feuille montre 10 lignes et 26 colonnes (ou jusqu'à ses données si elles vont plus loin),
+// Grille bornée : une feuille montre 100 lignes et 26 colonnes (ou jusqu'à ses données si elles vont plus loin),
 // comme Google Sheets, au lieu de s'étendre à chaque défilement jusqu'aux limites du format (1 048 576 × 16 384).
 //
 // Le moteur affecte `nRowsCount` et `nColsCount` de la vue de la feuille par de nombreux chemins (ouverture,
@@ -6,7 +6,7 @@
 // Une insertion de lignes ou de colonnes agrandit la borne, une suppression la réduit ; « Ajouter 10 lignes »,
 // sous la dernière ligne, l'agrandit à la demande. Rien de tout cela n'est écrit dans le fichier.
 
-export const LIGNES = 10;
+export const LIGNES = 100;
 export const COLONNES = 26;
 export const AJOUT = 10;
 /** Lignes de défilement au-delà de la dernière, où s'affiche « Ajouter 10 lignes ». */
@@ -151,6 +151,13 @@ export class GrilleBornee {
       const defiler = Vue.prototype.scrollVertical;
       if (typeof defiler === 'function') {
         Vue.prototype.scrollVertical = function (this: any, ...args: any[]) {
+          // Une grille qui tient à l'écran avec son bouton ne défile pas vers le bas.
+          const bloque =
+            this.nRowsCount < max &&
+            args[0] > 0 &&
+            (this.visibleRange?.r1 ?? 0) === 0 &&
+            tientAvecBouton(this, win.devicePixelRatio || 1);
+          if (bloque) return null;
           const resultat = defiler.apply(this, args);
           if (this.nRowsCount < max && this.visibleRange?.r2 >= this.nRowsCount - 1) this.draw?.();
           return resultat;
