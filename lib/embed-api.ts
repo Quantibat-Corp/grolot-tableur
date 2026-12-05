@@ -12,6 +12,7 @@ import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './
 import { PontGrolot } from './grolot/pont';
 import { BarreHote } from './grolot/barre-hote';
 import { GrilleBornee } from './grolot/grille';
+import { InsertionGrille } from './grolot/insertion';
 import { cadre } from './grolot/editeur';
 
 type EmbedMessageType =
@@ -40,6 +41,7 @@ let isEmbedMode = false;
 const pontGrolot = new PontGrolot((type, payload, id) => postToParent(type, payload, id));
 const barreHote = new BarreHote((type, payload) => postToParent(type, payload));
 const grille = new GrilleBornee();
+const insertion = new InsertionGrille();
 /** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues et la pièce (host:status, host:views, host:piece). */
 const FONCTIONS = { hostBar: true, hostPiece: true };
 
@@ -291,6 +293,7 @@ export function initEmbedApi(): void {
   window.addEventListener('document:content-ready', () => {
     barreHote.rendre();
     grille.installer(cadre());
+    insertion.installer(cadre());
   });
 
   window.addEventListener('load', () => {
