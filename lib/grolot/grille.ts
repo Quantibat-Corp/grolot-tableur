@@ -136,6 +136,59 @@ export function resteVersLeBas(vue: any): number | null {
   return vue.getVerticalSmoothScrollRange() - position / pas;
 }
 
+/** Défilement encore possible vers la droite, dans l'unité de `scrollHorizontal` ; null avec des volets figés. */
+export function resteVersLaDroite(vue: any): number | null {
+  if (vue.topLeftFrozenCell) return null;
+  const c1 = vue.visibleRange?.c1 ?? 0;
+  if (!vue.workbook?.getSmoothScrolling?.()) return vue.getHorizontalScrollRange() - c1;
+  const pas = vue.getHScrollStep?.() || 1;
+  const position = vue._getColLeft(c1) - vue._getColLeft(0) + (vue.getHorizontalScrollCorrect?.() ?? 0);
+  return vue.getHorizontalSmoothScrollRange() - position / pas;
+}
+
+const MAX_LIGNES = 1048576;
+const MAX_COLONNES = 16384;
+
+/** Ce qui distingue les deux axes de défilement dans le moteur. */
+type Axe = {
+  defiler: string;
+  completer: string;
+  calculer: string;
+  compte: 'nRowsCount' | 'nColsCount';
+  borne: 'lignes' | 'colonnes';
+  fin: 'r2' | 'c2';
+  barre: 'ScrollVertical' | 'ScrollHorizontal';
+  max: number;
+  reste: (vue: any) => number | null;
+};
+
+function axes(win: any): Axe[] {
+  return [
+    {
+      defiler: 'scrollVertical',
+      completer: '_updateVisibleRowsCount',
+      calculer: '_calcVisibleRows',
+      compte: 'nRowsCount',
+      borne: 'lignes',
+      fin: 'r2',
+      barre: 'ScrollVertical',
+      max: win.AscCommon?.gc_nMaxRow ?? MAX_LIGNES,
+      reste: resteVersLeBas,
+    },
+    {
+      defiler: 'scrollHorizontal',
+      completer: '_updateVisibleColsCount',
+      calculer: '_calcVisibleColumns',
+      compte: 'nColsCount',
+      borne: 'colonnes',
+      fin: 'c2',
+      barre: 'ScrollHorizontal',
+      max: win.AscCommon?.gc_nMaxCol ?? MAX_COLONNES,
+      reste: resteVersLaDroite,
+    },
+  ];
+}
+
 export class GrilleBornee {
   private bouton: HTMLButtonElement | null = null;
   private image = 0;
@@ -150,7 +203,7 @@ export class GrilleBornee {
       borner(Vue.prototype, 'nRowsCount', LIGNES_VUE, 'lignes');
       borner(Vue.prototype, 'nColsCount', COLONNES_VUE, 'colonnes');
       const placer = () => this.planifier(win);
-      const max = win.AscCommon?.gc_nMaxRow ?? 1048576;
+      const max = win.AscCommon?.gc_nMaxRow ?? MAX_LIGNES;
       // La mesure du défilement va MARGE lignes au-delà de la dernière, pour laisser la place du bouton ; une
       // grille qui tient à l'écran avec le bouton dessous ne défile pas. En défilement fluide, la mesure par ligne
       // passe par la mesure fluide : une seule des deux porte la marge.
@@ -167,54 +220,54 @@ export class GrilleBornee {
       etendre('getVerticalScrollRange', false);
       etendre('getVerticalSmoothScrollRange', true);
       // Le moteur n'a pas de fin de grille : au-delà, il défile puis la barre le ramène, et la vue rebondit à
-      // chaque cran. Le défilement vers le bas s'arrête donc sur la dernière position de la barre.
-      const defiler = Vue.prototype.scrollVertical;
-      if (typeof defiler === 'function') {
-        Vue.prototype.scrollVertical = function (this: any, ...args: any[]) {
-          if (this.nRowsCount < max && args[0] > 0) {
-            const reste = resteVersLeBas(this);
-            if (reste !== null) {
-              if (reste < args[0]) {
+      // chaque cran. Sur chaque axe, le défilement vers la fin s'arrête donc sur la dernière position de la barre,
+      // et arrivé à la borne le moteur recalcule seulement ce qui est visible, sans réclamer de lignes ni de
+      // colonnes ni réinitialiser la barre, qui sauterait.
+      for (const axe of axes(win)) {
+        const defiler = Vue.prototype[axe.defiler];
+        if (typeof defiler === 'function') {
+          Vue.prototype[axe.defiler] = function (this: any, ...args: any[]) {
+            if (this[axe.compte] < axe.max && args[0] > 0) {
+              const reste = axe.reste(this);
+              if (reste !== null && reste < args[0]) {
                 // La barre a déjà avancé du cran entier : elle est recalée sur la vue, sinon elle garde l'avance et
-                // la remontée suivante ne fait que la résorber.
+                // le retour suivant ne fait que la résorber.
                 if (reste > 0) {
                   defiler.call(this, reste, ...args.slice(1));
                   this.draw?.();
                 }
-                this.handlers?.trigger?.('reinitializeScroll', win.AscCommonExcel?.c_oAscScrollType?.ScrollVertical);
+                this.handlers?.trigger?.('reinitializeScroll', win.AscCommonExcel?.c_oAscScrollType?.[axe.barre]);
                 return null;
               }
             }
-          }
-          const resultat = defiler.apply(this, args);
-          // Le moteur dessine par morceaux les lignes qui entrent à l'écran, sans regarder la borne : au bout de la
-          // grille, la vue est redessinée en entier pour ne montrer que ses lignes.
-          if (this.nRowsCount < max && this.visibleRange?.r2 >= this.nRowsCount - 1) this.draw?.();
-          return resultat;
-        };
-      }
-      // Au bout de la grille, le moteur réclame encore des lignes à chaque défilement et réinitialise la barre de
-      // défilement, qui saute : arrivé à la borne, il recalcule seulement les lignes visibles.
-      const completer = Vue.prototype._updateVisibleRowsCount;
-      if (typeof completer === 'function') {
-        Vue.prototype._updateVisibleRowsCount = function (this: any, ...args: any[]) {
-          const l = limites(this);
-          if (
-            l &&
-            this.nRowsCount < max &&
-            this.nRowsCount >= l.lignes &&
-            typeof this._calcVisibleRows === 'function'
-          ) {
-            this._calcVisibleRows();
-            this._updateDrawingArea?.();
-            return undefined;
-          }
-          return completer.apply(this, args);
-        };
+            const resultat = defiler.apply(this, args);
+            // Le moteur dessine par morceaux ce qui entre à l'écran, sans regarder la borne : au bout de la grille,
+            // la vue est redessinée en entier pour ne montrer que ses lignes et ses colonnes.
+            if (this[axe.compte] < axe.max && this.visibleRange?.[axe.fin] >= this[axe.compte] - 1) this.draw?.();
+            return resultat;
+          };
+        }
+        const completer = Vue.prototype[axe.completer];
+        if (typeof completer === 'function') {
+          Vue.prototype[axe.completer] = function (this: any, ...args: any[]) {
+            const l = limites(this);
+            if (
+              l &&
+              this[axe.compte] < axe.max &&
+              this[axe.compte] >= l[axe.borne] &&
+              typeof this[axe.calculer] === 'function'
+            ) {
+              this[axe.calculer]();
+              this._updateDrawingArea?.();
+              return undefined;
+            }
+            return completer.apply(this, args);
+          };
+        }
       }
       // Le bouton suit la dernière ligne dans la même image que le dessin, sans retard d'une image au défilement.
       const suivreDessin = () => this.placer(win);
-      for (const nom of ['draw', 'scrollVertical', '_updateVisibleRowsCount']) {
+      for (const nom of ['draw', 'scrollVertical', 'scrollHorizontal', '_updateVisibleRowsCount']) {
         const origine = Vue.prototype[nom];
         if (typeof origine !== 'function') continue;
         Vue.prototype[nom] = function (this: any, ...args: any[]) {

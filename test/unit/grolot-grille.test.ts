@@ -8,6 +8,7 @@ import {
   positionAjout,
   tientAvecBouton,
   resteVersLeBas,
+  resteVersLaDroite,
 } from '../../lib/grolot/grille';
 
 const MAX_LIGNES = 1048576;
@@ -216,5 +217,45 @@ describe('resteVersLeBas', () => {
   });
   it('laisse les volets figés au moteur', () => {
     expect(resteVersLeBas({ ...vue(0, 0), topLeftFrozenCell: {} })).toBeNull();
+  });
+});
+
+describe('resteVersLaDroite', () => {
+  const vue = (c1: number, correction: number) => ({
+    visibleRange: { c1 },
+    workbook: { getSmoothScrolling: () => true },
+    getHScrollStep: () => 10,
+    getHorizontalScrollCorrect: () => correction,
+    getHorizontalSmoothScrollRange: () => 54,
+    _getColLeft: (c: number) => 46 + c * 64,
+  });
+  it('s’arrête sur la dernière position de la barre de défilement', () => {
+    expect(resteVersLaDroite(vue(6, 9))).toBeCloseTo(54 - 39.3);
+    expect(resteVersLaDroite(vue(8, 28))).toBeCloseTo(0);
+  });
+  it('sans défilement fluide, compte en colonnes', () => {
+    expect(resteVersLaDroite({ visibleRange: { c1: 3 }, getHorizontalScrollRange: () => 6 })).toBe(3);
+  });
+});
+
+describe('bout de la grille à droite', () => {
+  it('au-delà de la dernière colonne, le défilement s’arrête sur la barre sans rebondir', () => {
+    const { win, vue } = moteur();
+    const defile = vi.fn();
+    const reinit = vi.fn();
+    (win.AscCommonExcel.WorksheetView.prototype as any).scrollHorizontal = defile;
+    Object.assign(vue, {
+      handlers: { trigger: reinit },
+      visibleRange: { r1: 0, r2: 0, c1: 6, c2: 25 },
+      getHorizontalScrollRange: () => 6.5,
+    });
+    new GrilleBornee().installer(win);
+    reinit.mockClear();
+    (vue as any).scrollHorizontal(3);
+    expect(defile).toHaveBeenCalledWith(0.5);
+    expect(reinit).toHaveBeenCalledTimes(1);
+    defile.mockClear();
+    (vue as any).scrollHorizontal(-3);
+    expect(defile).toHaveBeenCalledWith(-3);
   });
 });
