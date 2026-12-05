@@ -1,4 +1,4 @@
-import { getAppWorkerScriptURL } from './lib/offline-worker-control';
+import { getAppWorkerScriptURL, serviceWorkerSupported } from './lib/offline-worker-control';
 import {
   documentIsExpected,
   healStaleController,
@@ -224,7 +224,7 @@ void (async () => {
 // "continue last time" line (public/history-recent.js) and /history.
 
 // Register Service Worker for PWA
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && serviceWorkerSupported()) {
   // Update policy lives in lib/sw-update.ts: a new build's worker waits until
   // no document is open, then takes over and the page reloads once.
   const controllerAtBoot = navigator.serviceWorker.controller;

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   appWorkerScriptURL,
   resolveAppWorkerScriptURL,
+  serviceWorkerSupported,
   waitForAppWorkerControl,
 } from '../../lib/offline-worker-control';
 afterEach(() => vi.useRealTimers());
@@ -108,4 +109,11 @@ it('bounds a stalled policy request', async () => {
   const pending = resolveAppWorkerScriptURL('https://editor.example/editor', false, true, request, undefined);
   await vi.advanceTimersByTimeAsync(1500);
   expect(await pending).toBe('https://editor.example/sw.js');
+});
+
+it('does not wait for a worker on a scheme that cannot host one', () => {
+  expect(serviceWorkerSupported('grolot-tableur:')).toBe(false);
+  expect(serviceWorkerSupported('file:')).toBe(false);
+  expect(serviceWorkerSupported('https:')).toBe(true);
+  expect(serviceWorkerSupported('http:')).toBe(true);
 });

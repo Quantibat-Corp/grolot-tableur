@@ -5,6 +5,14 @@ export function appWorkerScriptURL(href = location.href, isolated = globalThis.c
   return url.href;
 }
 
+/**
+ * Service workers run only on http(s) pages. The desktop app serves the editor from its own scheme, where none can
+ * register: waiting for one there only delays opening.
+ */
+export function serviceWorkerSupported(protocol = location.protocol): boolean {
+  return protocol === 'https:' || protocol === 'http:';
+}
+
 interface WorkerControl {
   controller: { scriptURL: string } | null;
   addEventListener(type: 'controllerchange', listener: () => void): void;
@@ -48,7 +56,7 @@ export function getAppWorkerScriptURL(): Promise<string> {
 
 /** Let the first editor load be observed by our cache worker; unavailable storage stays usable. */
 export async function waitForAppWorkerControl(
-  worker: WorkerControl | undefined = navigator.serviceWorker,
+  worker: WorkerControl | undefined = serviceWorkerSupported() ? navigator.serviceWorker : undefined,
   scriptURL?: string,
   timeoutMs = 15000,
 ): Promise<boolean> {
