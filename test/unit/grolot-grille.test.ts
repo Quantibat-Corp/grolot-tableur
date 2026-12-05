@@ -50,7 +50,7 @@ function moteur(donnees = { lignes: 0, colonnes: 0 }) {
 }
 
 describe('GrilleBornee', () => {
-  it('borne une feuille vide à 1000 lignes et 26 colonnes, même en défilant', () => {
+  it('borne une feuille vide à 10 lignes et 26 colonnes, même en défilant', () => {
     const { win, vue } = moteur();
     expect(new GrilleBornee().installer(win)).toBe(true);
     for (let i = 0; i < 100; i++) vue.defiler();
@@ -82,7 +82,7 @@ describe('GrilleBornee', () => {
     expect(new GrilleBornee().installer(null)).toBe(false);
   });
 
-  it('« Ajouter 1000 lignes » sous la dernière ligne agrandit la grille', async () => {
+  it('« Ajouter 10 lignes » sous la dernière ligne agrandit la grille', async () => {
     const { win, vue } = moteur();
     const parent = document.createElement('div');
     const canevas = document.createElement('canvas');

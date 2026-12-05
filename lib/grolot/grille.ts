@@ -1,15 +1,15 @@
-// Grille bornée : une feuille montre 1000 lignes et 26 colonnes (ou jusqu'à ses données si elles vont plus loin),
+// Grille bornée : une feuille montre 10 lignes et 26 colonnes (ou jusqu'à ses données si elles vont plus loin),
 // comme Google Sheets, au lieu de s'étendre à chaque défilement jusqu'aux limites du format (1 048 576 × 16 384).
 //
 // Le moteur affecte `nRowsCount` et `nColsCount` de la vue de la feuille par de nombreux chemins (ouverture,
 // défilement, sélection, zoom) ; une propriété accesseur sur le prototype les borne tous au même endroit.
-// Une insertion de lignes ou de colonnes agrandit la borne, une suppression la réduit ; « Ajouter 1000 lignes »,
+// Une insertion de lignes ou de colonnes agrandit la borne, une suppression la réduit ; « Ajouter 10 lignes »,
 // sous la dernière ligne, l'agrandit à la demande. Rien de tout cela n'est écrit dans le fichier.
 
-export const LIGNES = 1000;
+export const LIGNES = 10;
 export const COLONNES = 26;
-export const AJOUT = 1000;
-/** Lignes de défilement au-delà de la dernière, où s'affiche « Ajouter 1000 lignes ». */
+export const AJOUT = 10;
+/** Lignes de défilement au-delà de la dernière, où s'affiche « Ajouter 10 lignes ». */
 export const MARGE = 3;
 
 type Bornes = { lignes: number; colonnes: number };
