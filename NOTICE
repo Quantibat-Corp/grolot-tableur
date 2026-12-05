@@ -210,10 +210,10 @@ version 3:
 - lib/embed-api.ts: routes the sheet:* messages to that bridge.
 - lib/onlyoffice/guards/about-source.ts: the About panel links to this
   repository, the source of the modified program (Section 13).
-- bin/build-grolot.mjs: packages the spreadsheet editor alone for the desktop
-  application. It removes the text, presentation, PDF and Visio editors and the
-  fonts of non-Latin scripts. The ONLYOFFICE logo and notices are kept
-  unchanged (Section 7(b)).
+- bin/build-grolot.mjs: packages the spreadsheet, document (Word) and PDF
+  editors for the desktop application. It removes the presentation and Visio
+  editors and the fonts of non-Latin scripts. The ONLYOFFICE logo and notices
+  are kept unchanged (Section 7(b)).
 - lib/onlyoffice/guards/chrome.ts and the editors' HTML pages under
   public/web-apps/apps/ (style block "neutral-product-presentation" removed):
   the original ONLYOFFICE logo is shown in About; the editor header shows no
