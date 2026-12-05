@@ -306,8 +306,54 @@ const nextSlot = (() => {
 // already there: after the first pass there is nothing proprietary left to
 // swap, but the families would still be added.
 const toAdd = ADDED_FAMILIES.filter(({ family }) => !infos.some((row) => row[0] === family));
+
+/**
+ * Faces a Latin alias lacks but its replacement draws. The vendor row for
+ * Calibri carried a regular face only, so after the swap bold, italic and bold
+ * italic Calibri had no face of their own: the matcher picked one by penalty,
+ * the shaper resolved the family name inside it, and the first bold Calibri
+ * heading of a document came out with every glyph shifted. Pointing those
+ * faces at the replacement's own positions honours the invariant above: the
+ * replacement's row already points there and carries the name inside the file.
+ * A forced face (`DejaVu Sans:bold`) is a single face by design and is left as is.
+ */
+function styleCompletions() {
+  const out = [];
+  for (const [family, spec] of Object.entries(LATIN_REPLACEMENTS)) {
+    if (spec.includes(':')) continue;
+    const row = infos[rowOf(family)];
+    const replacement = infos[rowOf(spec)];
+    if (!row || !replacement) continue;
+    for (const [face, idx] of Object.entries(FACE_SLOT)) {
+      if (row[idx] >= 0 || replacement[idx] < 0) continue;
+      out.push({ row, idx, family, face, to: [replacement[idx], replacement[idx + 1]] });
+    }
+  }
+  return out;
+}
+const applyCompletions = (list) => {
+  for (const c of list) {
+    c.row[c.idx] = c.to[0];
+    c.row[c.idx + 1] = c.to[1];
+  }
+};
+
 if (!toAdd.length && !proprietary.size) {
-  console.log('catalog is already swept: no proprietary faces, no families to add');
+  // An already swept catalog can still miss the faces above: complete them in
+  // place and leave the files, the ranges and the selection records untouched.
+  const completions = styleCompletions();
+  if (!completions.length) {
+    console.log('catalog is already swept: no proprietary faces, no families to add');
+    process.exit(0);
+  }
+  if (CHECK_ONLY) {
+    for (const c of completions) console.log(`  ${c.family.padEnd(22)} ${c.face.padEnd(5)} -> position ${c.to[0]}`);
+    process.exit(0);
+  }
+  applyCompletions(completions);
+  const body = `\n${infos.map((r) => JSON.stringify(r)).join(',\n')}\n`;
+  fs.writeFileSync(ALL_FONTS, source.slice(0, at.infos.bodyStart) + body + source.slice(at.infos.bodyEnd));
+  console.log(`completed ${completions.length} faces of Latin aliases: ${[...new Set(completions.map((c) => c.family))].join(', ')}`);
   process.exit(0);
 }
 
@@ -421,6 +467,7 @@ for (const s of [...swaps, ...boldAdditions]) {
   s.row[s.idx] = s.to[0];
   s.row[s.idx + 1] = s.to[1];
 }
+applyCompletions(styleCompletions());
 
 /**
  * Rewrite the fallback table. `__fonts_ranges` is a flat run of

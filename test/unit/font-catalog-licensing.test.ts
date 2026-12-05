@@ -116,6 +116,23 @@ describe('font catalog integrity', () => {
     }
     expect(broken, `faces the engine would shape and rasterise differently:\n${broken.join('\n')}`).toEqual([]);
   });
+
+  /**
+   * Calibri arrived with a regular face only. Bold Calibri then had no face of
+   * its own, the matcher picked one by penalty and the first bold Calibri
+   * heading of a Word document rendered with every glyph shifted.
+   */
+  it.each([
+    ['Calibri', 'Carlito'],
+    ['Comic Sans MS', 'DejaVu Sans'],
+    ['Andale Mono', 'Liberation Mono'],
+  ])('gives %s every face %s draws', (alias, replacement) => {
+    const row = infos.find((r) => r[0] === alias)!;
+    const twin = infos.find((r) => r[0] === replacement)!;
+    for (const idx of FACE_SLOTS) {
+      if ((twin[idx] as number) >= 0) expect(row[idx], `${alias} face ${idx}`).toBe(twin[idx]);
+    }
+  });
 });
 
 describe('font picker thumbnail sprites', () => {
