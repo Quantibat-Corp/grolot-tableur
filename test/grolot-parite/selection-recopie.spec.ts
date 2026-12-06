@@ -1,5 +1,5 @@
 // Sélection et poignée de recopie (docs/grolot/parite-tableur.md, familles SEL et REC).
-import { ecart, expect, test } from './banc';
+import { expect, test } from './banc';
 
 const base = [
   {
@@ -90,7 +90,6 @@ test.describe('Poignée de recopie', () => {
   });
 
   test('REC-04 Cmd+D recopie la cellule du haut dans la sélection', async ({ banc }) => {
-    ecart('REC-04', 'P2', 'Cmd+D (et Ctrl+D) ne recopient pas vers le bas.');
     const e = await banc.ouvrir('RecCmdD', base);
     const t0 = Date.now();
     await e.selectionner('D2:D5');
@@ -101,7 +100,6 @@ test.describe('Poignée de recopie', () => {
   });
 
   test('REC-05 Cmd+R recopie la cellule de gauche dans la sélection', async ({ banc }) => {
-    ecart('REC-05', 'P2', 'Cmd+R ne recopie pas vers la droite.');
     const e = await banc.ouvrir('RecCmdR', base);
     const t0 = Date.now();
     await e.selectionner('D2:E2');
@@ -128,7 +126,6 @@ test.describe('Poignée de recopie', () => {
   });
 
   test('REC-08 La poignée lâchée au milieu d’une cellule la remplit', async ({ banc }) => {
-    ecart('REC-08', 'P3', 'lâchée au milieu de la cellule, la poignée s’arrête à la cellule d’avant ; il faut aller vers son bas.');
     const e = await banc.ouvrir('RecSeuil', [{ nom: 'Feuil1', lignes: [['N°'], [1], [2]] }]);
     await e.selectionner('A2:A3');
     await e.glisser(await e.point('A3', 'coin'), await e.point('A6'));

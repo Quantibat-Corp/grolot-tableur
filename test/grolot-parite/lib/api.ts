@@ -68,6 +68,7 @@ export function lotDeTest(): string {
       DJANGO_ENV: 'local',
       DATABASE_NAME: env.apiBase(),
       GROLOT_E2E_EMAIL: identifiants().email,
+      GROLOT_PARITE_LOT: env.lot(),
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   }).toString();

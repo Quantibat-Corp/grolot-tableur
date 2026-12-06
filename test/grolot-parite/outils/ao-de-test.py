@@ -2,7 +2,8 @@
 
 Lancé par le banc avec `manage.py shell` depuis GROLOT_API_DIR. Le lot sert d'appui à une étude recréée à chaque
 run ; l'AO porte un idweb `TEST-` et un objet qui le marquent comme donnée de test. L'entreprise est celle du
-compte e2e, lue par son adresse (GROLOT_E2E_EMAIL), sans mot de passe.
+compte e2e, lue par son adresse (GROLOT_E2E_EMAIL), sans mot de passe. Chaque dossier de banc a son lot
+(GROLOT_PARITE_LOT) : deux bancs lancés en même temps ne suppriment jamais l'étude l'un de l'autre.
 """
 import os
 
@@ -23,5 +24,8 @@ tender, _ = Tender.objects.get_or_create(
         "created_by_company": company,
     },
 )
-lot, _ = TenderLot.objects.get_or_create(tender=tender, lot_number="1", defaults={"title": "Banc de parité"})
+numero = os.environ.get("GROLOT_PARITE_LOT", "1")
+lot, _ = TenderLot.objects.get_or_create(
+    tender=tender, lot_number=numero, defaults={"title": f"Banc de parité {numero}"}
+)
 print(f"LOT={lot.id}")

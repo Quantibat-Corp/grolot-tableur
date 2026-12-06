@@ -1,5 +1,5 @@
 // Annuler et rétablir (docs/grolot/parite-tableur.md, famille ANN).
-import { ecart, expect, test } from './banc';
+import { expect, test } from './banc';
 
 const base = [
   {
@@ -25,7 +25,6 @@ test.describe('Annuler et rétablir', () => {
   });
 
   test('ANN-02 Cmd+Maj+Z rétablit ce qui a été annulé', async ({ banc }) => {
-    ecart('ANN-02', 'P2', 'Cmd+Maj+Z reçu par le tableur ne rétablit pas : OnlyOffice ne connaît que Cmd+Y, et Rétablir du menu de l’app ne fait rien (APP-02).');
     const e = await banc.ouvrir('Retablir', base);
     await e.cliquer('B2');
     await e.taper('99');

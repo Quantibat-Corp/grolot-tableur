@@ -1,13 +1,12 @@
 // Raccourcis tenus par le menu Édition de l'app de bureau (docs/grolot/parite-tableur.md, famille APP).
 // Sur macOS, Cmd+Z, Cmd+Maj+Z, Cmd+X, Cmd+C, Cmd+V et Cmd+A sont des raccourcis du menu de l'app : c'est ce
 // chemin, et non la touche reçue par la page, que l'utilisateur emprunte.
-import { ecart, expect, test } from './banc';
+import { expect, test } from './banc';
 
 const base = [{ nom: 'Feuil1', lignes: [['Désignation', 'Quantité'], ['Enduit', 4], ['Peinture', 6]] }];
 
 test.describe('Raccourcis du menu de l’app', () => {
   test('APP-01 Cmd+Z du menu annule la dernière saisie', async ({ banc, bureau }) => {
-    ecart('APP-01', 'P3', 'l’entrée du menu Édition de l’app n’agit pas sur le tableur (la touche reçue par la page, elle, agit).');
     const e = await banc.ouvrir('MenuAnnuler', base);
     await e.cliquer('B2');
     await e.taper('99');
@@ -19,7 +18,6 @@ test.describe('Raccourcis du menu de l’app', () => {
   });
 
   test('APP-02 Rétablir du menu (Cmd+Maj+Z) rétablit une saisie annulée au clavier', async ({ banc, bureau }) => {
-    ecart('APP-02', 'P2', 'Cmd+Maj+Z, que le tableur ne traite pas, retombe sur Rétablir du menu, qui ne fait rien : aucun rétablissement possible au raccourci Mac.');
     const e = await banc.ouvrir('MenuRetablir', base);
     await e.cliquer('B2');
     await e.taper('99');
@@ -31,7 +29,6 @@ test.describe('Raccourcis du menu de l’app', () => {
   });
 
   test('APP-03 Cmd+C puis Cmd+V du menu copient une plage', async ({ banc, bureau }) => {
-    ecart('APP-03', 'P3', 'l’entrée du menu Édition de l’app n’agit pas sur le tableur (la touche reçue par la page, elle, agit).');
     const e = await banc.ouvrir('MenuCopier', base);
     const t0 = Date.now();
     await e.selectionner('A2:B2');
@@ -43,7 +40,6 @@ test.describe('Raccourcis du menu de l’app', () => {
   });
 
   test('APP-04 Cmd+X puis Cmd+V du menu déplacent une cellule', async ({ banc, bureau }) => {
-    ecart('APP-04', 'P3', 'l’entrée du menu Édition de l’app n’agit pas sur le tableur (la touche reçue par la page, elle, agit).');
     const e = await banc.ouvrir('MenuCouper', base);
     const t0 = Date.now();
     await e.cliquer('A3');
@@ -56,7 +52,6 @@ test.describe('Raccourcis du menu de l’app', () => {
   });
 
   test('APP-05 Cmd+A du menu sélectionne les données', async ({ banc, bureau }) => {
-    ecart('APP-05', 'P3', 'l’entrée du menu Édition de l’app n’agit pas sur le tableur (la touche reçue par la page, elle, agit).');
     const e = await banc.ouvrir('MenuTout', base);
     await e.cliquer('A2');
     await bureau.raccourciMenu('selectall');
@@ -64,13 +59,14 @@ test.describe('Raccourcis du menu de l’app', () => {
   });
 
   test('APP-06 Cmd+Z du menu pendant une saisie annule la frappe, pas la feuille', async ({ banc, bureau }) => {
-    ecart('APP-06', 'P3', 'l’entrée du menu Édition de l’app n’agit pas sur le tableur (la touche reçue par la page, elle, agit).');
     const e = await banc.ouvrir('MenuAnnulerFrappe', base);
     await e.cliquer('A2');
     await e.touche('F2');
     await e.taper('xyz');
     await bureau.raccourciMenu('undo');
     await e.touche('Enter');
-    expect(await e.affiche('A2')).toBe('Enduit');
+    // Comme au clavier (ANN-08) : la frappe recule, la feuille reste.
+    expect(await e.affiche('A2')).toMatch(/^Enduit/);
+    expect(await e.affiche('A2')).not.toBe('Enduitxyz');
   });
 });

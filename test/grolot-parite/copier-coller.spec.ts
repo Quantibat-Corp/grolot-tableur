@@ -2,7 +2,7 @@
 //
 // Le presse-papiers est celui du système, rempli par Electron dans les formats qu'Excel et Google Sheets y
 // déposent (HTML de tableau et texte séparé par des tabulations), puis collé par Cmd+V comme un utilisateur.
-import { ecart, expect, test } from './banc';
+import { expect, test } from './banc';
 
 const base = [
   {
@@ -148,7 +148,6 @@ test.describe('Copier-coller', () => {
   });
 
   test('CC-09 Cmd+Maj+V colle les valeurs seules, comme Google Sheets', async ({ banc }) => {
-    ecart('CC-09', 'P2', 'Cmd+Maj+V ne colle rien : pas de collage des valeurs seules au clavier (Sheets Cmd+Maj+V, Excel Cmd+Ctrl+V).');
     const e = await banc.ouvrir('CollerValeurs', base);
     const t0 = Date.now();
     await e.cliquer('D2');

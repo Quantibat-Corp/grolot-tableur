@@ -1,6 +1,6 @@
 // Réglages du banc de parité, lus dans l'environnement. Tout est local : l'API, la base et le compte e2e.
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const racine = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -23,6 +23,11 @@ export const env = {
   tableur: () => resolve(process.env.GROLOT_TABLEUR_DIR ?? join(racine, 'dist-grolot')),
   /** Dossier de travail du banc : app, profil, état du run, fichiers enregistrés. */
   travail: () => resolve(process.env.GROLOT_PARITE_DIR ?? join(racine, '.artifacts/grolot-parite')),
+  /** Lot de l'AO de test propre au dossier de travail : « 1 » pour le dossier par défaut, sinon la fin de son nom (20 caractères au plus, la taille du numéro de lot). */
+  lot: () => {
+    const dossier = basename(env.travail());
+    return dossier === 'grolot-parite' ? '1' : dossier.replace(/[^\w-]/g, '').slice(-20) || '1';
+  },
 };
 
 /** Identifiants du compte e2e local, lus dans deux fichiers (email, password) ; jamais affichés. */

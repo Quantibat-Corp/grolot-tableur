@@ -79,23 +79,34 @@ export class AppBureau {
   }
 
   /**
-   * Raccourci tenu par le menu de l'app (Édition : undo, redo, cut, copy, paste, selectall). Sur macOS, Cmd+Z,
-   * Cmd+Maj+Z, Cmd+X, Cmd+C, Cmd+V et Cmd+A passent par ce menu avant d'atteindre la page ; les touches envoyées
-   * par Playwright, elles, vont directement à la page. L'entrée est déclenchée comme par son raccourci.
+   * Entrée du menu Édition de l'app (undo, redo, cut, copy, paste, selectall), cliquée comme à la souris dans
+   * l'app activée. Les touches envoyées par Playwright vont directement à la page, sans passer par ce menu.
    */
   async raccourciMenu(role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectall'): Promise<void> {
-    const trouve = await this.app.evaluate(({ Menu, BrowserWindow, webContents }, role) => {
+    const trouve = await this.app.evaluate(({ app, Menu, BrowserWindow, webContents }, role) => {
       const chercher = (items: any[]): any => {
         for (const item of items) {
-          if (String(item.role ?? '').toLowerCase() === role) return item;
+          // Par son rôle natif, ou par son libellé quand l'app tient l'entrée elle-même.
+          if (String(item.role ?? '').toLowerCase() === role || item.label === libelles[role]) return item;
           const dedans = item.submenu ? chercher(item.submenu.items) : null;
           if (dedans) return dedans;
         }
         return null;
       };
+      const libelles: Record<string, string> = {
+        undo: 'Annuler',
+        redo: 'Rétablir',
+        cut: 'Couper',
+        copy: 'Copier',
+        paste: 'Coller',
+        selectall: 'Tout sélectionner',
+      };
       const item = chercher(Menu.getApplicationMenu()?.items ?? []);
       if (!item) return false;
+      // On ne clique un menu que dans l'app active : l'app lancée par Playwright est activée comme par l'utilisateur.
+      app.focus({ steal: true });
       const fenetre = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      fenetre?.focus();
       item.click(undefined, fenetre, webContents.getFocusedWebContents() ?? fenetre?.webContents);
       return true;
     }, role);

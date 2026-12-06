@@ -247,3 +247,6 @@ dist-grolot/
 
 # Banc de parité du tableur Grolot : app, profil, fichiers enregistrés et rapport d'un run local.
 /.artifacts/
+
+# Paquets du tableur construits pour un essai local.
+/dist-grolot-*/

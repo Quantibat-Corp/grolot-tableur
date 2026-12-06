@@ -10,7 +10,9 @@ prouve dans `test/grolot-parite/`.
   deux. Les raccourcis sont ceux du Mac ; Cmd correspond à Ctrl sous Windows.
 - **État** :
   - `natif` : OnlyOffice le fait déjà comme la référence ;
-  - `Grolot` : modifié ou ajouté par `lib/grolot/` (grille bornée, insertion, synchronisation du classeur) ;
+  - `Grolot` : modifié ou ajouté par `lib/grolot/` (grille bornée, insertion, synchronisation du classeur,
+    raccourcis de `commandes.ts`, poignée de `poignee.ts`) ou par l'app de bureau (menu Édition, `electron/menu-edition.ts`
+    de la webapp) ;
   - `manquant` : écart avec la référence, avec sa priorité. Le scénario décrit le comportement attendu et il est
     marqué `ecart(...)` : il doit échouer. S'il se met à passer, Playwright le signale et le run échoue : la ligne
     passe alors en `natif` ou `Grolot`.
@@ -44,6 +46,9 @@ Limites connues du banc :
 
 - Les touches de Playwright arrivent à la page sans passer par le menu de l'app. Sur macOS, Cmd+Z, Cmd+Maj+Z,
   Cmd+X, Cmd+C, Cmd+V et Cmd+A sont des raccourcis du menu Édition : la famille APP les déclenche par ce menu.
+  Le banc active l'app avant chaque clic de menu, comme l'utilisateur. La famille suppose une app de bureau qui
+  contient `electron/menu-edition.ts` : avec une webapp plus ancienne, APP-01, APP-02, APP-05 et APP-06 échouent.
+  CC-09 suppose aussi la lecture du presse-papiers accordée au tableur (`electron/permissions-tableur.ts`).
 - Le collage « depuis Excel » et « depuis Sheets » remplit le presse-papiers du système avec les formats que ces
   applications y déposent (HTML Office ou `google-sheets-html-origin`, et texte tabulé), sans lancer Excel ni Sheets.
 - Les fichiers Excel et Google Sheets de l'aller-retour sont des fichiers publics d'Apache POI (voir plus bas),
@@ -144,7 +149,7 @@ si sa licence l'exige, au `NOTICE`.
 | CC-06 | Du texte tabulé (mail, bloc-notes) se répartit en colonnes et lignes | Excel, Sheets | natif | CC-06 |
 | CC-07 | Copier depuis Grolot dépose un texte tabulé que Excel et Sheets relisent | Excel, Sheets | natif | CC-07 |
 | CC-08 | Une cellule collée sur une sélection plus grande la remplit | Excel, Sheets | natif | CC-08 |
-| CC-09 | Collage des valeurs seules au clavier | Sheets (Cmd+Maj+V), Excel (Cmd+Ctrl+V) | manquant P2 | CC-09 |
+| CC-09 | Collage des valeurs seules au clavier | Sheets (Cmd+Maj+V), Excel (Cmd+Ctrl+V) | Grolot | CC-09 |
 
 ## Insertion et suppression (INS)
 
@@ -169,11 +174,11 @@ si sa licence l'exige, au `NOTICE`.
 | REC-01 | Deux nombres glissés à la poignée prolongent la série | Excel, Sheets | natif | REC-01 |
 | REC-02 | Une formule glissée à la poignée décale ses références | Excel, Sheets | natif | REC-02 |
 | REC-03 | Double-clic sur la poignée remplit jusqu'au bout des données voisines | Excel, Sheets | natif | REC-03 |
-| REC-04 | Cmd+D recopie vers le bas | Excel (Ctrl+D), Sheets | manquant P2 | REC-04 |
-| REC-05 | Cmd+R recopie vers la droite | Excel (Ctrl+R), Sheets | manquant P2 | REC-05 |
+| REC-04 | Cmd+D recopie vers le bas | Excel (Ctrl+D), Sheets | Grolot | REC-04 |
+| REC-05 | Cmd+R recopie vers la droite | Excel (Ctrl+R), Sheets | Grolot | REC-05 |
 | REC-06 | Un texte terminé par un nombre s'incrémente (Lot 1, Lot 2) | Excel, Sheets | natif | REC-06 |
 | REC-07 | Un nombre seul glissé est recopié tel quel | Excel | natif | REC-07 |
-| REC-08 | La poignée lâchée au milieu d'une cellule la remplit | Excel, Sheets | manquant P3 | REC-08 |
+| REC-08 | La poignée lâchée au milieu d'une cellule la remplit | Excel, Sheets | Grolot | REC-08 |
 
 ## Formules et recalcul (FOR)
 
@@ -235,7 +240,7 @@ si sa licence l'exige, au `NOTICE`.
 | ID | Comportement attendu | Référence | État | Test |
 |---|---|---|---|---|
 | ANN-01 | Cmd+Z annule la dernière saisie, le fichier enregistré aussi | Excel, Sheets | natif | ANN-01 |
-| ANN-02 | Cmd+Maj+Z reçu par la page rétablit | Excel, Sheets | manquant P2 | ANN-02 |
+| ANN-02 | Cmd+Maj+Z reçu par la page rétablit | Excel, Sheets | Grolot | ANN-02 |
 | ANN-03 | Cmd+Y rétablit | Excel, Sheets | natif | ANN-03 |
 | ANN-04 | Plusieurs Cmd+Z remontent les saisies dans l'ordre | Excel, Sheets | natif | ANN-04 |
 | ANN-05 | Cmd+Z annule une insertion de ligne | Excel, Sheets | Grolot | ANN-05 |
@@ -247,12 +252,12 @@ si sa licence l'exige, au `NOTICE`.
 
 | ID | Comportement attendu | Référence | État | Test |
 |---|---|---|---|---|
-| APP-01 | Cmd+Z (menu Édition) annule la dernière saisie | Excel, Sheets | manquant P3 | APP-01 |
-| APP-02 | Cmd+Maj+Z (menu Édition) rétablit | Excel, Sheets | manquant P2 | APP-02 |
-| APP-03 | Cmd+C puis Cmd+V (menu Édition) copient une plage | Excel, Sheets | manquant P3 | APP-03 |
-| APP-04 | Cmd+X puis Cmd+V (menu Édition) déplacent | Excel, Sheets | manquant P3 | APP-04 |
-| APP-05 | Cmd+A (menu Édition) sélectionne les données | Excel, Sheets | manquant P3 | APP-05 |
-| APP-06 | Cmd+Z (menu Édition) pendant une saisie annule la frappe | Excel, Sheets | manquant P3 | APP-06 |
+| APP-01 | Cmd+Z (menu Édition) annule la dernière saisie | Excel, Sheets | Grolot | APP-01 |
+| APP-02 | Cmd+Maj+Z (menu Édition) rétablit | Excel, Sheets | Grolot | APP-02 |
+| APP-03 | Cmd+C puis Cmd+V (menu Édition) copient une plage | Excel, Sheets | natif | APP-03 |
+| APP-04 | Cmd+X puis Cmd+V (menu Édition) déplacent | Excel, Sheets | natif | APP-04 |
+| APP-05 | Cmd+A (menu Édition) sélectionne les données | Excel, Sheets | Grolot | APP-05 |
+| APP-06 | Cmd+Z (menu Édition) pendant une saisie annule la frappe | Excel, Sheets | Grolot | APP-06 |
 
 ## Rechercher et remplacer (RCH)
 
@@ -314,10 +319,11 @@ si sa licence l'exige, au `NOTICE`.
 
 | ID | Écart | Priorité | Piste |
 |---|---|---|---|
-| CLA-01 | Intermittent (1 ouverture sur 2 pendant la mise au point) : étude sans métré, après « Commencer », la page affiche « Le classeur n'a pas pu s'ouvrir » alors que les appels à l'API réussissent (classeur créé puis synchronisé). Constaté avec la webapp 9f4461a79 | P1 | côté webapp : montage du classeur à la création, à côté de l'éditeur chargé d'avance ; à reproduire avant de corriger |
-| ANN-02, APP-02 | Cmd+Maj+Z ne rétablit pas : le tableur ne connaît que Cmd+Y, et la touche, non traitée, retombe sur Rétablir du menu de l'app, qui ne fait rien | P2 | ajouter Cmd+Maj+Z aux raccourcis de rétablissement du tableur |
-| REC-04, REC-05 | Cmd+D et Cmd+R (Ctrl+D, Ctrl+R) ne recopient pas | P2 | brancher les deux raccourcis sur la recopie vers le bas et vers la droite |
-| APP-01, 03 à 06 | Les entrées Annuler, Couper, Copier, Coller, Tout sélectionner du menu Édition de l'app n'agissent pas sur le tableur ; au clavier, la page reçoit la touche et tout fonctionne | P3 | relayer les rôles du menu vers les commandes du tableur |
-| REC-08 | Lâchée au milieu d'une cellule, la poignée s'arrête à la cellule d'avant | P3 | aligner le seuil de recopie sur la moitié de la cellule |
-| ART-04 | Certaines formules partagées sont réécrites sans leurs espaces (`TEXT(C94, B94)` devient `TEXT(C94,B94)`) ; le calcul ne change pas | P3 | garder le texte d'origine de la formule partagée à l'enregistrement |
-| CC-09 | Pas de collage des valeurs seules au clavier | P2 | brancher Cmd+Maj+V sur le collage spécial « Valeurs » |
+| CLA-01 | Intermittent : étude sans métré, après « Commencer », la page affiche « Le classeur n'a pas pu s'ouvrir » alors que les appels à l'API réussissent. Cause dans la webapp : deux éditeurs chargés en même temps au démarrage, plus de 90 s sur une machine chargée | P1 | côté webapp, rien à changer dans le tableur ; correction portée par la webapp |
+| ART-04 | Certaines formules partagées sont réécrites sans leurs espaces (`TEXT(C94, B94)` devient `TEXT(C94,B94)`) ; le calcul ne change pas | P3 | le moteur réécrit le texte des formules partagées qu'il regroupe à partir de leur forme analysée ; garder l'écriture d'origine demande de modifier ce cœur de l'enregistrement |
+
+Écarts corrigés : ANN-02 et APP-02 (Cmd+Maj+Z), REC-04 et REC-05 (Cmd+D, Cmd+R), CC-09 (Cmd+Maj+V, qui colle
+le texte du presse-papiers comme une saisie) et REC-08 (seuil de la poignée) dans `lib/grolot/` ; APP-01, APP-05
+et APP-06 dans le menu Édition de l'app de bureau, qui rejoue la touche de l'entrée dans le cadre du tableur au
+focus. APP-03 et APP-04 n'étaient pas des écarts : Couper, Copier et Coller du menu marchent dès que l'app est
+active, ce que le banc ne faisait pas avant de cliquer.

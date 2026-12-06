@@ -1510,7 +1510,7 @@
         iframe.setAttribute("allowfullscreen",""); // for IE11
         // Modified 2026-10-15: retain Safari's listener without an inline CSP handler.
         iframe.onmousewheel = function () {}; // for Safari on Mac
-        iframe.setAttribute("allow", "autoplay; camera; microphone; display-capture; clipboard-write;");
+        iframe.setAttribute("allow", "autoplay; camera; microphone; display-capture; clipboard-read; clipboard-write;");
 
 		if (config.type == "mobile")
 		{
