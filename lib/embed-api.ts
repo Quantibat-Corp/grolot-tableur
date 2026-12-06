@@ -14,6 +14,7 @@ import { BarreHote } from './grolot/barre-hote';
 import { GrilleBornee } from './grolot/grille';
 import { InsertionGrille } from './grolot/insertion';
 import { CommandesTableur } from './grolot/commandes';
+import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
 import { installerPoignee } from './grolot/poignee';
 import { cadre } from './grolot/editeur';
 
@@ -299,6 +300,7 @@ export function initEmbedApi(): void {
     insertion.installer(cadre());
     commandes.installer(cadre());
     installerPoignee(cadre());
+    installerFormulesPartageesDesQuePret(cadre);
   });
 
   window.addEventListener('load', () => {

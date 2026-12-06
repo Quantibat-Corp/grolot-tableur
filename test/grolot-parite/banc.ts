@@ -20,6 +20,7 @@ export type Banc = {
 
 export const test = base.extend<{ banc: Banc }, { bureau: AppBureau }>({
   bureau: [
+    // oxlint-disable-next-line no-empty-pattern -- Playwright exige la déstructuration des fixtures.
     async ({}, utiliser) => {
       const bureau = await AppBureau.lancer();
       await utiliser(bureau);

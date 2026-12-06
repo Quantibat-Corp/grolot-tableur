@@ -11,7 +11,7 @@ prouve dans `test/grolot-parite/`.
 - **État** :
   - `natif` : OnlyOffice le fait déjà comme la référence ;
   - `Grolot` : modifié ou ajouté par `lib/grolot/` (grille bornée, insertion, synchronisation du classeur,
-    raccourcis de `commandes.ts`, poignée de `poignee.ts`) ou par l'app de bureau (menu Édition, `electron/menu-edition.ts`
+    raccourcis de `commandes.ts`, poignée de `poignee.ts`, formules partagées de `formules-partagees.ts`) ou par l'app de bureau (menu Édition, `electron/menu-edition.ts`
     de la webapp) ;
   - `manquant` : écart avec la référence, avec sa priorité. Le scénario décrit le comportement attendu et il est
     marqué `ecart(...)` : il doit échouer. S'il se met à passer, Playwright le signale et le run échoue : la ligne
@@ -303,13 +303,13 @@ si sa licence l'exige, au `NOTICE`.
 | ART-01 | Un classeur complet (formats, formules, fusion, volets, masquage, dimensions, deux feuilles) revient identique après une modification | Excel, Sheets | natif | ART-01 |
 | ART-02 | Un fichier produit par Excel (Excel 12 et 16, Excel pour Mac, Excel Online) revient identique après une saisie | Excel | natif | ART-02, un scénario par fichier de référence |
 | ART-03 | Un fichier exporté par Google Sheets revient identique après une saisie | Sheets | natif | ART-03, un scénario par fichier de référence |
-| ART-04 | Les formules gardent leur écriture (espaces compris) après l'enregistrement | Excel, Sheets | manquant P3 (toléré par la comparaison) | ART-02 (`excel-NumberFormatTests.xlsx`) |
+| ART-04 | Les formules gardent leur écriture (espaces compris) après l'enregistrement | Excel, Sheets | Grolot | ART-02 (`excel-NumberFormatTests.xlsx`, formules comparées à l'identique) |
 
 ## Synchronisation du classeur Métré et Chiffrage (CLA)
 
 | ID | Comportement attendu | Référence | État | Test |
 |---|---|---|---|---|
-| CLA-01 | Étude sans métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot (échec intermittent, voir écarts) | CLA-01 |
+| CLA-01 | Étude sans métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot | CLA-01 |
 | CLA-02 | Une saisie dans la feuille libre du classeur est enregistrée dans Grolot | Sheets (enregistrement continu) | Grolot | CLA-02 |
 | CLA-03 | Le classeur reste ouvert du Métré au Chiffrage | Grolot | Grolot | CLA-03 |
 | CLA-04 | Une ligne insérée est enregistrée | Sheets | Grolot | CLA-04 |
@@ -317,13 +317,13 @@ si sa licence l'exige, au `NOTICE`.
 
 ## Écarts trouvés
 
-| ID | Écart | Priorité | Piste |
-|---|---|---|---|
-| CLA-01 | Intermittent : étude sans métré, après « Commencer », la page affiche « Le classeur n'a pas pu s'ouvrir » alors que les appels à l'API réussissent. Cause dans la webapp : deux éditeurs chargés en même temps au démarrage, plus de 90 s sur une machine chargée | P1 | côté webapp, rien à changer dans le tableur ; correction portée par la webapp |
-| ART-04 | Certaines formules partagées sont réécrites sans leurs espaces (`TEXT(C94, B94)` devient `TEXT(C94,B94)`) ; le calcul ne change pas | P3 | le moteur réécrit le texte des formules partagées qu'il regroupe à partir de leur forme analysée ; garder l'écriture d'origine demande de modifier ce cœur de l'enregistrement |
+Aucun écart ouvert.
 
 Écarts corrigés : ANN-02 et APP-02 (Cmd+Maj+Z), REC-04 et REC-05 (Cmd+D, Cmd+R), CC-09 (Cmd+Maj+V, qui colle
 le texte du presse-papiers comme une saisie) et REC-08 (seuil de la poignée) dans `lib/grolot/` ; APP-01, APP-05
 et APP-06 dans le menu Édition de l'app de bureau, qui rejoue la touche de l'entrée dans le cadre du tableur au
 focus. APP-03 et APP-04 n'étaient pas des écarts : Couper, Copier et Coller du menu marchent dès que l'app est
-active, ce que le banc ne faisait pas avant de cliquer.
+active, ce que le banc ne faisait pas avant de cliquer. ART-04 dans `lib/grolot/formules-partagees.ts` : le moteur écrit
+les formules partagées par blocs de 64 x 64 cellules et reconstruisait sans espaces la formule de chaque bloc décalé ;
+elle reprend le texte d'origine, références décalées comprises. CLA-01 dans la webapp : l'éditeur de réserve ne se
+charge plus en même temps que celui du classeur.

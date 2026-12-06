@@ -20,13 +20,6 @@ type Reference = {
   cellule: string;
 };
 
-/**
- * Formule comparée sans les espaces hors chaînes : l'éditeur réécrit « TEXT(C2, B2) » en « TEXT(C2,B2) » dans
- * certaines formules partagées, sans changer le calcul (écart ART-04 du référentiel).
- */
-const formuleNormale = (f: string | null | undefined): string | null =>
-  f == null ? null : f.split(/("(?:[^"]|"")*")/).map((m, i) => (i % 2 ? m : m.replace(/\s+/g, ''))).join('');
-
 /** Différences entre deux classeurs, hors cellules modifiées par le scénario. */
 export function differences(avant: Classeur, apres: Classeur, modifiees: Set<string>): string[] {
   const ecarts: string[] = [];
@@ -44,7 +37,7 @@ export function differences(avant: Classeur, apres: Classeur, modifiees: Set<str
       const vb = b?.valeur ?? null;
       const egal = typeof va === 'number' && typeof vb === 'number' ? Math.abs(va - vb) < 1e-9 : va === vb;
       if (!egal) ecarts.push(`${fa.nom}!${ref} valeur : ${JSON.stringify(va)} → ${JSON.stringify(vb)}`);
-      if (formuleNormale(a?.formule) !== formuleNormale(b?.formule)) ecarts.push(`${fa.nom}!${ref} formule : ${a?.formule} → ${b?.formule}`);
+      if ((a?.formule ?? null) !== (b?.formule ?? null)) ecarts.push(`${fa.nom}!${ref} formule : ${a?.formule} → ${b?.formule}`);
       if (va !== null && (a?.format ?? 'General') !== (b?.format ?? 'General'))
         ecarts.push(`${fa.nom}!${ref} format : ${a?.format} → ${b?.format}`);
     }

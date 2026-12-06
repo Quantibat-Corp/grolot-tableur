@@ -16,6 +16,7 @@ const valeurs = (classeur: any, feuille: string): string[] =>
 test.describe.serial('Classeur Métré et Chiffrage', () => {
   // Les scénarios suivants n'ont de sens que si le classeur s'ouvre (CLA-01).
   let ouvert = false;
+  // oxlint-disable-next-line no-empty-pattern -- Playwright exige la déstructuration des fixtures.
   test.beforeEach(({}, info) => {
     if (info.title.startsWith('CLA-01') || ouvert) return;
     info.annotations.push({ type: 'dépend de CLA-01', description: 'le classeur ne s’ouvre pas' });
