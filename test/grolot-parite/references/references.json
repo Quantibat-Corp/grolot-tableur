@@ -1,0 +1,10 @@
+[
+  { "fichier": "excel-Formatting.xlsx", "application": "Microsoft Excel", "cellule": "D2" },
+  { "fichier": "excel-WidthsAndHeights.xlsx", "application": "Microsoft Excel", "cellule": "E2" },
+  { "fichier": "excel-DateFormatTests.xlsx", "application": "Microsoft Excel", "cellule": "E2" },
+  { "fichier": "excel-NumberFormatTests.xlsx", "application": "Microsoft Excel", "cellule": "E2" },
+  { "fichier": "excel-shared_formulas.xlsx", "application": "Microsoft Excel", "cellule": "E2" },
+  { "fichier": "excel-simple-monthly-budget.xlsx", "application": "Microsoft Excel", "cellule": "J2" },
+  { "fichier": "sheets-64750.xlsx", "application": "Google Sheets", "cellule": "J2" },
+  { "fichier": "sheets-66365.xlsx", "application": "Google Sheets", "cellule": "J2" }
+]

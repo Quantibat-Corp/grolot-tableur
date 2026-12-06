@@ -1,0 +1,323 @@
+# Référentiel de parité du tableur Grolot
+
+Ce que les utilisateurs font dans les pièces, le Métré et le Chiffrage doit marcher comme dans Excel et Google
+Sheets. Chaque ligne décrit un comportement, sa référence, son état dans le tableur Grolot et le scénario qui le
+prouve dans `test/grolot-parite/`.
+
+## Lire le référentiel
+
+- **Référence** : `Excel` (Excel pour Mac, version française), `Sheets` (Google Sheets, langue française) ou les
+  deux. Les raccourcis sont ceux du Mac ; Cmd correspond à Ctrl sous Windows.
+- **État** :
+  - `natif` : OnlyOffice le fait déjà comme la référence ;
+  - `Grolot` : modifié ou ajouté par `lib/grolot/` (grille bornée, insertion, synchronisation du classeur) ;
+  - `manquant` : écart avec la référence, avec sa priorité. Le scénario décrit le comportement attendu et il est
+    marqué `ecart(...)` : il doit échouer. S'il se met à passer, Playwright le signale et le run échoue : la ligne
+    passe alors en `natif` ou `Grolot`.
+- **Priorité d'un écart** : `P1` gêne un geste courant de métré ou de chiffrage, ou peut fausser un montant ;
+  `P2` geste fréquent avec un contournement simple ; `P3` confort ou usage rare.
+- **Test** : identifiant du scénario, qui commence son titre ; `non couvert` quand le comportement n'est pas encore couvert.
+
+Les écarts ne se corrigent pas dans ce référentiel : chacun devient un ticket du tableur.
+
+## Méthode
+
+La suite pilote l'app de bureau réelle avec Playwright Electron : vrais clics de souris aux coordonnées des
+cellules (calculées par l'éditeur, volets figés et défilement compris), vraies touches, glisser de la poignée et des bordures, menus contextuels. Chaque scénario :
+
+1. dépose un classeur neuf (données synthétiques, jamais tirées d'un DCE) dans une étude de test locale,
+   recréée avant chaque run sur un AO privé `TEST-PARITE-TABLEUR` ;
+2. l'ouvre dans le tableur comme une pièce ;
+3. agit comme un utilisateur ;
+4. vérifie le modèle de la feuille (valeur affichée, formule, sélection, dimensions) ;
+5. attend la confirmation d'enregistrement (envoi réussi, état « Enregistré » dans la barre, plus aucun envoi
+   pendant le délai d'export), relit le fichier que Grolot sert et compare cellules, formules, formats et
+   dimensions ;
+6. joint au résultat le fichier enregistré (`enregistre.xlsx` dans `.artifacts/grolot-parite/rapport.json`),
+   pour examiner un écart ;
+7. ne quitte l'éditeur qu'après cette confirmation, même en cas d'échec.
+
+Le classeur Métré et Chiffrage (famille CLA) s'ouvre comme pour l'utilisateur : étude sans métré, bouton
+« Commencer », puis le classeur affiché (l'éditeur chargé d'avance, caché, n'est jamais visé).
+
+Limites connues du banc :
+
+- Les touches de Playwright arrivent à la page sans passer par le menu de l'app. Sur macOS, Cmd+Z, Cmd+Maj+Z,
+  Cmd+X, Cmd+C, Cmd+V et Cmd+A sont des raccourcis du menu Édition : la famille APP les déclenche par ce menu.
+- Le collage « depuis Excel » et « depuis Sheets » remplit le presse-papiers du système avec les formats que ces
+  applications y déposent (HTML Office ou `google-sheets-html-origin`, et texte tabulé), sans lancer Excel ni Sheets.
+- Les fichiers Excel et Google Sheets de l'aller-retour sont des fichiers publics d'Apache POI (voir plus bas),
+  pas des bordereaux métier : ils couvrent formats, formules partagées, volets, dimensions, validations, mais
+  pas un DPGF complet.
+
+## Lancer le banc
+
+Prérequis, tous locaux : l'API sur `127.0.0.1:8000` avec sa base de développement, l'app de bureau construite en
+local dans une webapp (`npx vite build --config vite.desktop.config.ts && node scripts/build-desktop.mjs local`,
+précédé de `pnpm cartography:prepare:worker`), un compte e2e local dont l'adresse et le mot de passe sont dans deux
+fichiers `email` et `password` d'un dossier hors dépôt.
+
+```bash
+export GROLOT_WEBAPP_DIR=<webapp avec dist/electron et dist/desktop>
+export GROLOT_API_DIR=<worktree de l'API locale>
+export GROLOT_E2E_IDENTIFIANTS=<dossier des fichiers email et password>
+node bin/parite-grolot.mjs                 # suite complète sur dist-grolot, preuve écrite si tout passe
+test/grolot-parite/lancer.sh insertion     # une famille, sans preuve
+```
+
+Le banc lance l'app depuis son propre dossier (`.artifacts/grolot-parite/app`) avec son propre profil : une app
+Grolot déjà ouverte sur le poste n'est ni fermée ni touchée. Avant chaque lancement, il ferme seulement une app
+du banc restée ouverte par un run interrompu. Il refuse une API qui n'est pas locale, et l'AO de
+test n'est créé que dans une base `DJANGO_ENV=local`. Variables facultatives : `GROLOT_TABLEUR_DIR` (paquet
+essayé, `dist-grolot` par défaut), `GROLOT_API_URL`, `GROLOT_API_DATABASE`, `GROLOT_PARITE_DIR`.
+
+## Verrou de publication
+
+`node bin/publier-grolot.mjs <version>` construit le paquet, lance la suite complète, et ne produit l'archive
+`grolot-tableur-<version>.tar.gz` que si `dist-grolot/grolot-parite.json` existe, porte le statut `reussi` et
+l'empreinte du contenu exact du paquet. Un échec, un écart connu qui se met à passer, un run filtré ou un paquet
+modifié après le banc arrêtent la publication. `--publier` crée ensuite la release GitHub.
+
+## Fichiers de référence Excel et Google Sheets
+
+Les fichiers de `test/grolot-parite/references/` sont décrits par `references.json` (fichier, application,
+cellule vide de la feuille active à l’ouverture, que le scénario remplit au clavier). Ils viennent tous du dossier
+`test-data/spreadsheet` d'Apache POI, au commit
+[`dfa08541f18c3d11c0202d6f5887060329b55330`](https://github.com/apache/poi/tree/dfa08541f18c3d11c0202d6f5887060329b55330/test-data/spreadsheet),
+sous licence Apache 2.0 ; ils sont repris sans modification, seul le nom change. L'attribution exigée est
+dans `test/grolot-parite/references/NOTICE`. Aucun ne contient de donnée réelle.
+
+| Fichier du banc | Fichier source | Application (docProps/app.xml) | Contenu |
+|---|---|---|---|
+| `excel-Formatting.xlsx` | `Formatting.xlsx` | Microsoft Excel 12 | formats de nombres et de dates, largeurs, trois feuilles |
+| `excel-WidthsAndHeights.xlsx` | `WidthsAndHeights.xlsx` | Microsoft Excel Online 16 | largeurs, hauteurs, ligne et colonne masquées |
+| `excel-DateFormatTests.xlsx` | `DateFormatTests.xlsx` | Microsoft Macintosh Excel 16 | formats de date, volets figés, deux feuilles |
+| `excel-NumberFormatTests.xlsx` | `NumberFormatTests.xlsx` | Microsoft Macintosh Excel 16 | formats de nombre, volets figés, deux feuilles |
+| `excel-shared_formulas.xlsx` | `shared_formulas.xlsx` | Microsoft Excel 12 | formules partagées |
+| `excel-simple-monthly-budget.xlsx` | `simple-monthly-budget.xlsx` | Microsoft Excel 16 | budget : fusions, formules, mise en forme conditionnelle, graphique, image |
+| `sheets-64750.xlsx` | `64750.xlsx` | Google Sheets (pas de docProps/app.xml, espaces de noms `mx` et `mv` de l'export Sheets) | validations de données, deux feuilles |
+| `sheets-66365.xlsx` | `66365.xlsx` | Google Sheets (même signature) | formule matricielle et textes |
+
+Pour ajouter un fichier : le télécharger depuis un dépôt officiel dans un dossier neuf, sans l'exécuter,
+vérifier `docProps/app.xml` et le contenu, puis l'ajouter au tableau ci-dessus, à `references.json` et,
+si sa licence l'exige, au `NOTICE`.
+
+## Saisie et clavier (SAI)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| SAI-01 | Entrée valide et descend, Tab valide et va à droite ; Entrée après des Tab revient à la colonne de départ | Excel, Sheets | natif | SAI-01 |
+| SAI-02 | Les flèches déplacent la cellule active, Maj+flèche étend la sélection | Excel, Sheets | natif | SAI-02 |
+| SAI-03 | Échap abandonne la saisie et garde l'ancienne valeur | Excel, Sheets | natif | SAI-03 |
+| SAI-04 | Taper sur une cellule remplie remplace son contenu | Excel, Sheets | natif | SAI-04 |
+| SAI-05 | F2 édite la cellule, le curseur en fin de texte | Excel, Sheets | natif | SAI-05 |
+| SAI-06 | Double-clic entre en édition dans la cellule | Excel, Sheets | natif | SAI-06 |
+| SAI-07 | Suppr efface le contenu de toute la sélection | Excel, Sheets | natif | SAI-07 |
+| SAI-08 | Retour arrière vide la cellule et ouvre la saisie | Excel, Sheets | natif | SAI-08 |
+| SAI-09 | Cmd+flèche va au bout des données, Cmd+Maj+flèche sélectionne jusqu'au bout | Excel, Sheets | natif | SAI-09 |
+| SAI-10 | Cmd+Entrée remplit toute la sélection avec la saisie | Excel (Ctrl+Entrée), Sheets | natif | SAI-10 |
+| SAI-11 | Option+Entrée insère un saut de ligne dans la cellule | Excel, Sheets | natif | SAI-11 |
+| SAI-12 | Maj+Entrée et Maj+Tab valident vers le haut et vers la gauche | Excel, Sheets | natif | SAI-12 |
+| SAI-13 | Cmd+A sélectionne la plage de données autour de la cellule | Excel, Sheets | natif | SAI-13 |
+| SAI-14 | La saisie semi-automatique propose une valeur de la colonne, Entrée l'accepte | Excel | natif | SAI-14 |
+| SAI-15 | Une frappe qui diverge de la proposition l'emporte (« ml » sous des « m² ») | Excel | natif | SAI-15 |
+
+## Sélection (SEL)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| SEL-01 | Un clic sur l'en-tête sélectionne la colonne entière | Excel, Sheets | natif | SEL-01 |
+| SEL-02 | Maj+clic étend la sélection depuis la cellule active, qui reste active | Excel, Sheets | natif | SEL-02 |
+| SEL-03 | Cmd+clic ajoute une seconde plage à la sélection | Excel, Sheets | natif | SEL-03 |
+| SEL-04 | Maj+Espace sélectionne la ligne, Ctrl+Espace la colonne | Excel, Sheets | natif | SEL-04 |
+| SEL-05 | Glisser à la souris sélectionne une plage | Excel, Sheets | natif | SEL-05 |
+
+## Copier-coller (CC)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| CC-01 | Copier puis coller une plage reprend valeurs et formats | Excel, Sheets | natif | CC-01 |
+| CC-02 | Une formule collée ailleurs décale ses références relatives | Excel, Sheets | natif | CC-02 |
+| CC-03 | Couper puis coller déplace, les formules qui pointaient la cellule suivent | Excel, Sheets | natif | CC-03 |
+| CC-04 | Une plage copiée depuis Excel se colle en cellules, nombres français (`12,5`, `1 250,75`) reconnus | Excel | natif | CC-04 |
+| CC-05 | Une plage copiée depuis Google Sheets se colle en cellules | Sheets | natif | CC-05 |
+| CC-06 | Du texte tabulé (mail, bloc-notes) se répartit en colonnes et lignes | Excel, Sheets | natif | CC-06 |
+| CC-07 | Copier depuis Grolot dépose un texte tabulé que Excel et Sheets relisent | Excel, Sheets | natif | CC-07 |
+| CC-08 | Une cellule collée sur une sélection plus grande la remplit | Excel, Sheets | natif | CC-08 |
+| CC-09 | Collage des valeurs seules au clavier | Sheets (Cmd+Maj+V), Excel (Cmd+Ctrl+V) | manquant P2 | CC-09 |
+
+## Insertion et suppression (INS)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| INS-01 | Menu d'une cellule : insérer 1 ligne au-dessus, formules ajustées | Excel, Sheets | Grolot | INS-01 |
+| INS-02 | Menu d'une cellule : insérer 1 ligne en dessous | Sheets | Grolot | INS-02 |
+| INS-03 | Menu d'une cellule : insérer 1 colonne à gauche | Excel, Sheets | Grolot | INS-03 |
+| INS-04 | Menu d'une cellule : insérer 1 colonne à droite | Sheets | Grolot | INS-04 |
+| INS-05 | En-tête de ligne : insérer 1 ligne en dessous, la ligne créée est sélectionnée | Sheets | Grolot | INS-05 |
+| INS-06 | En-tête de colonne : insérer 1 colonne à droite | Sheets | Grolot | INS-06 |
+| INS-07 | Plusieurs lignes sélectionnées : en insérer autant | Excel, Sheets | Grolot | INS-07 |
+| INS-08 | Supprimer une ligne depuis son en-tête, les sommes se resserrent | Excel, Sheets | natif | INS-08 |
+| INS-09 | Supprimer une colonne depuis son en-tête | Excel, Sheets | natif | INS-09 |
+| INS-10 | Supprimer une ligne depuis une cellule (Supprimer > Ligne entière) | Excel | natif | INS-10 |
+| INS-11 | Une formule qui pointe une colonne supprimée affiche `#REF!` | Excel, Sheets | natif | INS-11 |
+
+## Poignée de recopie (REC)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| REC-01 | Deux nombres glissés à la poignée prolongent la série | Excel, Sheets | natif | REC-01 |
+| REC-02 | Une formule glissée à la poignée décale ses références | Excel, Sheets | natif | REC-02 |
+| REC-03 | Double-clic sur la poignée remplit jusqu'au bout des données voisines | Excel, Sheets | natif | REC-03 |
+| REC-04 | Cmd+D recopie vers le bas | Excel (Ctrl+D), Sheets | manquant P2 | REC-04 |
+| REC-05 | Cmd+R recopie vers la droite | Excel (Ctrl+R), Sheets | manquant P2 | REC-05 |
+| REC-06 | Un texte terminé par un nombre s'incrémente (Lot 1, Lot 2) | Excel, Sheets | natif | REC-06 |
+| REC-07 | Un nombre seul glissé est recopié tel quel | Excel | natif | REC-07 |
+| REC-08 | La poignée lâchée au milieu d'une cellule la remplit | Excel, Sheets | manquant P3 | REC-08 |
+
+## Formules et recalcul (FOR)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| FOR-01 | Une formule saisie calcule et s'enregistre | Excel, Sheets | natif | FOR-01 |
+| FOR-02 | Modifier une source recalcule les formules dépendantes, dans le fichier aussi | Excel, Sheets | natif | FOR-02 |
+| FOR-03 | Fonctions en français (`=SOMME`), enregistrées en anglais dans le fichier | Excel FR, Sheets FR | natif | FOR-03 |
+| FOR-04 | Séparateur d'arguments `;` | Excel FR, Sheets FR | natif | FOR-04 |
+| FOR-05 | Virgule décimale dans une formule (`=B2*1,2`) | Excel FR, Sheets FR | natif | FOR-05 |
+| FOR-06 | F4 rend une référence absolue pendant la saisie | Excel, Sheets | natif | FOR-06 |
+| FOR-07 | Un clic sur une cellule pendant la saisie insère sa référence | Excel, Sheets | natif | FOR-07 |
+| FOR-08 | Division par zéro : `#DIV/0!` | Excel, Sheets | natif | FOR-08 |
+| FOR-09 | Formule vers une autre feuille (`=A2*Chiffrage!B2`) | Excel, Sheets | natif | FOR-09 |
+| FOR-10 | Somme automatique : la plage au-dessus est proposée | Excel, Sheets | natif | FOR-10 |
+| FOR-11 | `ARRONDI` et `MOYENNE` en français | Excel FR, Sheets FR | natif | FOR-11 |
+
+## Formats français (FMT)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| FMT-01 | `12,5` saisi est le nombre 12,5 | Excel FR, Sheets FR | natif | FMT-01 |
+| FMT-02 | `1 234,56` avec espace de milliers est un nombre | Excel FR, Sheets FR | natif | FMT-02 |
+| FMT-03 | `05/12/2026` est une date jour/mois/année, au format date dans le fichier | Excel FR, Sheets FR | natif | FMT-03 |
+| FMT-04 | `5/12` est le 5 décembre de l'année en cours | Excel FR, Sheets FR | natif | FMT-04 |
+| FMT-05 | `12,50 €` est un montant au format euro | Excel FR, Sheets FR | natif | FMT-05 |
+| FMT-06 | `15%` est 0,15 au format pourcentage | Excel FR, Sheets FR | natif | FMT-06 |
+| FMT-07 | `-3,5` est un nombre négatif | Excel FR, Sheets FR | natif | FMT-07 |
+| FMT-08 | `#,##0.00` s'affiche `1 234,50` | Excel FR, Sheets FR | natif | FMT-08 |
+| FMT-09 | Une date `jj/mm/aaaa` d'un fichier s'affiche à la française et garde son format | Excel FR | natif | FMT-09 |
+| FMT-10 | Le bouton pourcentage formate la sélection | Excel, Sheets | natif | FMT-10 |
+| FMT-11 | `'0123` garde son zéro comme texte | Excel, Sheets | natif | FMT-11 |
+
+## Fusion (FUS)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| FUS-01 | Fusionner et centrer une plage, enregistré dans le fichier | Excel, Sheets | natif | FUS-01 |
+| FUS-02 | Une fusion du fichier se garde | Excel, Sheets | natif | FUS-02 |
+| FUS-03 | Le même bouton défusionne | Excel | natif | FUS-03 |
+
+## Volets figés (VOL)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| VOL-01 | Figer les volets depuis une cellule fige lignes au-dessus et colonnes à gauche | Excel | natif | VOL-01 |
+| VOL-02 | Les volets figés d'un fichier se gardent | Excel, Sheets | natif | VOL-02 |
+
+## Tri et filtre (TRI)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| TRI-01 | Trier par ordre croissant depuis une cellule : la plage est étendue, l'en-tête reste en place | Excel | natif | TRI-01 |
+| TRI-02 | Le bouton Filtre pose un filtre automatique sur la plage de données | Excel, Sheets | natif | TRI-02 |
+| TRI-03 | Trier par ordre décroissant une colonne de nombres, les lignes suivent | Excel, Sheets | natif | TRI-03 |
+
+## Annuler et rétablir (ANN)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| ANN-01 | Cmd+Z annule la dernière saisie, le fichier enregistré aussi | Excel, Sheets | natif | ANN-01 |
+| ANN-02 | Cmd+Maj+Z reçu par la page rétablit | Excel, Sheets | manquant P2 | ANN-02 |
+| ANN-03 | Cmd+Y rétablit | Excel, Sheets | natif | ANN-03 |
+| ANN-04 | Plusieurs Cmd+Z remontent les saisies dans l'ordre | Excel, Sheets | natif | ANN-04 |
+| ANN-05 | Cmd+Z annule une insertion de ligne | Excel, Sheets | Grolot | ANN-05 |
+| ANN-06 | Cmd+Z annule une suppression de colonne | Excel, Sheets | natif | ANN-06 |
+| ANN-07 | Cmd+Z annule un collage | Excel, Sheets | natif | ANN-07 |
+| ANN-08 | Pendant une saisie, Cmd+Z annule la frappe dans la cellule | Excel, Sheets | natif | ANN-08 |
+
+## Raccourcis du menu de l'app (APP)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| APP-01 | Cmd+Z (menu Édition) annule la dernière saisie | Excel, Sheets | manquant P3 | APP-01 |
+| APP-02 | Cmd+Maj+Z (menu Édition) rétablit | Excel, Sheets | manquant P2 | APP-02 |
+| APP-03 | Cmd+C puis Cmd+V (menu Édition) copient une plage | Excel, Sheets | manquant P3 | APP-03 |
+| APP-04 | Cmd+X puis Cmd+V (menu Édition) déplacent | Excel, Sheets | manquant P3 | APP-04 |
+| APP-05 | Cmd+A (menu Édition) sélectionne les données | Excel, Sheets | manquant P3 | APP-05 |
+| APP-06 | Cmd+Z (menu Édition) pendant une saisie annule la frappe | Excel, Sheets | manquant P3 | APP-06 |
+
+## Rechercher et remplacer (RCH)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| RCH-01 | Cmd+F trouve un texte et sélectionne sa cellule | Excel, Sheets | natif | RCH-01 |
+| RCH-02 | Ctrl+H ouvre le remplacement, Remplacer tout change chaque occurrence | Excel (Ctrl+H), Sheets (Cmd+Maj+H) | natif | RCH-02 |
+
+## Redimensionnement (DIM)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| DIM-01 | Glisser la bordure d'en-tête élargit la colonne, largeur enregistrée | Excel, Sheets | natif | DIM-01 |
+| DIM-02 | Glisser la bordure d'une ligne change sa hauteur, enregistrée | Excel, Sheets | natif | DIM-02 |
+| DIM-03 | Double-clic sur la bordure ajuste la colonne au contenu | Excel, Sheets | natif | DIM-03 |
+| DIM-04 | Largeurs et hauteurs d'un fichier se gardent | Excel, Sheets | natif | DIM-04 |
+
+## Masquage (MAS)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| MAS-01 | Masquer une colonne depuis son en-tête | Excel, Sheets | natif | MAS-01 |
+| MAS-02 | Masquer une ligne depuis son en-tête | Excel, Sheets | natif | MAS-02 |
+| MAS-03 | Afficher une colonne masquée en sélectionnant ses voisines | Excel | natif | MAS-03 |
+| MAS-04 | Colonnes et lignes masquées d'un fichier se gardent | Excel, Sheets | natif | MAS-04 |
+
+## Grille bornée et défilement (GRI)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| GRI-01 | Une feuille courte montre 100 lignes et 26 colonnes | Sheets | Grolot | GRI-01 |
+| GRI-02 | Défiler à droite s'arrête sur Z, sans rebond | Sheets | Grolot | GRI-02 |
+| GRI-03 | Défiler vers le bas s'arrête au bout ; « Ajouter 10 lignes » agrandit la grille | Sheets | Grolot | GRI-03 |
+| GRI-04 | Cmd+↓ dans une colonne vide va à la dernière ligne de la grille | Sheets | Grolot | GRI-04 |
+| GRI-05 | La borne n'est pas écrite dans le fichier | Excel, Sheets | Grolot | GRI-05 |
+| GRI-06 | Une feuille plus longue que la borne montre toutes ses données | Sheets | Grolot | GRI-06 |
+| GRI-07 | Insérer une colonne agrandit la grille, Z n'est pas perdue | Sheets | Grolot | GRI-07 |
+
+## Aller-retour xlsx (ART)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| ART-01 | Un classeur complet (formats, formules, fusion, volets, masquage, dimensions, deux feuilles) revient identique après une modification | Excel, Sheets | natif | ART-01 |
+| ART-02 | Un fichier produit par Excel (Excel 12 et 16, Excel pour Mac, Excel Online) revient identique après une saisie | Excel | natif | ART-02, un scénario par fichier de référence |
+| ART-03 | Un fichier exporté par Google Sheets revient identique après une saisie | Sheets | natif | ART-03, un scénario par fichier de référence |
+| ART-04 | Les formules gardent leur écriture (espaces compris) après l'enregistrement | Excel, Sheets | manquant P3 (toléré par la comparaison) | ART-02 (`excel-NumberFormatTests.xlsx`) |
+
+## Synchronisation du classeur Métré et Chiffrage (CLA)
+
+| ID | Comportement attendu | Référence | État | Test |
+|---|---|---|---|---|
+| CLA-01 | Étude sans métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot (échec intermittent, voir écarts) | CLA-01 |
+| CLA-02 | Une saisie dans la feuille libre du classeur est enregistrée dans Grolot | Sheets (enregistrement continu) | Grolot | CLA-02 |
+| CLA-03 | Le classeur reste ouvert du Métré au Chiffrage | Grolot | Grolot | CLA-03 |
+| CLA-04 | Une ligne insérée est enregistrée | Sheets | Grolot | CLA-04 |
+| CLA-05 | Rouvert, le classeur montre la saisie enregistrée | Sheets | Grolot | CLA-05 |
+
+## Écarts trouvés
+
+| ID | Écart | Priorité | Piste |
+|---|---|---|---|
+| CLA-01 | Intermittent (1 ouverture sur 2 pendant la mise au point) : étude sans métré, après « Commencer », la page affiche « Le classeur n'a pas pu s'ouvrir » alors que les appels à l'API réussissent (classeur créé puis synchronisé). Constaté avec la webapp 9f4461a79 | P1 | côté webapp : montage du classeur à la création, à côté de l'éditeur chargé d'avance ; à reproduire avant de corriger |
+| ANN-02, APP-02 | Cmd+Maj+Z ne rétablit pas : le tableur ne connaît que Cmd+Y, et la touche, non traitée, retombe sur Rétablir du menu de l'app, qui ne fait rien | P2 | ajouter Cmd+Maj+Z aux raccourcis de rétablissement du tableur |
+| REC-04, REC-05 | Cmd+D et Cmd+R (Ctrl+D, Ctrl+R) ne recopient pas | P2 | brancher les deux raccourcis sur la recopie vers le bas et vers la droite |
+| APP-01, 03 à 06 | Les entrées Annuler, Couper, Copier, Coller, Tout sélectionner du menu Édition de l'app n'agissent pas sur le tableur ; au clavier, la page reçoit la touche et tout fonctionne | P3 | relayer les rôles du menu vers les commandes du tableur |
+| REC-08 | Lâchée au milieu d'une cellule, la poignée s'arrête à la cellule d'avant | P3 | aligner le seuil de recopie sur la moitié de la cellule |
+| ART-04 | Certaines formules partagées sont réécrites sans leurs espaces (`TEXT(C94, B94)` devient `TEXT(C94,B94)`) ; le calcul ne change pas | P3 | garder le texte d'origine de la formule partagée à l'enregistrement |
+| CC-09 | Pas de collage des valeurs seules au clavier | P2 | brancher Cmd+Maj+V sur le collage spécial « Valeurs » |

@@ -244,3 +244,6 @@ public/pt/index.html
 # Local implementation plans and verification logs.
 /.superpowers/
 dist-grolot/
+
+# Banc de parité du tableur Grolot : app, profil, fichiers enregistrés et rapport d'un run local.
+/.artifacts/

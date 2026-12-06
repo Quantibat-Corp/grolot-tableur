@@ -12,6 +12,9 @@
  * mentions d'ONLYOFFICE ne sont pas touchés (AGPL, section 7(b)). La mesure d'audience Google du site d'origine est
  * retirée des pages : l'app de bureau n'envoie rien à Google. Le répertoire produit est archivé tel quel.
  *
+ * Le paquet produit n'a pas de preuve de parité (le répertoire cible est recréé) : il ne se publie que par
+ * bin/publier-grolot.mjs, qui lance le banc de parité dans l'app de bureau et refuse l'archive s'il échoue.
+ *
  * Usage : node bin/build-grolot.mjs [dist] [dist-grolot]
  */
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -180,3 +183,4 @@ writeFileSync(
   )}\n`,
 );
 console.log(`${cible} : ${(taille / 1e6).toFixed(0)} Mo, ${polices.size} polices retirées.`);
+console.log(`Publication : node bin/publier-grolot.mjs <version> --sans-build (banc de parité obligatoire).`);

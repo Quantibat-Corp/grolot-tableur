@@ -1,0 +1,116 @@
+// Appels à l'API locale : AO de test, étude dédiée recréée à chaque run, pièces déposées pour un scénario.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { env, identifiants, verifierLocal } from './env';
+
+let jeton: string | null = null;
+
+async function connexion(): Promise<string> {
+  if (jeton) return jeton;
+  verifierLocal();
+  const reponse = await fetch(`${env.apiUrl()}/jwt/create/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(identifiants()),
+  });
+  if (!reponse.ok) throw new Error(`Connexion à l'API locale refusée (${reponse.status}).`);
+  jeton = ((await reponse.json()) as { access: string }).access;
+  return jeton;
+}
+
+/** API locale redémarrée pendant un run : on attend son retour plutôt que d'échouer le scénario. */
+const ATTENTE_API = 90_000;
+
+async function appel(methode: string, chemin: string, corps?: unknown): Promise<Response> {
+  const limite = Date.now() + ATTENTE_API;
+  for (let essai = 0; ; essai++) {
+    const entetes: Record<string, string> = { Authorization: `JWT ${await connexion()}` };
+    let body: BodyInit | undefined;
+    if (corps instanceof FormData) body = corps;
+    else if (corps !== undefined) {
+      entetes['Content-Type'] = 'application/json';
+      body = JSON.stringify(corps);
+    }
+    let reponse: Response;
+    try {
+      reponse = await fetch(`${env.apiUrl()}${chemin}`, { method: methode, headers: entetes, body });
+    } catch (erreur) {
+      if (Date.now() > limite) throw erreur;
+      await new Promise((fin) => setTimeout(fin, 2_000));
+      continue;
+    }
+    // Le compte e2e a un nombre de sessions borné : une session fermée ailleurs se rouvre une fois.
+    if (reponse.status === 401 && essai === 0) {
+      jeton = null;
+      continue;
+    }
+    return reponse;
+  }
+}
+
+async function json<T>(methode: string, chemin: string, corps?: unknown): Promise<T> {
+  const reponse = await appel(methode, chemin, corps);
+  if (!reponse.ok) throw new Error(`${methode} ${chemin} : ${reponse.status} ${(await reponse.text()).slice(0, 300)}`);
+  const texte = await reponse.text();
+  return (texte ? JSON.parse(texte) : null) as T;
+}
+
+/** Lot de l'AO privé de test, créé au besoin dans la base locale (test/grolot-parite/outils/ao-de-test.py). */
+export function lotDeTest(): string {
+  verifierLocal();
+  const sortie = execFileSync(join(env.apiDir(), 'venv/bin/python'), ['manage.py', 'shell'], {
+    cwd: env.apiDir(),
+    input: readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../outils/ao-de-test.py')),
+    env: {
+      ...process.env,
+      DJANGO_ENV: 'local',
+      DATABASE_NAME: env.apiBase(),
+      GROLOT_E2E_EMAIL: identifiants().email,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  }).toString();
+  const lot = /LOT=([0-9a-f-]{36})/.exec(sortie)?.[1];
+  if (!lot) throw new Error(`AO de test non créé : ${sortie.slice(-300)}`);
+  return lot;
+}
+
+/** Étude du banc, supprimée puis recréée : aucune pièce d'un run précédent ne survit. */
+export async function etudeNeuve(lot: string): Promise<string> {
+  const ancienne = await json<{ id: string }>('POST', '/etudes/', { tender_lot: lot });
+  const suppression = await appel('DELETE', `/etudes/${ancienne.id}/delete-complete/`);
+  if (!suppression.ok && suppression.status !== 404)
+    throw new Error(`Suppression de l'étude de test : ${suppression.status}`);
+  const neuve = await json<{ id: string }>('POST', '/etudes/', { tender_lot: lot });
+  return neuve.id;
+}
+
+export type Piece = { key: string; editor: string };
+
+/** Dépose un fichier comme document de l'étude ; il s'ouvre dans l'éditeur de son format. */
+export async function deposerPiece(etude: string, nom: string, octets: Uint8Array): Promise<Piece> {
+  const corps = new FormData();
+  corps.set('title', nom.replace(/\.[^.]+$/, ''));
+  corps.set('envelope', 'offer');
+  corps.set('file', new Blob([octets as Uint8Array<ArrayBuffer>]), nom);
+  return json<Piece>('POST', `/etudes/${etude}/pieces/uploads/`, corps);
+}
+
+/** Fichier enregistré de la pièce, tel que Grolot le sert. */
+export async function fichierEnregistre(etude: string, key: string): Promise<Uint8Array> {
+  const reponse = await appel('GET', `/etudes/${etude}/pieces/${key}/document/office/`);
+  if (!reponse.ok) throw new Error(`Lecture du fichier ${key} : ${reponse.status}`);
+  return new Uint8Array(await reponse.arrayBuffer());
+}
+
+export async function retirerPiece(etude: string, key: string): Promise<void> {
+  await appel('DELETE', `/etudes/${etude}/pieces/${key}/document/`);
+}
+
+/** Classeur Métré et Chiffrage de l'étude, tel que l'API l'a enregistré (feuilles, lignes, colonnes, cellules). */
+export async function classeurEnregistre(etude: string): Promise<any | null> {
+  const liste = await json<{ id: string }[]>('GET', `/metre/etudes/${etude}/classeurs/`);
+  if (!liste.length) return null;
+  return json('GET', `/metre/etudes/${etude}/classeurs/${liste[0].id}/`);
+}

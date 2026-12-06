@@ -1,0 +1,13 @@
+Fichiers de référence du banc de parité
+
+Les fichiers .xlsx de ce dossier proviennent du dossier test-data/spreadsheet du projet Apache POI
+(https://github.com/apache/poi, commit dfa08541f18c3d11c0202d6f5887060329b55330), distribués sous la
+licence Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Ils sont repris sans modification,
+seul leur nom de fichier change (préfixe excel- ou sheets-). Leur provenance fichier par fichier est
+décrite dans docs/grolot/parite-tableur.md.
+
+Apache POI
+Copyright 2003-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).

@@ -1,5 +1,34 @@
 # CLAUDE.md — document 项目指南
 
+## Grolot : publication du tableur et banc de parité
+
+La branche `grolot` (remote `grolot`, `git push grolot grolot:main`) porte le tableur embarqué dans l'app de bureau
+Grolot. Les ajouts Grolot vivent dans `lib/grolot/`. Une version ne se publie que par le script verrouillé :
+
+```bash
+pnpm run build                                             # dist/
+node bin/build-grolot.mjs                                  # dist-grolot/, sans preuve de parité
+node bin/publier-grolot.mjs <version> --sans-build          # banc de parité, puis archive si tout passe
+node bin/publier-grolot.mjs <version> --sans-build --publier  # idem, puis gh release create
+```
+
+`bin/publier-grolot.mjs` lance `bin/parite-grolot.mjs` : la suite Playwright Electron de `test/grolot-parite/` pilote
+l'app de bureau réelle (vrais clics, vraies touches) sur une étude de test locale recréée à chaque run, vérifie le
+modèle de la feuille puis le fichier enregistré par Grolot. Un échec, ou un écart connu qui se met à passer, ne pose
+pas de preuve `dist-grolot/grolot-parite.json` ; sans preuve qui correspond au contenu exact du paquet, l'archive
+`grolot-tableur-<version>.tar.gz` n'est pas produite. Lancer le banc seul :
+
+```bash
+GROLOT_WEBAPP_DIR=<webapp avec l'app de bureau locale construite> \
+GROLOT_API_DIR=<worktree de l'API locale> \
+GROLOT_E2E_IDENTIFIANTS=<dossier des fichiers email et password du compte e2e local> \
+node bin/parite-grolot.mjs                                 # ou test/grolot-parite/lancer.sh <filtre>
+```
+
+Le référentiel des comportements (attendu Excel ou Google Sheets, état, test qui le prouve, écarts et priorités)
+est `docs/grolot/parite-tableur.md`. Tout changement de `lib/grolot/` ou de l'interaction du tableur ajoute ou met
+à jour sa ligne et son scénario.
+
 ## 项目概述
 
 基于 OnlyOffice 的本地 Web 文档编辑器，所有处理在浏览器端完成，无需服务器，保护用户隐私。支持 docx、xlsx、pptx、csv、pdf 等格式。
