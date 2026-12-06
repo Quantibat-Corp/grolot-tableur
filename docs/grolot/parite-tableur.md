@@ -76,6 +76,26 @@ du banc restée ouverte par un run interrompu. Il refuse une API qui n'est pas l
 test n'est créé que dans une base `DJANGO_ENV=local`. Variables facultatives : `GROLOT_TABLEUR_DIR` (paquet
 essayé, `dist-grolot` par défaut), `GROLOT_API_URL`, `GROLOT_API_DATABASE`, `GROLOT_PARITE_DIR`.
 
+Le banc garde une seule session du compte e2e pour ses appels à l'API et rafraîchit son jeton : le compte a un
+nombre de sessions borné, et une session de plus fermerait celle de l'app au bout d'un run long.
+
+### Sous Windows
+
+Le banc tourne aussi dans l'app de bureau Windows. Les touches passent par Ctrl au lieu de Cmd (`ControlOrMeta`),
+la famille APP est ignorée (l'app Windows n'a pas de menu Édition : ses raccourcis vont directement au tableur) et
+le run compte 117 scénarios. Le poste Windows n'a pas besoin de l'API à côté de lui :
+
+- l'API d'un autre poste est joignable sur `127.0.0.1:8000` (redirection de port), le banc refusant toute autre
+  adresse ;
+- l'AO de test est créé sur le poste de l'API avec `test/grolot-parite/outils/ao-de-test.py` et son lot est donné
+  par `GROLOT_PARITE_LOT_ID` (`GROLOT_API_DIR` n'est alors plus requis) ;
+- la webapp n'a besoin que de `package.json`, `electron/`, `dist/electron`, `dist/desktop` et du paquet `electron`
+  pour Windows ;
+- le banc est lancé dans la session ouverte de l'utilisateur, pas en service : l'app a besoin d'un bureau.
+
+Les touches de Playwright arrivent à Chromium sans passer par le clavier du système : un poste Windows virtualisé
+sur Mac donne le même résultat qu'un PC, ce qui n'est pas vrai d'un essai manuel dans la machine virtuelle.
+
 ## Verrou de publication
 
 `node bin/publier-grolot.mjs <version>` construit le paquet, lance la suite complète, et ne produit l'archive

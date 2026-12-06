@@ -6,17 +6,36 @@ import { fileURLToPath } from 'node:url';
 import { env, identifiants, verifierLocal } from './env';
 
 let jeton: string | null = null;
+let rafraichissement: string | null = null;
 
+/**
+ * Jeton d'accès du banc. Il expire vite (15 min) : on le rafraîchit dans la même session. Se reconnecter ouvrirait
+ * une session de plus, et le compte e2e en a un nombre borné : au-delà, la plus ancienne, celle de l'app, est fermée.
+ */
 async function connexion(): Promise<string> {
   if (jeton) return jeton;
   verifierLocal();
+  if (rafraichissement) {
+    const reponse = await fetch(`${env.apiUrl()}/jwt/refresh/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: rafraichissement }),
+    });
+    if (reponse.ok) {
+      jeton = ((await reponse.json()) as { access: string }).access;
+      return jeton;
+    }
+    rafraichissement = null;
+  }
   const reponse = await fetch(`${env.apiUrl()}/jwt/create/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(identifiants()),
   });
   if (!reponse.ok) throw new Error(`Connexion à l'API locale refusée (${reponse.status}).`);
-  jeton = ((await reponse.json()) as { access: string }).access;
+  const jetons = (await reponse.json()) as { access: string; refresh?: string };
+  jeton = jetons.access;
+  rafraichissement = jetons.refresh ?? null;
   return jeton;
 }
 
@@ -41,7 +60,7 @@ async function appel(methode: string, chemin: string, corps?: unknown): Promise<
       await new Promise((fin) => setTimeout(fin, 2_000));
       continue;
     }
-    // Le compte e2e a un nombre de sessions borné : une session fermée ailleurs se rouvre une fois.
+    // Jeton expiré : rafraîchi une fois dans la même session (ou session rouverte si elle a été fermée ailleurs).
     if (reponse.status === 401 && essai === 0) {
       jeton = null;
       continue;
@@ -60,7 +79,11 @@ async function json<T>(methode: string, chemin: string, corps?: unknown): Promis
 /** Lot de l'AO privé de test, créé au besoin dans la base locale (test/grolot-parite/outils/ao-de-test.py). */
 export function lotDeTest(): string {
   verifierLocal();
-  const sortie = execFileSync(join(env.apiDir(), 'venv/bin/python'), ['manage.py', 'shell'], {
+  // Poste sans l'API à côté (une machine Windows qui joint l'API d'un autre poste) : le lot créé là-bas est donné.
+  const donne = process.env.GROLOT_PARITE_LOT_ID;
+  if (donne) return donne;
+  const python = process.platform === 'win32' ? 'venv/Scripts/python.exe' : 'venv/bin/python';
+  const sortie = execFileSync(join(env.apiDir(), python), ['manage.py', 'shell'], {
     cwd: env.apiDir(),
     input: readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../outils/ao-de-test.py')),
     env: {

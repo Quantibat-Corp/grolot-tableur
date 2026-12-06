@@ -47,9 +47,9 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CopierColler', base);
     const t0 = Date.now();
     await e.selectionner('A2:C2');
-    await e.touche('Meta+c');
+    await e.touche('ControlOrMeta+c');
     await e.cliquer('A5');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('A5')?.valeur).toBe('Enduit');
     expect(f.cellules.get('C5')?.valeur).toBe(10.5);
@@ -60,9 +60,9 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CollerFormule', base);
     const t0 = Date.now();
     await e.cliquer('D2');
-    await e.touche('Meta+c');
+    await e.touche('ControlOrMeta+c');
     await e.cliquer('D3');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('D3')?.formule).toBe('B3*C3');
     expect(f.cellules.get('D3')?.valeur).toBe(120);
@@ -72,9 +72,9 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CouperColler', base);
     const t0 = Date.now();
     await e.cliquer('C2');
-    await e.touche('Meta+x');
+    await e.touche('ControlOrMeta+x');
     await e.cliquer('F2');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('C2')?.valeur ?? null).toBeNull();
     expect(f.cellules.get('F2')?.valeur).toBe(10.5);
@@ -90,7 +90,7 @@ test.describe('Copier-coller', () => {
     await ecrirePressePapiers(bureau, htmlExcel(lignes), tsv(lignes));
     const t0 = Date.now();
     await e.cliquer('A5');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('A5')?.valeur).toBe('Ponçage');
     expect(f.cellules.get('B5')?.valeur).toBe(3);
@@ -107,7 +107,7 @@ test.describe('Copier-coller', () => {
     await ecrirePressePapiers(bureau, htmlSheets(lignes), tsv(lignes));
     const t0 = Date.now();
     await e.cliquer('A5');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('A6')?.valeur).toBe('Sous-couche');
     expect(f.cellules.get('C5')?.valeur).toBe(12.5);
@@ -119,7 +119,7 @@ test.describe('Copier-coller', () => {
     await bureau.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), 'Lasure\t5\t8,25\nVernis\t1\t30\n');
     const t0 = Date.now();
     await e.cliquer('A5');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect([f.cellules.get('A5')?.valeur, f.cellules.get('B5')?.valeur, f.cellules.get('C5')?.valeur]).toEqual(['Lasure', 5, 8.25]);
     expect(f.cellules.get('A6')?.valeur).toBe('Vernis');
@@ -128,7 +128,7 @@ test.describe('Copier-coller', () => {
   test('CC-07 Copier depuis Grolot dépose un texte tabulé lisible par Excel et Sheets', async ({ banc, bureau }) => {
     const e = await banc.ouvrir('CopierVersExcel', base);
     await e.selectionner('A2:C3');
-    await e.touche('Meta+c');
+    await e.touche('ControlOrMeta+c');
     const texte = await bureau.app.evaluate(({ clipboard }) => clipboard.readText()) as string;
     expect(texte.replace(/\r/g, '').trim().split('\n').map((l) => l.split('\t'))).toEqual([
       ['Enduit', '4', '10,50'],
@@ -140,9 +140,9 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CollerRepete', base);
     const t0 = Date.now();
     await e.cliquer('B2');
-    await e.touche('Meta+c');
+    await e.touche('ControlOrMeta+c');
     await e.selectionner('F2:F5');
-    await e.touche('Meta+v');
+    await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(['F2', 'F3', 'F4', 'F5'].map((r) => f.cellules.get(r)?.valeur)).toEqual([4, 4, 4, 4]);
   });
@@ -151,9 +151,9 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CollerValeurs', base);
     const t0 = Date.now();
     await e.cliquer('D2');
-    await e.touche('Meta+c');
+    await e.touche('ControlOrMeta+c');
     await e.cliquer('F2');
-    await e.touche('Meta+Shift+v');
+    await e.touche('ControlOrMeta+Shift+v');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('F2')?.valeur).toBe(42);
     expect(f.cellules.get('F2')?.formule ?? null).toBeNull();

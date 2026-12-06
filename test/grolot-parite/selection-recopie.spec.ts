@@ -33,9 +33,9 @@ test.describe('Sélection', () => {
     const e = await banc.ouvrir('SelMultiple', base);
     await e.cliquer('A2');
     const p = await e.point('C4');
-    await e.page.keyboard.down('Meta');
+    await e.page.keyboard.down('ControlOrMeta');
     await e.page.mouse.click(p.x, p.y);
-    await e.page.keyboard.up('Meta');
+    await e.page.keyboard.up('ControlOrMeta');
     const plages = await e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.selectionRange.ranges.length);
     expect(plages).toBe(2);
   });
@@ -93,7 +93,7 @@ test.describe('Poignée de recopie', () => {
     const e = await banc.ouvrir('RecCmdD', base);
     const t0 = Date.now();
     await e.selectionner('D2:D5');
-    await e.touche('Meta+d');
+    await e.touche('ControlOrMeta+d');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('D3')?.formule).toBe('B3*C3');
     expect(f.cellules.get('D5')?.formule).toBe('B5*C5');
@@ -103,7 +103,7 @@ test.describe('Poignée de recopie', () => {
     const e = await banc.ouvrir('RecCmdR', base);
     const t0 = Date.now();
     await e.selectionner('D2:E2');
-    await e.touche('Meta+r');
+    await e.touche('ControlOrMeta+r');
     expect((await banc.relire(e, t0)).feuille().cellules.get('E2')?.formule).toBe('C2*D2');
   });
 

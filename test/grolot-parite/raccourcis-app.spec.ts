@@ -6,6 +6,9 @@ import { expect, test } from './banc';
 const base = [{ nom: 'Feuil1', lignes: [['Désignation', 'Quantité'], ['Enduit', 4], ['Peinture', 6]] }];
 
 test.describe('Raccourcis du menu de l’app', () => {
+  // Sous Windows, l'app n'a pas de menu Édition : les raccourcis vont directement au tableur (familles ANN, CC).
+  test.skip(process.platform !== 'darwin', 'Menu Édition propre à macOS');
+
   test('APP-01 Cmd+Z du menu annule la dernière saisie', async ({ banc, bureau }) => {
     const e = await banc.ouvrir('MenuAnnuler', base);
     await e.cliquer('B2');
@@ -22,7 +25,7 @@ test.describe('Raccourcis du menu de l’app', () => {
     await e.cliquer('B2');
     await e.taper('99');
     await e.touche('Enter');
-    await e.touche('Meta+z');
+    await e.touche('ControlOrMeta+z');
     expect(await e.affiche('B2')).toBe('4');
     await bureau.raccourciMenu('redo');
     expect(await e.affiche('B2')).toBe('99');

@@ -48,7 +48,7 @@ test.describe('Grille bornée et défilement', () => {
   test('GRI-04 Cmd+↓ dans une colonne vide va à la dernière ligne de la grille', async ({ banc }) => {
     const e = await banc.ouvrir('BoutGrille', base);
     await e.cliquer('D1');
-    await e.touche('Meta+ArrowDown');
+    await e.touche('ControlOrMeta+ArrowDown');
     expect(await e.celluleActive()).toBe('D100');
     expect(await e.grille()).toEqual({ lignes: 100, colonnes: 26 });
   });

@@ -101,9 +101,9 @@ test.describe('Saisie et clavier', () => {
   test('SAI-09 Cmd+flèche va au bout des données, Cmd+Maj+flèche sélectionne jusqu’au bout', async ({ banc }) => {
     const e = await banc.ouvrir('Bout', base);
     await e.cliquer('A1');
-    await e.touche('Meta+ArrowDown');
+    await e.touche('ControlOrMeta+ArrowDown');
     expect(await e.celluleActive()).toBe('A4');
-    await e.touche('Meta+Shift+ArrowRight');
+    await e.touche('ControlOrMeta+Shift+ArrowRight');
     expect(await e.selection()).toBe('A4:C4');
   });
 
@@ -112,7 +112,7 @@ test.describe('Saisie et clavier', () => {
     const t0 = Date.now();
     await e.selectionner('B2:B4');
     await e.taper('7');
-    await e.touche('Meta+Enter');
+    await e.touche('ControlOrMeta+Enter');
     const f = (await banc.relire(e, t0)).feuille();
     expect([f.cellules.get('B2')?.valeur, f.cellules.get('B3')?.valeur, f.cellules.get('B4')?.valeur]).toEqual([7, 7, 7]);
   });
@@ -143,7 +143,7 @@ test.describe('Saisie et clavier', () => {
   test('SAI-13 Cmd+A sélectionne la plage de données', async ({ banc }) => {
     const e = await banc.ouvrir('ToutSelectionner', base);
     await e.cliquer('B2');
-    await e.touche('Meta+a');
+    await e.touche('ControlOrMeta+a');
     expect(await e.selection()).toBe('A1:C4');
   });
 

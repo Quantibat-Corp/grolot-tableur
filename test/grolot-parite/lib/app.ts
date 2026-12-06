@@ -25,9 +25,33 @@ function dossierApp(): string {
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(app, '.artifacts/tableur'), { recursive: true });
   copyFileSync(join(webapp, 'package.json'), join(app, 'package.json'));
-  for (const nom of ['dist', 'electron', 'node_modules']) symlinkSync(join(webapp, nom), join(app, nom));
-  symlinkSync(env.tableur(), join(app, '.artifacts/tableur/current'));
+  // Sous Windows, une jonction : un lien symbolique y exige des droits d'administrateur.
+  const lier = (cible: string, lien: string) => symlinkSync(cible, lien, WINDOWS ? 'junction' : 'dir');
+  for (const nom of ['dist', 'electron', 'node_modules']) lier(join(webapp, nom), join(app, nom));
+  lier(env.tableur(), join(app, '.artifacts/tableur/current'));
   return app;
+}
+
+const WINDOWS = process.platform === 'win32';
+
+/** Electron de la webapp : l'exécutable dépend du système. */
+function electronDeLaWebapp(): string {
+  const dist = join(env.webapp(), 'node_modules/electron/dist');
+  return WINDOWS ? join(dist, 'electron.exe') : join(dist, 'Electron.app/Contents/MacOS/Electron');
+}
+
+/** Ferme une app du banc restée ouverte par un run interrompu (elle garde le verrou de son profil). */
+function fermerAppRestee(dossier: string): void {
+  try {
+    if (WINDOWS) {
+      const motif = dossier.replace(/'/g, "''");
+      execFileSync('powershell.exe', [
+        '-NoProfile',
+        '-Command',
+        `Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -like '*${motif}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+      ]);
+    } else execFileSync('pkill', ['-f', dossier]);
+  } catch {}
 }
 
 export class AppBureau {
@@ -42,14 +66,12 @@ export class AppBureau {
   static async lancer(): Promise<AppBureau> {
     // Une app du banc restée ouverte par un run interrompu garde le verrou de son profil : on la ferme. Seules
     // les apps lancées depuis le dossier du banc sont visées.
-    try {
-      execFileSync('pkill', ['-f', join(env.travail(), 'app')]);
-    } catch {}
+    fermerAppRestee(join(env.travail(), 'app'));
     const dossier = dossierApp();
     const profil = join(env.travail(), 'profil');
     mkdirSync(profil, { recursive: true });
     const app = await electron.launch({
-      executablePath: join(env.webapp(), 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+      executablePath: electronDeLaWebapp(),
       args: [dossier],
       cwd: dossier,
       env: { ...process.env, GROLOT_DESKTOP_TEST_PROFILE: profil } as Record<string, string>,

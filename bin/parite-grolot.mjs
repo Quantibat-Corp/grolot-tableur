@@ -22,7 +22,9 @@ if (!existsSync(join(paquet, 'editor.html'))) {
   console.error(`${paquet}/editor.html introuvable : node bin/build-grolot.mjs d'abord.`);
   process.exit(1);
 }
-for (const nom of ['GROLOT_WEBAPP_DIR', 'GROLOT_API_DIR', 'GROLOT_E2E_IDENTIFIANTS']) {
+// GROLOT_API_DIR sert à créer l'AO de test ; un lot donné (GROLOT_PARITE_LOT_ID) s'en passe.
+const requises = ['GROLOT_WEBAPP_DIR', 'GROLOT_E2E_IDENTIFIANTS', ...(process.env.GROLOT_PARITE_LOT_ID ? [] : ['GROLOT_API_DIR'])];
+for (const nom of requises) {
   if (!process.env[nom]) {
     console.error(`${nom} manquant : voir docs/grolot/parite-tableur.md.`);
     process.exit(1);
@@ -34,6 +36,8 @@ const empreinte = empreintePaquet(paquet);
 const run = spawnSync('npx', ['playwright', 'test', '-c', 'playwright.grolot-parite.config.ts', ...transmis], {
   stdio: 'inherit',
   env: { ...process.env, GROLOT_TABLEUR_DIR: paquet },
+  // Sous Windows, npx est un script .cmd : il ne se lance qu'à travers le shell.
+  shell: process.platform === 'win32',
 });
 
 const rapport = resolve(process.env.GROLOT_PARITE_DIR ?? '.artifacts/grolot-parite', 'rapport.json');

@@ -98,7 +98,7 @@ test.describe('Rechercher et remplacer', () => {
   test('RCH-01 Cmd+F trouve un texte et sélectionne sa cellule', async ({ banc }) => {
     const e = await banc.ouvrir('Rechercher', base);
     await e.cliquer('A1');
-    await e.touche('Meta+f');
+    await e.touche('ControlOrMeta+f');
     await e.page.waitForTimeout(500);
     await e.taper('Toile');
     await e.touche('Enter');
