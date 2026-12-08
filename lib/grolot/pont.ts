@@ -5,8 +5,10 @@
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
 //   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente ;
-//   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée.
-// Message émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur.
+//   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
+//   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets.
+// Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur ;
+//   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
@@ -35,6 +37,8 @@ export class PontGrolot {
   private toutSale = false;
   private minuteur: ReturnType<typeof setTimeout> | null = null;
   private fenetre: any = null;
+  /** Feuilles enregistrées dont le nom est grisé (feuilles de l'autre onglet de l'étude). */
+  private attenuees = new Set<string>();
 
   constructor(private envoyer: Envoi) {}
 
@@ -72,6 +76,11 @@ export class PontGrolot {
     }));
     accroche('_removeCols', (ws, a, b) => ({ type: 'colonnes-', ws: String(ws.getId()), debut: a, fin: b }));
 
+    // Feuille ouverte par l'utilisateur : la page en tire l'onglet de l'étude. Une activation demandée par la
+    // page passe par sansEcho et ne revient pas.
+    win.Asc.editor.asc_registerCallback?.('asc_onActiveSheetChanged', () => this.feuilleOuverte());
+    win.Asc.editor.asc_registerCallback?.('asc_onSheetsChanged', () => this.griser());
+
     const historique = win.AscCommon.History;
     const ajout = historique.Add;
     if (!ajout.__grolot) {
@@ -89,6 +98,33 @@ export class PontGrolot {
         };
       }
     }
+  }
+
+  private feuilleOuverte(): void {
+    this.griser();
+    if (!this.lie || this.silence) return;
+    const api = this.fenetre?.Asc?.editor;
+    const ws = api?.wbModel?.getActiveWs?.();
+    const feuille = ws ? this.ombre.parWs(String(ws.getId())) : undefined;
+    if (feuille) this.envoyer('sheet:shown', { feuille: feuille.id });
+  }
+
+  /** Grisé des noms des feuilles de l'autre onglet, par leur nom courant dans la barre des onglets. */
+  griser(): void {
+    const doc: Document | undefined = this.fenetre?.document;
+    if (!doc) return;
+    let style = doc.getElementById('grolot-feuilles-attenuees') as HTMLStyleElement | null;
+    if (!style) {
+      style = doc.createElement('style');
+      style.id = 'grolot-feuilles-attenuees';
+      doc.head.appendChild(style);
+    }
+    const echapper = (nom: string) => nom.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const regles = [...this.attenuees]
+      .map((id) => this.ombre.parId(id)?.nom)
+      .filter((nom): nom is string => !!nom)
+      .map((nom) => `#statusbar_bottom li[data-label="${echapper(nom)}"]:not(.active) > span { color: #8a8a8a !important; }`);
+    style.textContent = regles.join('\n');
   }
 
   private structure(evenement: Structure): void {
@@ -142,7 +178,11 @@ export class PontGrolot {
     });
     this.sales.clear();
     this.toutSale = false;
-    if (ops.length) this.envoyer('sheet:changes', { operations: ops });
+    if (ops.length) {
+      this.envoyer('sheet:changes', { operations: ops });
+      // Un renommage change le nom visé par le grisé.
+      if (ops.some((op) => op.op === 'feuille.modifier' && 'nom' in op)) this.griser();
+    }
   }
 
   private async sansEcho<T>(fn: () => Promise<T>): Promise<T> {
@@ -224,6 +264,11 @@ export class PontGrolot {
         return true;
       case 'sheet:activate':
         this.envoyer('sheet:activated', { active: await this.activer(String(payload.feuille || '')) }, id);
+        return true;
+      case 'sheet:dim':
+        this.attenuees = new Set(((payload.feuilles || []) as unknown[]).map(String));
+        this.griser();
+        this.envoyer('sheet:dimmed', {}, id);
         return true;
       case 'sheet:flush':
         this.vider();

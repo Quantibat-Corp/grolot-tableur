@@ -334,6 +334,9 @@ si sa licence l'exige, au `NOTICE`.
 | CLA-03 | Le classeur reste ouvert du Métré au Chiffrage | Grolot | Grolot | CLA-03 |
 | CLA-04 | Une ligne insérée est enregistrée | Sheets | Grolot | CLA-04 |
 | CLA-05 | Rouvert, le classeur montre la saisie enregistrée | Sheets | Grolot | CLA-05 |
+| CLA-06 | Ajouter, insérer ou copier une feuille demande d'abord son nom ; Annuler ne crée rien, un nom pris (sans casse) ou interdit est refusé, la feuille est rangée dans l'onglet ouvert | Excel (règles du nom), Grolot | Grolot | CLA-06 |
+| CLA-07 | Le nom des feuilles de l'autre onglet de l'étude est grisé | Grolot | Grolot | CLA-07 |
+| CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet | Grolot | Grolot | CLA-08 |
 
 ## Écarts trouvés
 

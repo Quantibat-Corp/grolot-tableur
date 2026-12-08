@@ -23,7 +23,10 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     test.skip(true, 'le classeur ne s’ouvre pas (CLA-01)');
   });
 
-  test('CLA-01 Le classeur s’ouvre sur le Métré après « Commencer », sans boucle ni erreur', async ({ bureau, banc }) => {
+  test('CLA-01 Le classeur s’ouvre sur le Métré après « Commencer », sans boucle ni erreur', async ({
+    bureau,
+    banc,
+  }) => {
     const debut = Date.now();
     const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
     expect(Date.now() - debut).toBeLessThan(60_000);
@@ -52,7 +55,9 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     await bureau.page.getByText('Chiffrage', { exact: true }).filter({ visible: true }).first().click();
     await bureau.page.waitForURL(/\/chiffrage/);
     await expect
-      .poll(() => e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName()), { timeout: 15_000 })
+      .poll(() => e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName()), {
+        timeout: 15_000,
+      })
       .toBe('Chiffrage');
     expect(e.frame.isDetached()).toBe(false);
   });
@@ -79,5 +84,56 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
       return out;
     });
     expect(textes.some((t: string) => t.startsWith('Parité '))).toBe(true);
+  });
+
+  const feuilleActive = (e: any) =>
+    e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName());
+
+  test('CLA-06 Ajouter une feuille demande son nom ; sans nom valable, rien n’est créé', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    const hote = e.frame.parentFrame()!;
+    const nombre = () => e.frame.evaluate(() => (window as any).Asc.editor.asc_getWorksheetsCount());
+    const avant = await nombre();
+    const dialogue = hote.locator('#grolot-nom-feuille');
+    await e.frame.locator('#status-btn-addtab').click();
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue.getByRole('button', { name: 'Ajouter' })).toBeDisabled();
+    await dialogue.getByRole('button', { name: 'Annuler' }).click();
+    await expect(dialogue).toHaveCount(0);
+    expect(await nombre()).toBe(avant);
+
+    await e.frame.locator('#status-btn-addtab').click();
+    await dialogue.locator('input').fill('MÉTRÉ');
+    await expect(dialogue.getByText('Une feuille porte déjà ce nom.')).toBeVisible();
+    await expect(dialogue.getByRole('button', { name: 'Ajouter' })).toBeDisabled();
+    const t0 = Date.now();
+    await dialogue.locator('input').fill('Menuiseries');
+    await dialogue.locator('input').press('Enter');
+    await expect(dialogue).toHaveCount(0);
+    await expect.poll(() => feuilleActive(e), { timeout: 10_000 }).toBe('Menuiseries');
+    await e.attendreEnregistrement(t0);
+    const enregistree = (await classeurEnregistre(banc.etude)).feuilles.find((f: any) => f.nom === 'Menuiseries');
+    expect([enregistree?.role, enregistree?.onglet]).toEqual(['libre', 'metre']);
+  });
+
+  test('CLA-07 Les noms des feuilles de l’autre onglet sont grisés', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    const couleur = (nom: string) =>
+      e.frame.locator(`#statusbar_bottom li[data-label="${nom}"] > span`).evaluate((n) => getComputedStyle(n).color);
+    await expect.poll(() => couleur('Chiffrage'), { timeout: 10_000 }).toBe('rgb(138, 138, 138)');
+    expect(await couleur('Menuiseries')).not.toBe('rgb(138, 138, 138)');
+  });
+
+  test('CLA-08 Ouvrir une feuille du Chiffrage fait suivre l’onglet, et le Métré rouvre sa dernière feuille', async ({
+    bureau,
+    banc,
+  }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille('Menuiseries');
+    await e.allerFeuille('Chiffrage');
+    await bureau.page.waitForURL(/\/chiffrage/);
+    await bureau.page.getByText('Métré', { exact: true }).filter({ visible: true }).first().click();
+    await bureau.page.waitForURL(/\/metre/);
+    await expect.poll(() => feuilleActive(e), { timeout: 15_000 }).toBe('Menuiseries');
   });
 });
