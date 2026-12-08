@@ -42,7 +42,8 @@ test.describe('Formules et recalcul', () => {
     await e.cliquer('B5');
     await e.taper('=SOMME(B2:B4)');
     await e.touche('Enter');
-    expect(await e.affiche('B5')).toBe('12');
+    // Le recalcul suit la validation : la valeur affichée peut arriver un instant après.
+    await expect.poll(() => e.affiche('B5'), { timeout: 5_000 }).toBe('12');
     const f = (await banc.relire(e, t0)).feuille();
     expect(f.cellules.get('B5')?.formule).toBe('SUM(B2:B4)');
   });
