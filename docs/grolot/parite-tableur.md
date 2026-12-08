@@ -294,6 +294,8 @@ si sa licence l'exige, au `NOTICE`.
 | DIM-02 | Glisser la bordure d'une ligne change sa hauteur, enregistrée | Excel, Sheets | natif | DIM-02 |
 | DIM-03 | Double-clic sur la bordure ajuste la colonne au contenu | Excel, Sheets | natif | DIM-03 |
 | DIM-04 | Largeurs et hauteurs d'un fichier se gardent | Excel, Sheets | natif | DIM-04 |
+| DIM-05 | Un texte saisi coupé par sa voisine de droite élargit sa colonne ; sans voisine il déborde, un nombre élargit toujours | Sheets (ajustement), Grolot | Grolot | DIM-05 |
+| DIM-06 | Remplir la voisine élargit la colonne de gauche ; la largeur s'arrête à 48 caractères, comme les colonnes à la ligne du métreur (jeu d'or), puis le texte revient à la ligne | Grolot | Grolot | DIM-06 |
 
 ## Masquage (MAS)
 

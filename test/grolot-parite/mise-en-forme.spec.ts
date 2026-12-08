@@ -173,6 +173,41 @@ test.describe('Redimensionnement', () => {
     expect(f.colonnes.get('C')?.largeur).toBeCloseTo(14, 0);
     expect(f.lignes.get(1)?.hauteur).toBeCloseTo(30, 0);
   });
+
+  test('DIM-05 Un texte saisi coupé par sa voisine élargit sa colonne, largeur enregistrée', async ({ banc }) => {
+    const e = await banc.ouvrir('LargeurSaisie', base);
+    const avant = await e.largeur('A');
+    const t0 = Date.now();
+    await e.cliquer('A2');
+    await e.taper('Fourniture et pose de plaques de plâtre');
+    await e.touche('Enter');
+    await expect.poll(() => e.largeur('A'), { timeout: 5_000 }).toBeGreaterThan(avant * 2);
+    const largeur = (await banc.relire(e, t0)).feuille().colonnes.get('A')?.largeur ?? 0;
+    expect(largeur).toBeGreaterThan(30);
+  });
+
+  test('DIM-06 Remplir la voisine élargit la colonne de gauche ; au-delà de 48 caractères, retour à la ligne', async ({
+    banc,
+  }) => {
+    const e = await banc.ouvrir('LargeurVoisine', [
+      { nom: 'Feuil1', lignes: [['Enduit de lissage sur murs', null], ['x'.repeat(70), null]] },
+    ]);
+    const avant = await e.largeur('A');
+    const t0 = Date.now();
+    await e.cliquer('B1');
+    await e.taper('m2');
+    await e.touche('Enter');
+    await expect.poll(() => e.largeur('A'), { timeout: 5_000 }).toBeGreaterThan(avant * 1.5);
+    await e.cliquer('B2');
+    await e.taper('m2');
+    await e.touche('Enter');
+    const aLaLigne = () =>
+      e.frame.evaluate(() => !!(window as any).Asc.editor.wb.getWorksheet().model.getCell3(1, 0).getAlign()?.getWrap());
+    await expect.poll(aLaLigne, { timeout: 5_000 }).toBe(true);
+    const f = (await banc.relire(e, t0)).feuille();
+    expect(f.colonnes.get('A')?.largeur ?? 0).toBeGreaterThan(47);
+    expect(f.colonnes.get('A')?.largeur ?? 0).toBeLessThan(50);
+  });
 });
 
 test.describe('Masquage', () => {
