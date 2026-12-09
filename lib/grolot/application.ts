@@ -155,7 +155,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           for (const cellule of op.cellules as CelluleDb[]) {
             const r = feuille.lignes.indexOf(cellule.l);
             const c = feuille.colonnes.indexOf(cellule.c);
-            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, lue(cellule), separateur);
+            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, lue(cellule), separateur, win);
           }
           touchees.add(feuille);
           break;
@@ -209,7 +209,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       for (const [position, contenu] of voulues) {
         if (!celluleEgale(actuelle.cellules.get(position), contenu)) {
           const [r, c] = position.split(':').map(Number);
-          ecrireCellule(builder, sheet, r, c, contenu, separateur);
+          ecrireCellule(builder, sheet, r, c, contenu, separateur, win);
         }
       }
       for (const position of actuelle.cellules.keys()) {

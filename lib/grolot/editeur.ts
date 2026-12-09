@@ -165,9 +165,40 @@ export function separateurDecimal(win: any): string {
   return win?.AscCommon?.g_oDefaultCultureInfo?.NumberDecimalSeparator || '.';
 }
 
+/** Culture anglaise (1033) : point décimal, virgule entre les arguments d'une formule. */
+const ANGLAIS = 1033;
+
+/**
+ * Exécute ``action`` avec l'éditeur réglé pour lire une formule anglaise (noms anglais, point décimal, virgule
+ * entre arguments), quelle que soit sa langue, puis rend toujours les réglages de l'utilisateur, même sur une
+ * exception. Même entourage que ``ApiRange.SetValue`` dans sdkjs c3931afb6, absent des versions publiées.
+ */
+export function enAnglais<T>(win: any, action: () => T): T {
+  const culture = win?.AscCommon?.g_oDefaultCultureInfo;
+  const anglais = win?.AscCommon?.g_aCultureInfos?.[ANGLAIS];
+  const formules = win?.AscCommonExcel?.oFormulaLocaleInfo;
+  if (!culture || !anglais || !formules) return action();
+  const decimal = culture.NumberDecimalSeparator;
+  const groupe = culture.NumberGroupSeparator;
+  const { Parse: parse, DigitSep: digitSep } = formules;
+  culture.NumberDecimalSeparator = anglais.NumberDecimalSeparator;
+  culture.NumberGroupSeparator = anglais.NumberGroupSeparator;
+  formules.Parse = false;
+  formules.DigitSep = false;
+  try {
+    return action();
+  } finally {
+    culture.NumberDecimalSeparator = decimal;
+    culture.NumberGroupSeparator = groupe;
+    formules.Parse = parse;
+    formules.DigitSep = digitSep;
+  }
+}
+
 /**
  * Écrit une cellule (valeur ou formule, puis style complet) ; ``null`` la vide. Un nombre est écrit comme on
  * le saisirait (17,5 en français) : sinon l'éditeur garde « 17.5 » comme du texte, ignoré par les formules.
+ * Une formule, enregistrée en anglais par Grolot, est posée sans dépendre de la langue de l'éditeur (``win``).
  */
 export function ecrireCellule(
   builder: any,
@@ -176,11 +207,12 @@ export function ecrireCellule(
   colonne: number,
   cellule: CelluleLue | null,
   separateur = '.',
+  win: any = null,
 ) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
   range.Clear();
   if (!cellule) return;
-  if (cellule.f) range.SetValue(cellule.f);
+  if (cellule.f) enAnglais(win, () => range.SetValue(cellule.f));
   else if (cellule.v !== '')
     range.SetValue(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
   const s = cellule.s || {};

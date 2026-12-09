@@ -138,3 +138,36 @@ export async function classeurEnregistre(etude: string): Promise<any | null> {
   if (!liste.length) return null;
   return json('GET', `/metre/etudes/${etude}/classeurs/${liste[0].id}/`);
 }
+
+/**
+ * Écrit une cellule du classeur par l'API, comme un agent (origine « agent ») : le poste la reçoit à l'ouverture.
+ * ``ligne`` et ``colonne`` sont des positions (0 = première) dans la feuille enregistrée.
+ */
+export async function ecrireParGrolot(
+  etude: string,
+  feuille: string,
+  ligne: number,
+  colonne: number,
+  cellule: { t: 'n' | 's'; v: string; f?: string },
+): Promise<void> {
+  const classeur = await classeurEnregistre(etude);
+  const cible = (classeur?.feuilles ?? []).find((f: any) => f.nom === feuille);
+  if (!cible) throw new Error(`Feuille ${feuille} absente du classeur enregistré.`);
+  // Une feuille vide n'a ni ligne ni colonne enregistrée : elles sont insérées comme le poste le ferait.
+  const operations: unknown[] = [];
+  const ids = (cle: 'lignes' | 'colonnes', jusqua: number): string[] => {
+    const existants = cible[cle].map((item: any) => item.id);
+    const neufs = Array.from({ length: Math.max(0, jusqua + 1 - existants.length) }, () => crypto.randomUUID());
+    if (neufs.length)
+      operations.push({ op: `${cle}.inserer`, feuille: cible.id, ids: neufs, position: existants.length });
+    return [...existants, ...neufs];
+  };
+  const l = ids('lignes', ligne)[ligne];
+  const c = ids('colonnes', colonne)[colonne];
+  operations.push({ op: 'cellules.ecrire', feuille: cible.id, cellules: [{ l, c, ...cellule }] });
+  await json('POST', `/metre/etudes/${etude}/classeurs/${classeur.id}/operations/`, {
+    base_version: classeur.version,
+    origine: 'agent',
+    operations,
+  });
+}

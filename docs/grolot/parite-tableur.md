@@ -340,6 +340,7 @@ si sa licence l'exige, au `NOTICE`.
 | CLA-07 | Le nom des feuilles de l'autre onglet de l'étude est grisé | Grolot | Grolot | CLA-07 |
 | CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet | Grolot | Grolot | CLA-08 |
 | CLA-09 | Une colonne élargie à la saisie dans le classeur est enregistrée dans Grolot ; la feuille Métré naît avec une désignation de 48 caractères | Grolot | Grolot | CLA-09 |
+| CLA-10 | Une formule anglaise posée par Grolot ou un agent (point décimal, virgule entre arguments) est lue telle quelle dans l'éditeur français, puis une saisie française se lit toujours en français | Grolot | Grolot | CLA-10 |
 
 ## Écarts trouvés
 

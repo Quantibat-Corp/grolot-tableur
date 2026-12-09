@@ -1,7 +1,7 @@
 // Synchronisation du classeur Métré et Chiffrage avec l'API (docs/grolot/parite-tableur.md, famille CLA).
 // Régression couverte : boucle infinie à l'ouverture du classeur (tableur 1.0.13).
 import { expect, test } from './banc';
-import { classeurEnregistre } from './lib/api';
+import { classeurEnregistre, ecrireParGrolot } from './lib/api';
 
 /** Texte de toutes les cellules enregistrées d'une feuille du classeur. */
 // Les saisies libres se font sur la feuille Sheet1 : Métré et Chiffrage sont tenues par Grolot, qui réécrit
@@ -158,5 +158,28 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     expect(colonneJ?.w ?? 0).toBeLessThan(50);
     const designation = (feuille('Métré')?.colonnes ?? []).find((c: any) => c.role === 'designation');
     expect(designation?.w).toBe(48);
+  });
+
+  test('CLA-10 Une formule anglaise posée par Grolot (décimal, virgules) est lue dans l’éditeur français', async ({
+    bureau,
+    banc,
+  }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.attendreCalme();
+    await bureau.quitter(banc.etude);
+    // A1 de la feuille libre : Grolot (un agent) y pose une formule enregistrée en anglais.
+    await ecrireParGrolot(banc.etude, LIBRE, 0, 0, { t: 'n', v: '', f: '=ROUND(SUM(7.02,19.28),2)*1.5' });
+    const rouvert = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await rouvert.allerFeuille(LIBRE);
+    const lue = await rouvert.cellule('A1');
+    expect(lue.formule).toBe('=ROUND(SUM(7.02,19.28),2)*1.5');
+    expect(Number(lue.valeur)).toBeCloseTo(39.45, 10);
+    // Les réglages de langue de l'utilisateur sont rendus : une saisie française se lit toujours en français.
+    const t0 = Date.now();
+    await rouvert.cliquer('B1');
+    await rouvert.taper('=A1*0,5');
+    await rouvert.touche('Enter');
+    await rouvert.attendreEnregistrement(t0);
+    expect(Number((await rouvert.cellule('B1')).valeur)).toBeCloseTo(19.725, 10);
   });
 });
