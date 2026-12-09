@@ -136,4 +136,27 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     await bureau.page.waitForURL(/\/metre/);
     await expect.poll(() => feuilleActive(e), { timeout: 15_000 }).toBe('Menuiseries');
   });
+
+  test('CLA-09 Une colonne élargie à la saisie est enregistrée ; Métré naît avec une désignation de 48', async ({
+    bureau,
+    banc,
+  }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    const t0 = Date.now();
+    await e.cliquer('K5');
+    await e.taper('m2');
+    await e.touche('Enter');
+    await e.cliquer('J5');
+    await e.taper('Fourniture et pose de plaques de plâtre hydrofuges');
+    await e.touche('Enter');
+    await e.attendreEnregistrement(t0);
+    const classeur = await classeurEnregistre(banc.etude);
+    const feuille = (nom: string) => (classeur?.feuilles ?? []).find((f: any) => f.nom === nom);
+    const colonneJ = (feuille(LIBRE)?.colonnes ?? []).find((c: any) => c.p === 9);
+    expect(colonneJ?.w ?? 0).toBeGreaterThan(30);
+    expect(colonneJ?.w ?? 0).toBeLessThan(50);
+    const designation = (feuille('Métré')?.colonnes ?? []).find((c: any) => c.role === 'designation');
+    expect(designation?.w).toBe(48);
+  });
 });

@@ -339,6 +339,7 @@ si sa licence l'exige, au `NOTICE`.
 | CLA-06 | Ajouter, insérer ou copier une feuille demande d'abord son nom ; Annuler ne crée rien, un nom pris (sans casse) ou interdit est refusé, la feuille est rangée dans l'onglet ouvert | Excel (règles du nom), Grolot | Grolot | CLA-06 |
 | CLA-07 | Le nom des feuilles de l'autre onglet de l'étude est grisé | Grolot | Grolot | CLA-07 |
 | CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet | Grolot | Grolot | CLA-08 |
+| CLA-09 | Une colonne élargie à la saisie dans le classeur est enregistrée dans Grolot ; la feuille Métré naît avec une désignation de 48 caractères | Grolot | Grolot | CLA-09 |
 
 ## Écarts trouvés
 
