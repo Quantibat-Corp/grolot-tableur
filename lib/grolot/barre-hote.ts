@@ -8,8 +8,14 @@
 //   host:piece { status: { label, tone } | null, action: { id, label, disabled?, busy? } | null } : état du fichier
 //     chez l'hôte et son action (pièce « En cours », « Marquer prête »), à droite de la ligne du titre ; null les
 //     retire.
-// Messages émis : host:action { id } (« Réessayer » : retry ; action de host:piece : son id), host:view { id }
-// (choix d'une vue).
+//   host:module { selectors, actions, menu } | null : choix et actions du Métré ou du Chiffrage affichés seuls, à
+//     droite de la ligne du titre (module-hote.ts) ; null les retire.
+// Messages émis : host:action { id } (« Réessayer » : retry ; action de host:piece ou du module : son id),
+// host:view { id } (choix d'une vue), host:select { id, value } (choix d'un sélecteur du module).
+
+import { CHEVRON, COCHE, icone, teinteBarre } from './hote-dom';
+import { fermerMenu, menuOuvert, ouvrirMenu } from './menu-hote';
+import { ModuleHote } from './module-hote';
 
 type Envoi = (type: string, payload?: Record<string, any>) => void;
 export type EtatHote = 'saved' | 'saving' | 'waiting';
@@ -21,8 +27,8 @@ export type PieceHote = {
 
 /** Un envoi bref ne fait pas clignoter l'état : « Enregistrement… » s'affiche après ce délai. */
 const DELAI_ENVOI = 300;
+const ID_MENU_VUES = 'grolot-vues-menu';
 const ETATS: readonly EtatHote[] = ['saved', 'saving', 'waiting'];
-const NS = 'http://www.w3.org/2000/svg';
 const NUAGE = 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z';
 const ICONES: Record<EtatHote, string[]> = {
   saved: [NUAGE, 'm9.5 13 2 2 3.5-3.5'],
@@ -38,7 +44,7 @@ const CSS = `
 #grolot-etat-place { width: 0; overflow: visible; display: flex; align-items: center; }
 #grolot-etat { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; white-space: nowrap;
   color: var(--text-toolbar-header, #fff); font-size: 12px; line-height: 28px; }
-#grolot-etat[hidden], #grolot-vues[hidden], #grolot-vues-menu[hidden] { display: none !important; }
+#grolot-etat[hidden], #grolot-vues[hidden] { display: none !important; }
 #grolot-etat[data-etat="saved"] svg { opacity: .8; }
 #grolot-etat button { height: 20px; padding: 0 4px; border: 0; background: transparent; cursor: pointer;
   color: inherit; font: bold 12px Arial, Helvetica, sans-serif; text-decoration: underline; text-underline-offset: 2px; }
@@ -57,30 +63,9 @@ const CSS = `
   color: var(--text-toolbar-header, #fff); font: 12px Arial, Helvetica, sans-serif; }
 #grolot-vues > button:hover, #grolot-vues > button[aria-expanded="true"] {
   background: var(--highlight-header-button-hover, rgba(255, 255, 255, .2)); }
-#grolot-vues-menu { position: fixed; z-index: 10000; min-width: 200px; padding: 6px 0; background: #fff;
-  border: 1px solid #cbcbcb; border-radius: 2px; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
-#grolot-vues-menu button { display: flex; width: 100%; align-items: center; gap: 10px; height: 32px; padding: 0 12px;
-  border: 0; background: transparent; cursor: pointer; color: #444; font: 12px Arial, Helvetica, sans-serif; text-align: left; }
-#grolot-vues-menu button:hover, #grolot-vues-menu button:focus-visible { background: #e0e0e0; outline: none; }
-#grolot-vues-menu .coche { width: 12px; }
 @media (prefers-reduced-motion: no-preference) { #grolot-etat span { animation: grolot-entree 120ms ease-out; } }
 @keyframes grolot-entree { from { opacity: 0; } to { opacity: 1; } }
 `;
-
-function icone(doc: Document, chemins: string[], taille = 16): SVGSVGElement {
-  const svg = doc.createElementNS(NS, 'svg');
-  for (const [nom, valeur] of Object.entries({
-    width: String(taille), height: String(taille), viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
-  }))
-    svg.setAttribute(nom, valeur);
-  for (const d of chemins) {
-    const path = doc.createElementNS(NS, 'path');
-    path.setAttribute('d', d);
-    svg.appendChild(path);
-  }
-  return svg;
-}
 
 /** Documents des éditeurs ouverts dans cette page (iframes de même origine). */
 function documentsEditeurs(): Document[] {
@@ -112,15 +97,6 @@ function lirePiece(payload: Record<string, any>): PieceHote | null {
   return piece.status || piece.action ? piece : null;
 }
 
-/** Couleur de fond de la barre du titre, remontée jusqu'au premier fond opaque. */
-function teinteBarre(element: HTMLElement): string {
-  for (let noeud: HTMLElement | null = element; noeud; noeud = noeud.parentElement) {
-    const fond = noeud.ownerDocument.defaultView?.getComputedStyle(noeud).backgroundColor;
-    if (fond && fond !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(fond)) return fond;
-  }
-  return '#446995';
-}
-
 export class BarreHote {
   private etat: EtatHote | null = null;
   private envoiLent = false;
@@ -128,8 +104,11 @@ export class BarreHote {
   private vues: VueHote[] = [];
   private vueCourante: string | null = null;
   private piece: PieceHote | null = null;
+  private module: ModuleHote;
 
-  constructor(private envoyer: Envoi) {}
+  constructor(private envoyer: Envoi) {
+    this.module = new ModuleHote(envoyer);
+  }
 
   /** Message de l'hôte : `true` s'il est pris en charge. */
   recevoir(type: string, payload: Record<string, any>): boolean {
@@ -151,6 +130,11 @@ export class BarreHote {
       this.rendre();
       return true;
     }
+    if (type === 'host:module') {
+      this.module.definir(payload);
+      this.rendre();
+      return true;
+    }
     return false;
   }
 
@@ -160,6 +144,7 @@ export class BarreHote {
     this.vues = [];
     this.vueCourante = null;
     this.piece = null;
+    this.module.definir(null);
     this.rendre();
   }
 
@@ -183,7 +168,7 @@ export class BarreHote {
 
   private rendreDans(doc: Document): void {
     if (!doc.getElementById('grolot-barre-css')) {
-      if (this.etat === null && !this.vues.length && !this.piece) return;
+      if (this.etat === null && !this.vues.length && !this.piece && !this.module.present) return;
       const style = doc.createElement('style');
       style.id = 'grolot-barre-css';
       style.textContent = CSS;
@@ -191,6 +176,7 @@ export class BarreHote {
     }
     this.rendreEtat(doc);
     this.rendrePiece(doc);
+    this.module.rendreDans(doc);
     this.rendreVues(doc);
   }
 
@@ -216,7 +202,8 @@ export class BarreHote {
     const groupes = titre.querySelectorAll(':scope > .hedset');
     const dernier = groupes[groupes.length - 1] ?? null;
     if (boite.parentElement !== titre || boite.nextElementSibling !== dernier) titre.insertBefore(boite, dernier);
-    const piece = this.piece;
+    // Pièce d'un document et module du classeur ne coexistent pas : le module, s'il est là, prend la place.
+    const piece = this.module.present ? null : this.piece;
     boite.hidden = !piece || (!piece.status && !piece.action);
     if (!piece) return;
     const etat = boite.querySelector('.etat') as HTMLElement;
@@ -225,7 +212,7 @@ export class BarreHote {
     if (etat.dataset.cle !== cle) {
       etat.dataset.cle = cle;
       etat.replaceChildren();
-      if (piece.status?.tone === 'success') etat.appendChild(icone(doc, ['m5 12 5 5 9-10'], 12));
+      if (piece.status?.tone === 'success') etat.appendChild(icone(doc, COCHE, 12));
       if (piece.status) etat.appendChild(doc.createTextNode(piece.status.label));
     }
     const bouton = boite.querySelector('button') as HTMLButtonElement;
@@ -302,7 +289,7 @@ export class BarreHote {
     if (groupe.firstElementChild !== boite) groupe.prepend(boite);
     const courante = this.vues.find((vue) => vue.id === this.vueCourante);
     boite.hidden = !courante;
-    this.fermerMenu(doc);
+    if (menuOuvert(doc) === ID_MENU_VUES) fermerMenu(doc);
     if (!courante) return;
     const bouton = boite.querySelector('button')!;
     if (bouton.dataset.vue === courante.id) return;
@@ -311,61 +298,32 @@ export class BarreHote {
     bouton.replaceChildren(
       icone(doc, VUE_ICONES[courante.id] ?? VUE_ICONES.classeur, 14),
       doc.createTextNode(courante.label),
-      icone(doc, ['m6 9 6 6 6-6'], 10),
+      icone(doc, CHEVRON, 10),
     );
   }
 
   private basculerMenu(doc: Document, bouton: HTMLButtonElement): void {
-    if (doc.getElementById('grolot-vues-menu')) {
-      this.fermerMenu(doc);
+    if (menuOuvert(doc) === ID_MENU_VUES) {
+      fermerMenu(doc);
       return;
     }
-    const menu = doc.createElement('div');
-    menu.id = 'grolot-vues-menu';
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Vue');
-    for (const vue of this.vues) {
-      const item = doc.createElement('button');
-      item.type = 'button';
-      item.setAttribute('role', 'menuitemradio');
-      const choisie = vue.id === this.vueCourante;
-      item.setAttribute('aria-checked', String(choisie));
+    const entrees = this.vues.map((vue) => {
+      const courante = vue.id === this.vueCourante;
       const coche = doc.createElement('span');
       coche.className = 'coche';
-      if (choisie) coche.appendChild(icone(doc, ['m5 12 5 5 9-10'], 12));
-      item.append(coche, icone(doc, VUE_ICONES[vue.id] ?? VUE_ICONES.classeur), doc.createTextNode(vue.label));
-      item.addEventListener('click', () => {
-        this.fermerMenu(doc);
-        if (!choisie) this.envoyer('host:view', { id: vue.id });
-      });
-      menu.appendChild(item);
-    }
-    const rect = bouton.getBoundingClientRect();
-    menu.style.top = `${rect.bottom + 2}px`;
-    menu.style.right = `${Math.max(0, doc.documentElement.clientWidth - rect.right)}px`;
-    doc.body.appendChild(menu);
-    bouton.setAttribute('aria-expanded', 'true');
-    (menu.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
-    const fermer = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
-      if (event.type === 'pointerdown' && (menu.contains(event.target as Node) || bouton.contains(event.target as Node)))
-        return;
-      this.fermerMenu(doc);
-      if (event instanceof KeyboardEvent) bouton.focus();
-    };
-    doc.addEventListener('pointerdown', fermer, true);
-    doc.addEventListener('keydown', fermer, true);
-    menu.addEventListener('remove-listeners', () => {
-      doc.removeEventListener('pointerdown', fermer, true);
-      doc.removeEventListener('keydown', fermer, true);
+      coche.style.width = '12px';
+      coche.style.display = 'flex';
+      if (courante) coche.appendChild(icone(doc, COCHE, 12));
+      return {
+        id: vue.id,
+        label: vue.label,
+        courante,
+        avant: [coche, icone(doc, VUE_ICONES[vue.id] ?? VUE_ICONES.classeur)],
+      };
     });
-  }
-
-  private fermerMenu(doc: Document): void {
-    const menu = doc.getElementById('grolot-vues-menu');
-    if (!menu) return;
-    menu.dispatchEvent(new Event('remove-listeners'));
-    menu.remove();
-    doc.querySelector('#grolot-vues > button')?.setAttribute('aria-expanded', 'false');
+    const options = { id: ID_MENU_VUES, label: 'Vue', alignement: 'droite', role: 'menuitemradio' } as const;
+    ouvrirMenu(doc, bouton, entrees, options, (id) => {
+      if (id !== this.vueCourante) this.envoyer('host:view', { id });
+    });
   }
 }
