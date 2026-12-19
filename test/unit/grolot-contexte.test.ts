@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DELAI_CONTEXTE, DemandesContexte, identifiants, lireEntrees, type Contexte } from '../../lib/grolot/contexte';
+import {
+  DELAI_CONTEXTE,
+  DemandesContexte,
+  identifiants,
+  intervalles,
+  lireEntrees,
+  type Contexte,
+} from '../../lib/grolot/contexte';
 import { MenuContextuel } from '../../lib/grolot/menu-contextuel';
 
 afterEach(() => {
@@ -23,6 +30,17 @@ describe('identifiants de la sélection', () => {
     expect(identifiants(lignes, [{ debut: 2, fin: 1048575 }])).toEqual(['l3', 'l4']);
     expect(identifiants(lignes, [{ debut: 6, fin: 9 }])).toEqual([null]);
     expect(identifiants([], [{ debut: 0, fin: 0 }])).toEqual([null]);
+  });
+});
+
+describe('intervalles des positions', () => {
+  it('réunit les positions qui se suivent, dans l’ordre, sans doublon', () => {
+    expect(intervalles([7, 1, 2, 3, 2, 9, 8])).toEqual([
+      { debut: 1, fin: 3 },
+      { debut: 7, fin: 9 },
+    ]);
+    expect(intervalles([4])).toEqual([{ debut: 4, fin: 4 }]);
+    expect(intervalles([])).toEqual([]);
   });
 });
 

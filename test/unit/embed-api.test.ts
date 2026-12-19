@@ -221,6 +221,7 @@ describe('embed-api', () => {
         sheetContext: true,
         sheetValidations: true,
         sheetImport: true,
+        sheetSelect: true,
       });
     });
 

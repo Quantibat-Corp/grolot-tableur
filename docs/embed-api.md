@@ -246,7 +246,7 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `document:set-readonly`     | Set read-only or editable                       |
 | parent → iframe | `document:save`             | Save and return `File`                          |
 | parent → iframe | `document:get-state`        | Query current state                             |
-| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, hostComments: true, sheetContext: true, sheetValidations: true, sheetImport: true }`) |
+| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, hostComments: true, sheetContext: true, sheetValidations: true, sheetImport: true, sheetSelect: true }`) |
 | iframe → parent | `document:opened`           | Document opened                                 |
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
@@ -269,3 +269,6 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `sheet:import`              | Add the sheets of a local file after the bound workbook's sheets (`{ bytes: Uint8Array \| ArrayBuffer, fileName }`, `.xlsx`, `.xls` or `.ods`): read by the editor's converter, named as in the file (` (2)`, ` (3)`… when the name is taken, formulas between them follow), sent through `sheet:changes` like sheets the user pasted (`feuille.creer`, then rows, columns and cells), the first one opened (`sheet:shown`); one undo removes them |
 | iframe → parent | `sheet:imported`            | Import done, same `id` (`{ feuilles: [id…] }`, Grolot ids of the added sheets) |
 | iframe → parent | `sheet:import:error`        | Nothing added, same `id` (`{ message }`, in French: `Fichier illisible.`, `Format non pris en charge.`, `Classeur en lecture seule.`, `Classeur protégé.`, `Aucun classeur ouvert.`, `Import interrompu.`) |
+| parent → iframe | `sheet:select`              | Open a bound sheet and select whole rows (`{ feuille, lignes: [id…] }`, Grolot ids; one range per run of rows, the first one active and scrolled into view; unknown ids ignored); nothing is written, no `sheet:shown` echo |
+| iframe → parent | `sheet:selected`            | Selection done, same `id` (`{ lignes: [id…] }`, the rows found) |
+| iframe → parent | `sheet:select:error`        | No known row (or unknown sheet): nothing moves, same `id` (`{ message: 'Aucune ligne trouvée.' }`) |

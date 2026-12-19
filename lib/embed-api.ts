@@ -63,8 +63,8 @@ const importFeuilles = new ImportFeuilles(pontGrolot, cadre, getReadonlyMode);
 /**
  * Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues, la pièce et le module (host:status,
  * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context), garde les listes de
- * validation des feuilles, montre les fils de commentaires de Grolot (host:comments) et ajoute les feuilles d'un
- * fichier du poste (sheet:import).
+ * validation des feuilles, montre les fils de commentaires de Grolot (host:comments), ajoute les feuilles d'un
+ * fichier du poste (sheet:import) et sélectionne des lignes de Grolot (sheet:select).
  */
 const FONCTIONS = {
   hostBar: true,
@@ -74,6 +74,7 @@ const FONCTIONS = {
   sheetContext: true,
   sheetValidations: true,
   sheetImport: true,
+  sheetSelect: true,
 };
 
 function getQueryValue(key: string): string | null {

@@ -6,19 +6,23 @@
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
 //   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
-//   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets.
+//   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets ;
+//   sheet:select { feuille, lignes } -> sheet:selected { lignes } ou sheet:select:error { message } : ouvre la
+//     feuille enregistrée et sélectionne ces lignes entières, sans rien écrire.
 // Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur ;
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
-import { identifiants, type Contexte } from './contexte';
+import { identifiants, intervalles, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
+
+export const AUCUNE_LIGNE = 'Aucune ligne trouvée.';
 
 const DELAI = 400;
 /** Attente du classeur : `document:opened` part avant la fin du chargement du fichier par l'éditeur. */
@@ -265,6 +269,36 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   }
 
   /**
+   * Ouvre la feuille enregistrée `id` et sélectionne ses lignes `lignes` entières (identifiants de Grolot ; une plage
+   * par suite de lignes), la première active et à l'écran. Rend les lignes trouvées ; aucune : rien ne bouge.
+   */
+  async selectionner(id: string, lignes: unknown[]): Promise<string[]> {
+    const feuille = this.lie ? this.ombre.parId(id) : undefined;
+    const win = this.win();
+    const api = win.Asc.editor;
+    const ws = feuille ? api.wbModel.getWorksheetById?.(feuille.wsId) : undefined;
+    if (!feuille || !ws) throw new Error(AUCUNE_LIGNE);
+    // Une saisie en cours est validée et envoyée avant : les positions des lignes sont alors à jour.
+    if (api.isCellEdited) api.asc_closeCellEditor?.();
+    this.vider();
+    const trouvees = [...new Set(lignes.map(String))].filter((ligne) => feuille.lignes.includes(ligne));
+    if (!trouvees.length) throw new Error(AUCUNE_LIGNE);
+    const blocs = intervalles(trouvees.map((ligne) => feuille.lignes.indexOf(ligne)));
+    await this.sansEcho(async () => {
+      if (api.wbModel.getActiveWs() !== ws) api.asc_showWorksheet(ws.getIndex());
+      // La dernière plage porte la cellule active et le défilement : la première plage y va.
+      const plages = [...blocs.slice(1), blocs[0]].map(({ debut, fin }) =>
+        win.AscCommonExcel.Range.prototype.createFromBBox(
+          ws,
+          new win.Asc.Range(0, debut, win.AscCommon.gc_nMaxCol0, fin),
+        ),
+      );
+      api.wb.getWorksheet().setSelection(plages);
+    });
+    return trouvees;
+  }
+
+  /**
    * Ce qui est sélectionné dans la feuille ouverte, en identifiants de Grolot, pour le clic droit (onglet : la
    * feuille seule) ; null hors classeur lié. Les changements en attente partent d'abord : une ligne tout juste
    * saisie a déjà son identifiant.
@@ -350,6 +384,15 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         this.attenuees = new Set(((payload.feuilles || []) as unknown[]).map(String));
         this.griser();
         this.envoyer('sheet:dimmed', {}, id);
+        return true;
+      case 'sheet:select':
+        try {
+          const lignes = Array.isArray(payload.lignes) ? payload.lignes : [];
+          const trouvees = await this.selectionner(String(payload.feuille || ''), lignes);
+          this.envoyer('sheet:selected', { lignes: trouvees }, id);
+        } catch (erreur) {
+          this.envoyer('sheet:select:error', { message: erreur instanceof Error ? erreur.message : AUCUNE_LIGNE }, id);
+        }
         return true;
       case 'sheet:flush':
         this.vider();

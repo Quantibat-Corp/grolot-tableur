@@ -38,6 +38,17 @@ export function identifiants(connus: string[], intervalles: Intervalle[]): (stri
   return resultat;
 }
 
+/** Intervalles des positions, dans l'ordre, les positions qui se suivent réunies ; doublons ignorés. */
+export function intervalles(positions: number[]): Intervalle[] {
+  const resultat: Intervalle[] = [];
+  for (const p of [...new Set(positions)].sort((a, b) => a - b)) {
+    const dernier = resultat[resultat.length - 1];
+    if (dernier && dernier.fin + 1 === p) dernier.fin = p;
+    else resultat.push({ debut: p, fin: p });
+  }
+  return resultat;
+}
+
 /** Entrées reçues de l'hôte, débarrassées de ce qui est mal formé ; séparateurs en tête, en fin ou doublés retirés. */
 export function lireEntrees(items: unknown): EntreeContexte[] {
   const brutes = Array.isArray(items) ? items : [];
