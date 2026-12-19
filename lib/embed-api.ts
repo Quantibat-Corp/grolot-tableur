@@ -20,6 +20,8 @@ import { cadre } from './grolot/editeur';
 import { NomFeuille } from './grolot/nom-feuille';
 import { LargeurAuto } from './grolot/largeur-auto';
 import { GardeLignes } from './grolot/garde-lignes';
+import { DemandesContexte } from './grolot/contexte';
+import { MenuContextuel } from './grolot/menu-contextuel';
 
 type EmbedMessageType =
   | 'document:open'
@@ -52,8 +54,14 @@ const nomFeuille = new NomFeuille(document);
 const largeurAuto = new LargeurAuto();
 const commandes = new CommandesTableur();
 const gardeLignes = new GardeLignes(pontGrolot, document);
-/** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues et la pièce (host:status, host:views, host:piece). */
-const FONCTIONS = { hostBar: true, hostPiece: true };
+const demandesContexte = new DemandesContexte((type, payload) => postToParent(type, payload));
+const menuContextuel = new MenuContextuel(pontGrolot, demandesContexte, (type, payload) => postToParent(type, payload));
+/**
+ * Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues, la pièce et le module (host:status,
+ * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context) et garde les listes de
+ * validation des feuilles.
+ */
+const FONCTIONS = { hostBar: true, hostPiece: true, hostModule: true, sheetContext: true, sheetValidations: true };
 
 function getQueryValue(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
@@ -179,6 +187,10 @@ async function handleMessage(event: MessageEvent): Promise<void> {
   const payload = message.payload || {};
 
   try {
+    if ((message.type as string) === 'host:context-items') {
+      demandesContexte.repondre(payload);
+      return;
+    }
     if (message.type.startsWith('host:')) {
       barreHote.recevoir(message.type, payload);
       return;
@@ -308,6 +320,7 @@ export function initEmbedApi(): void {
     largeurAuto.installer(cadre());
     commandes.installer(cadre());
     gardeLignes.installer(cadre());
+    menuContextuel.installer(cadre());
     installerPoignee(cadre());
     installerFormulesPartageesDesQuePret(cadre);
   });

@@ -349,14 +349,23 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 | CLA-13 | Fusions, volets figés et lignes ou colonnes groupées du classeur sont enregistrés et rendus | Excel, Sheets | Grolot | CLA-13 |
 | CLA-14 | Trier, glisser des cellules vers d'autres lignes, couper des lignes entières ou décaler des cellules vers le haut ou le bas est refusé dans le Métré, le Chiffrage et le cadre de l'acheteur, avec son motif ; les feuilles ajoutées gardent tous ces gestes | Grolot | Grolot | CLA-14 |
 | CLA-15 | Supprimer le Métré, le Chiffrage ou le cadre de l'acheteur, ou une ligne du Chiffrage liée au métré, est refusé avec le motif de Grolot | Grolot | Grolot | CLA-15 |
+| CLA-16 | Choix et actions du module (sélecteurs, action principale, menu « … ») dans la rangée du titre ; flèches, Entrée et Échap dans leurs menus ; toujours cliquables en lecture seule | Grolot | Grolot | CLS-MOD (`test/e2e/grolot-classeur-seul.spec.ts`) |
+| CLA-17 | Le clic droit sur une case, une plage ou un onglet montre en tête les entrées de Grolot (sous-menus compris), puis le menu de l'éditeur ; sans réponse en 300 ms, le menu de l'éditeur seul | Excel, Sheets (menu contextuel) | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) |
+| CLA-18 | Les listes de Grolot s'ouvrent par la flèche de la case, valeurs intactes (accents, apostrophes, virgules) ; une liste posée ou changée dans le classeur est enregistrée, une liste reposée à l'identique n'envoie rien | Excel, Sheets | Grolot | CLS-VAL (`test/e2e/grolot-classeur-seul.spec.ts`), en français et en anglais |
 
 Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
 `fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun
 `[trait, couleur]`). Une clé n'est écrite que si elle diffère du défaut du classeur. Traits : `thin`, `medium`,
 `thick`, `dashed`, `dotted`, `double`, `hair`, `mediumDashed`, `dashDot`, `mediumDashDot`, `dashDotDot`,
 `mediumDashDotDot`, `slantDashDot`. Un classeur enregistré avant la lecture complète (aucune bordure, police,
-fusion, note, lien, volet ni groupe enregistré) garde à l'ouverture la mise en forme de son fichier, qui est
+fusion, note, lien, volet, groupe ni liste enregistré) garde à l'ouverture la mise en forme de son fichier, qui est
 ensuite envoyée à Grolot.
+
+Listes de validation (`validations` de la feuille et de `feuille.modifier`) : `[{ l1, c1, l2, c2, valeurs }]`, plages
+en identifiants de lignes et de colonnes comme les fusions, comparées par leur sens (mêmes cases, mêmes valeurs dans
+le même ordre). Seules les listes sont lues et posées ; les autres validations du fichier restent en place. Une
+liste qui porte une valeur avec une virgule, ou de plus de 255 caractères en ligne, est posée en tableau de
+constantes (`{"…","…"}`), que l'éditeur lit mais qu'Excel peut refuser à l'ouverture du fichier exporté.
 
 ## Écarts trouvés
 

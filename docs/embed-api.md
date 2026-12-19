@@ -246,7 +246,7 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `document:set-readonly`     | Set read-only or editable                       |
 | parent → iframe | `document:save`             | Save and return `File`                          |
 | parent → iframe | `document:get-state`        | Query current state                             |
-| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true }`) |
+| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, sheetContext: true, sheetValidations: true }`) |
 | iframe → parent | `document:opened`           | Document opened                                 |
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
@@ -257,5 +257,9 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `host:status`               | Host save state shown after the file name (`{ state: 'saved' \| 'saving' \| 'waiting' }`) |
 | parent → iframe | `host:views`                | Host views, as a selector in the tab row (`{ items: [{ id, label }], current }`) |
 | parent → iframe | `host:piece`                | Host file state and action, right of the title row (`{ status: { label, tone } \| null, action: { id, label, disabled?, busy? } \| null }`) |
-| iframe → parent | `host:action`               | Host action clicked (`{ id: 'retry' }`, or the `host:piece` action id) |
+| parent → iframe | `host:module`               | Host module, right of the title row instead of `host:piece` (`{ selectors: [{ id, label, items: [{ id, label }], current }], actions: [{ id, label, tone: 'primary' \| 'default', disabled?, busy? }], menu: { label, items: [{ id, label, disabled? } \| { separator: true }] } \| null }`, or `null` to remove it) |
+| iframe → parent | `host:action`               | Host action clicked (`{ id: 'retry' }`, the `host:piece` or `host:module` action id, or `{ id, context }` for a context menu entry) |
 | iframe → parent | `host:view`                 | Host view chosen (`{ id }`)                     |
+| iframe → parent | `host:select`               | Module selector item chosen (`{ id: selectorId, value: itemId }`) |
+| iframe → parent | `sheet:context`             | Right-click on a bound workbook (`{ requestId, feuille, lignes, colonnes }`, or `{ requestId, feuille, onglet: true }` on a sheet tab; `null` for an id Grolot does not know yet) |
+| parent → iframe | `host:context-items`        | Entries put at the top of that context menu (`{ requestId, items: [{ id, label, disabled?, children? } \| { separator: true }] }`); after 300 ms without an answer the editor menu opens alone |

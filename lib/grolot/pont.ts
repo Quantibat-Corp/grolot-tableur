@@ -13,6 +13,7 @@
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
+import { identifiants, type Contexte } from './contexte';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
@@ -172,10 +173,10 @@ export class PontGrolot implements ReglesFeuilles {
       const wsId = String(ws.getId());
       const feuille = this.ombre.parWs(wsId);
       if (!feuille) {
-        ops.push(...this.ombre.creer(lireFeuille(ws), index).ops);
+        ops.push(...this.ombre.creer(lireFeuille(ws, win), index).ops);
         return;
       }
-      if (this.toutSale || this.sales.has(wsId)) ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws)));
+      if (this.toutSale || this.sales.has(wsId)) ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws, win)));
     });
     presentes.forEach((ws, index) => {
       const feuille = this.ombre.parWs(String(ws.getId()));
@@ -210,7 +211,7 @@ export class PontGrolot implements ReglesFeuilles {
     const win = this.win();
     const ombre = new Ombre();
     const resultat = feuilles(win).map((ws, index) => {
-      const { feuille } = ombre.creer(lireFeuille(ws), index);
+      const { feuille } = ombre.creer(lireFeuille(ws, win), index);
       return ombre.exporter(feuille);
     });
     return { feuilles: resultat };
@@ -259,6 +260,32 @@ export class PontGrolot implements ReglesFeuilles {
     // Comme un clic sur l'onglet : la vue suit, pas seulement le modèle.
     await this.sansEcho(async () => api.asc_showWorksheet(ws.getIndex()));
     return true;
+  }
+
+  /**
+   * Ce qui est sélectionné dans la feuille ouverte, en identifiants de Grolot, pour le clic droit (onglet : la
+   * feuille seule) ; null hors classeur lié. Les changements en attente partent d'abord : une ligne tout juste
+   * saisie a déjà son identifiant.
+   */
+  contexte(onglet = false): Contexte | null {
+    if (!this.lie) return null;
+    this.vider();
+    const ws = this.win().Asc.editor.wbModel?.getActiveWs?.();
+    if (!ws) return null;
+    const feuille = this.ombre.parWs(String(ws.getId()));
+    if (onglet) return { feuille: feuille?.id ?? null, onglet: true };
+    const plages: { r1: number; r2: number; c1: number; c2: number }[] = ws.selectionRange?.ranges ?? [];
+    return {
+      feuille: feuille?.id ?? null,
+      lignes: identifiants(
+        feuille?.lignes ?? [],
+        plages.map((p) => ({ debut: p.r1, fin: p.r2 })),
+      ),
+      colonnes: identifiants(
+        feuille?.colonnes ?? [],
+        plages.map((p) => ({ debut: p.c1, fin: p.c2 })),
+      ),
+    };
   }
 
   delier(): void {

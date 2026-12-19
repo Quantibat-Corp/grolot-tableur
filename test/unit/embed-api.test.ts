@@ -210,6 +210,32 @@ describe('embed-api', () => {
       expectMessagePosted(postMessageSpy, 'document:state', 'host-bar-state', { hostBar: true });
     });
 
+    it('announces the Grolot workbook features in its state', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      await dispatchMessage({ type: 'document:get-state', id: 'grolot-features' });
+      expectMessagePosted(postMessageSpy, 'document:state', 'grolot-features', {
+        hostModule: true,
+        sheetContext: true,
+        sheetValidations: true,
+      });
+    });
+
+    it('takes context menu entries without answering them', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      await dispatchMessage({
+        type: 'host:context-items',
+        id: 'context-items',
+        payload: { requestId: 'ctx-1', items: [] },
+      });
+      await dispatchMessage({ type: 'host:module', id: 'host-module', payload: null });
+      expectMessageNotPosted(postMessageSpy, 'context-items');
+      expectMessageNotPosted(postMessageSpy, 'host-module');
+    });
+
     it('takes host messages without answering them', async () => {
       window.history.pushState({}, '', '/?embed=1');
       const { initEmbedApi } = await import('../../lib/embed-api');
