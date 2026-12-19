@@ -246,7 +246,7 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `document:set-readonly`     | Set read-only or editable                       |
 | parent → iframe | `document:save`             | Save and return `File`                          |
 | parent → iframe | `document:get-state`        | Query current state                             |
-| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, sheetContext: true, sheetValidations: true }`) |
+| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, hostComments: true, sheetContext: true, sheetValidations: true }`) |
 | iframe → parent | `document:opened`           | Document opened                                 |
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
@@ -263,3 +263,6 @@ window.addEventListener('message', (event) => {
 | iframe → parent | `host:select`               | Module selector item chosen (`{ id: selectorId, value: itemId }`) |
 | iframe → parent | `sheet:context`             | Right-click on a bound workbook (`{ requestId, feuille, lignes, colonnes }`, or `{ requestId, feuille, onglet: true }` on a sheet tab; `null` for an id Grolot does not know yet) |
 | parent → iframe | `host:context-items`        | Entries put at the top of that context menu (`{ requestId, items: [{ id, label, disabled?, children? } \| { separator: true }] }`); after 300 ms without an answer the editor menu opens alone |
+| parent → iframe | `host:comments`             | Complete set of Grolot comment threads, shown as editor comments on their cells (`{ fils: [{ id, feuille, ligne, colonne, auteur, date, texte, resolu, reponses: [{ id, auteur, date, texte }] }] }`, Grolot ids; a missing thread is removed, the same set changes nothing) |
+| iframe → parent | `sheet:comment-reply`       | Reply written on a Grolot thread (`{ fil, texte }`), shown at once until the next `host:comments` |
+| iframe → parent | `sheet:comment-resolve`     | Grolot thread resolved or reopened (`{ fil, resolu }`), shown at once until the next `host:comments` |

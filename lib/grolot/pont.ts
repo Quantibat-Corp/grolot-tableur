@@ -14,6 +14,7 @@ import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
 import { identifiants, type Contexte } from './contexte';
+import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
@@ -37,7 +38,7 @@ export interface ReglesFeuilles {
   ligneLiee(wsId: string, position: number): boolean;
 }
 
-export class PontGrolot implements ReglesFeuilles {
+export class PontGrolot implements ReglesFeuilles, LocalisationCases {
   private ombre = new Ombre();
   private lie = false;
   private silence = false;
@@ -286,6 +287,20 @@ export class PontGrolot implements ReglesFeuilles {
         plages.map((p) => ({ debut: p.c1, fin: p.c2 })),
       ),
     };
+  }
+
+  /**
+   * Case de l'éditeur désignée par les identifiants de Grolot ; null hors classeur lié ou pour une case que Grolot
+   * ne connaît pas, undefined tant que des insertions ou suppressions de lignes attendent d'être lues.
+   */
+  localiser(feuille: string, ligne: string, colonne: string): CaseEditeur | null | undefined {
+    if (!this.lie) return null;
+    if (this.structures.length) this.vider();
+    if (this.structures.length) return undefined;
+    const enregistree = this.ombre.parId(feuille);
+    const l = enregistree?.lignes.indexOf(ligne) ?? -1;
+    const c = enregistree?.colonnes.indexOf(colonne) ?? -1;
+    return enregistree && l >= 0 && c >= 0 ? { wsId: enregistree.wsId, ligne: l, colonne: c } : null;
   }
 
   delier(): void {

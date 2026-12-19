@@ -217,12 +217,13 @@ describe('embed-api', () => {
       await dispatchMessage({ type: 'document:get-state', id: 'grolot-features' });
       expectMessagePosted(postMessageSpy, 'document:state', 'grolot-features', {
         hostModule: true,
+        hostComments: true,
         sheetContext: true,
         sheetValidations: true,
       });
     });
 
-    it('takes context menu entries without answering them', async () => {
+    it('takes context menu entries and comment threads without answering them', async () => {
       window.history.pushState({}, '', '/?embed=1');
       const { initEmbedApi } = await import('../../lib/embed-api');
       initEmbedApi();
@@ -232,8 +233,10 @@ describe('embed-api', () => {
         payload: { requestId: 'ctx-1', items: [] },
       });
       await dispatchMessage({ type: 'host:module', id: 'host-module', payload: null });
+      await dispatchMessage({ type: 'host:comments', id: 'host-comments', payload: { fils: [] } });
       expectMessageNotPosted(postMessageSpy, 'context-items');
       expectMessageNotPosted(postMessageSpy, 'host-module');
+      expectMessageNotPosted(postMessageSpy, 'host-comments');
     });
 
     it('takes host messages without answering them', async () => {

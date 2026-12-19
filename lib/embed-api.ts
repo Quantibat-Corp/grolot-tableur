@@ -22,6 +22,7 @@ import { LargeurAuto } from './grolot/largeur-auto';
 import { GardeLignes } from './grolot/garde-lignes';
 import { DemandesContexte } from './grolot/contexte';
 import { MenuContextuel } from './grolot/menu-contextuel';
+import { FilsCommentaires } from './grolot/fils-commentaires';
 
 type EmbedMessageType =
   | 'document:open'
@@ -56,12 +57,20 @@ const commandes = new CommandesTableur();
 const gardeLignes = new GardeLignes(pontGrolot, document);
 const demandesContexte = new DemandesContexte((type, payload) => postToParent(type, payload));
 const menuContextuel = new MenuContextuel(pontGrolot, demandesContexte, (type, payload) => postToParent(type, payload));
+const filsCommentaires = new FilsCommentaires(pontGrolot, cadre, (type, payload) => postToParent(type, payload));
 /**
  * Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues, la pièce et le module (host:status,
- * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context) et garde les listes de
- * validation des feuilles.
+ * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context), garde les listes de
+ * validation des feuilles et montre les fils de commentaires de Grolot (host:comments).
  */
-const FONCTIONS = { hostBar: true, hostPiece: true, hostModule: true, sheetContext: true, sheetValidations: true };
+const FONCTIONS = {
+  hostBar: true,
+  hostPiece: true,
+  hostModule: true,
+  hostComments: true,
+  sheetContext: true,
+  sheetValidations: true,
+};
 
 function getQueryValue(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
@@ -191,6 +200,10 @@ async function handleMessage(event: MessageEvent): Promise<void> {
       demandesContexte.repondre(payload);
       return;
     }
+    if ((message.type as string) === 'host:comments') {
+      filsCommentaires.definir(payload);
+      return;
+    }
     if (message.type.startsWith('host:')) {
       barreHote.recevoir(message.type, payload);
       return;
@@ -199,11 +212,14 @@ async function handleMessage(event: MessageEvent): Promise<void> {
       if (!(await pontGrolot.recevoir(message.type, payload, message.id))) {
         postToParent('sheet:error', { message: `Unknown message ${message.type}` }, message.id);
       }
+      // Lignes reliées ou déplacées par Grolot : les fils suivent leurs cases.
+      if (['sheet:bind', 'sheet:apply'].includes(message.type as string)) filsCommentaires.reconcilier();
       return;
     }
     if (message.type.startsWith('document:open')) {
       pontGrolot.delier();
       barreHote.reinitialiser();
+      filsCommentaires.oublier();
     }
     switch (message.type) {
       case 'document:open':
@@ -321,6 +337,7 @@ export function initEmbedApi(): void {
     commandes.installer(cadre());
     gardeLignes.installer(cadre());
     menuContextuel.installer(cadre());
+    filsCommentaires.installer(cadre());
     installerPoignee(cadre());
     installerFormulesPartageesDesQuePret(cadre);
   });

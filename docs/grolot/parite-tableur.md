@@ -352,6 +352,7 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 | CLA-16 | Choix et actions du module (sélecteurs, action principale, menu « … ») dans la rangée du titre ; flèches, Entrée et Échap dans leurs menus ; toujours cliquables en lecture seule | Grolot | Grolot | CLS-MOD (`test/e2e/grolot-classeur-seul.spec.ts`) |
 | CLA-17 | Le clic droit sur une case, une plage ou un onglet montre en tête les entrées de Grolot (sous-menus compris), puis le menu de l'éditeur ; sans réponse en 300 ms, le menu de l'éditeur seul | Excel, Sheets (menu contextuel) | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) |
 | CLA-18 | Les listes de Grolot s'ouvrent par la flèche de la case, valeurs intactes (accents, apostrophes, virgules) ; une liste posée ou changée dans le classeur est enregistrée, une liste reposée à l'identique n'envoie rien | Excel, Sheets | Grolot | CLS-VAL (`test/e2e/grolot-classeur-seul.spec.ts`), en français et en anglais |
+| CLA-19 | Les fils de commentaires de Grolot s'affichent sur leur case avec auteur et date ; répondre ou résoudre part vers Grolot et s'affiche tout de suite ; modifier ou supprimer un texte de Grolot est remis ; un fil retiré disparaît ; les notes de case et le fichier enregistré n'en gardent rien | Excel, Sheets (commentaires en fil) | Grolot | CLS-COM et CLS-COM-2 (`test/e2e/grolot-commentaires.spec.ts`), en français et en anglais |
 
 Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
 `fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun
@@ -366,6 +367,12 @@ en identifiants de lignes et de colonnes comme les fusions, comparées par leur 
 le même ordre). Seules les listes sont lues et posées ; les autres validations du fichier restent en place. Une
 liste qui porte une valeur avec une virgule, ou de plus de 255 caractères en ligne, est posée en tableau de
 constantes (`{"…","…"}`), que l'éditeur lit mais qu'Excel peut refuser à l'ouverture du fichier exporté.
+
+Fils de commentaires (`host:comments`) : la source reste Grolot. Chaque commentaire de Grolot porte sa marque
+(`grolot:fil:<id>`, réponses `grolot:reponse:<id>`) ; il n'est jamais lu comme une note `n`, est posé sans historique
+d'annulation et retiré du fichier enregistré. Une case ne porte qu'un commentaire dans l'éditeur, comme dans Excel :
+un fil dont la case porte une note, ou un autre fil, n'est pas montré. En lecture seule, l'éditeur montre les fils
+sans proposer de réponse ni de résolution.
 
 ## Écarts trouvés
 

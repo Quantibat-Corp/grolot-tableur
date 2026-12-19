@@ -1,6 +1,8 @@
 // Notes (commentaires) et liens hypertexte des cellules, gardés par Grolot : `n` est le texte de la note, `h` le
-// lien, une adresse web ou un emplacement du classeur précédé de `#` (« #Feuil1!A1 »), comme dans Excel.
+// lien, une adresse web ou un emplacement du classeur précédé de `#` (« #Feuil1!A1 »), comme dans Excel. Les fils
+// de commentaires de Grolot (commentaires.ts) ne sont pas des notes : ils ne sont ni lus ni écrits ici.
 
+import { filDe } from './commentaires';
 import { cle } from './editeur';
 
 /** Au-delà, un lien posé sur une très grande plage n'est lu que sur ses premières cellules. */
@@ -10,7 +12,7 @@ const CELLULES_MAX_PAR_LIEN = 10_000;
 export function lireNotes(ws: any): Map<string, string> {
   const notes = new Map<string, string>();
   for (const note of ws.aComments ?? []) {
-    if (!note || note.bDocument || note.oParent) continue;
+    if (!note || note.bDocument || note.oParent || filDe(note)) continue;
     const texte = note.asc_getText?.() ?? note.sText;
     if (typeof texte === 'string' && texte !== '') notes.set(cle(note.nRow, note.nCol), texte);
   }
