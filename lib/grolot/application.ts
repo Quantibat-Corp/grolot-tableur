@@ -22,7 +22,9 @@ import {
   type Ombre,
   type Operation,
   type Role,
+  type ValidationDb,
 } from './ombre';
+import { poserValidations } from './validations';
 
 type Lien = { type: string; id: string } | null;
 
@@ -34,6 +36,7 @@ export type InstantaneFeuille = {
   role?: Role;
   fusions?: FusionDb[];
   volets?: Volets;
+  validations?: ValidationDb[];
   lignes: { id: string; p: number; ps: number | null; h: number | null; m: boolean; o?: number; lien?: Lien }[];
   colonnes: { id: string; p: number; ps: number | null; w: number | null; m: boolean; o?: number }[];
   cellules: CelluleDb[];
@@ -111,6 +114,7 @@ export function feuilleDecrite(db: InstantaneFeuille): boolean {
     decritMiseEnForme(db.cellules) ||
     Boolean(db.fusions?.length) ||
     Boolean(db.volets && (db.volets.l || db.volets.c)) ||
+    Boolean(db.validations?.length) ||
     db.lignes.some((l) => l.o) ||
     db.colonnes.some((c) => c.o)
   );
@@ -187,6 +191,8 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           const ws = wsDe(win, feuille.wsId);
           if (ws && Array.isArray(op.fusions)) poserFusions(ws, ombre.plages(feuille, op.fusions));
           if (ws && op.volets && typeof op.volets === 'object') poserVolets(win, ws, op.volets);
+          if (ws && Array.isArray(op.validations))
+            poserValidations(win, ws, ombre.plagesValidations(feuille, op.validations));
           touchees.add(feuille);
           break;
         }
@@ -255,7 +261,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
   recalculer(win);
   for (const feuille of touchees) {
     const ws = wsDe(win, feuille.wsId);
-    if (ws) ombre.absorber(feuille, lireFeuille(ws));
+    if (ws) ombre.absorber(feuille, lireFeuille(ws, win));
   }
 }
 
@@ -290,7 +296,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       }
       // Une feuille reconstruite n'a que ce que Grolot décrit ; un fichier garde ce que Grolot ne décrit pas encore.
       const decrite = neuve || feuilleDecrite(db);
-      const actuelle = lireFeuille(ws);
+      const actuelle = lireFeuille(ws, win);
       const voulues = new Map<string, CelluleLue>();
       const ligne = new Map(db.lignes.map((l) => [l.id, l.p]));
       const colonne = new Map(db.colonnes.map((c) => [c.id, c.p]));
@@ -318,6 +324,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       if (decrite) {
         poserFusions(ws, ombre.plages(feuille, db.fusions ?? []));
         poserVolets(win, ws, db.volets ?? {});
+        poserValidations(win, ws, ombre.plagesValidations(feuille, db.validations ?? []));
         for (const l of db.lignes) poserNiveau(ws, 'lignes', l.p, l.o || 0);
         for (const c of db.colonnes) poserNiveau(ws, 'colonnes', c.p, c.o || 0);
       } else aCompleter.set(feuille.wsId, db);
@@ -334,7 +341,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
   for (const feuille of ombre.feuilles) {
     const ws = wsDe(win, feuille.wsId);
     if (!ws) continue;
-    ombre.absorber(feuille, lireFeuille(ws));
+    ombre.absorber(feuille, lireFeuille(ws, win));
     const db = aCompleter.get(feuille.wsId);
     if (db) ombre.reprendreMiseEnForme(feuille, db);
   }

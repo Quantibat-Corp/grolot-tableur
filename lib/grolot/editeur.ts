@@ -4,6 +4,14 @@
 import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
 import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
+import {
+  bornerValidations,
+  canoniques,
+  etendueValidations,
+  limites,
+  lireValidations,
+  type ValidationLue,
+} from './validations';
 
 export type { Style } from './mise-en-forme';
 
@@ -34,6 +42,8 @@ export type FeuilleLue = {
   niveauxColonnes: Map<number, number>;
   fusions: Plage[];
   volets: Volets;
+  /** Listes de validation, bornées à l'étendue de la feuille, en forme canonique. */
+  validations: ValidationLue[];
 };
 
 const TYPES: Record<number, TypeCellule> = { 0: 'n', 1: 's', 2: 'b', 3: 'e' };
@@ -68,7 +78,8 @@ export function feuilles(win: any): any[] {
   return [...win.Asc.editor.wbModel.aWorksheets];
 }
 
-export function lireFeuille(ws: any): FeuilleLue {
+/** Feuille telle que l'éditeur la montre ; `win`, la fenêtre de l'éditeur, donne les limites de la grille. */
+export function lireFeuille(ws: any, win: any = null): FeuilleLue {
   const lignes = ws.getRowsCount();
   const colonnes = ws.getColsCount();
   const lue: FeuilleLue = {
@@ -86,6 +97,7 @@ export function lireFeuille(ws: any): FeuilleLue {
     niveauxColonnes: new Map(),
     fusions: lireFusions(ws),
     volets: lireVolets(ws),
+    validations: [],
   };
   const defaut = policeDefaut(ws);
   if (lignes && colonnes) {
@@ -137,8 +149,15 @@ export function lireFeuille(ws: any): FeuilleLue {
     derniereLigne = Math.max(derniereLigne, p.r2);
     derniereColonne = Math.max(derniereColonne, p.c2);
   }
+  // Une liste de validation aussi, sauf posée jusqu'au bout de la feuille : elle s'arrête alors à son étendue.
+  const max = limites(win);
+  const validations = lireValidations(win, ws);
+  const etendue = etendueValidations(validations, max);
+  derniereLigne = Math.max(derniereLigne, etendue.ligne);
+  derniereColonne = Math.max(derniereColonne, etendue.colonne);
   lue.lignes = derniereLigne + 1;
   lue.colonnes = derniereColonne + 1;
+  lue.validations = canoniques(bornerValidations(validations, lue.lignes, lue.colonnes, max));
   return lue;
 }
 

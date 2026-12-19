@@ -25,6 +25,7 @@ function feuilleLue(cellules: Record<string, any>, extra: Partial<FeuilleLue> = 
     niveauxColonnes: new Map(),
     fusions: [],
     volets: {},
+    validations: [],
     ...extra,
   };
 }

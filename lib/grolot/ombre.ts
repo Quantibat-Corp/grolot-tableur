@@ -5,6 +5,7 @@
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { cle, type CelluleLue, type FeuilleLue, type Style } from './editeur';
 import { styleEgal } from './mise-en-forme';
+import { canoniques, type ValidationLue } from './validations';
 
 export type Operation = Record<string, any> & { op: string };
 
@@ -16,6 +17,9 @@ export type Role = 'acheteur' | 'metre' | 'chiffrage' | 'libre';
 
 /** Fusion désignée par les identifiants de ses lignes et colonnes de bord. */
 export type FusionDb = { l1: string; c1: string; l2: string; c2: string };
+
+/** Liste de validation désignée comme une fusion, avec ses valeurs dans l'ordre. */
+export type ValidationDb = FusionDb & { valeurs: string[] };
 
 export type FeuilleOmbre = {
   id: string;
@@ -34,6 +38,7 @@ export type FeuilleOmbre = {
   niveauxColonnes: Map<string, number>;
   fusions: FusionDb[];
   volets: Volets;
+  validations: ValidationDb[];
   /** Lignes liées à un article (Chiffrage) : Grolot refuse leur suppression. */
   liees: Set<string>;
 };
@@ -57,6 +62,7 @@ export function feuilleVide(id: string, wsId: string, nom: string, role: Role = 
     niveauxColonnes: new Map(),
     fusions: [],
     volets: {},
+    validations: [],
     liees: new Set(),
   };
 }
@@ -66,6 +72,15 @@ const cleFusionDb = (f: FusionDb) => `${f.l1}|${f.c1}|${f.l2}|${f.c2}`;
 export function memesFusions(a: FusionDb[], b: FusionDb[]): boolean {
   const ka = a.map(cleFusionDb).sort();
   const kb = b.map(cleFusionDb).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
+}
+
+const cleValidationDb = (v: ValidationDb) => `${cleFusionDb(v)}|${JSON.stringify(v.valeurs)}`;
+
+/** Même sens : les mêmes listes sur les mêmes plages, dans n'importe quel ordre. */
+export function memesValidations(a: ValidationDb[], b: ValidationDb[]): boolean {
+  const ka = a.map(cleValidationDb).sort();
+  const kb = b.map(cleValidationDb).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }
 
@@ -143,6 +158,7 @@ export class Ombre {
     feuille.niveauxColonnes = new Map([...lue.niveauxColonnes].map(([c, n]) => [feuille.colonnes[c], n]));
     feuille.fusions = this.fusionsDb(feuille, lue);
     feuille.volets = voletsDb(lue.volets);
+    feuille.validations = this.validationsDb(feuille, lue.validations);
   }
 
   /**
@@ -156,6 +172,7 @@ export class Ombre {
       cellules: CelluleDb[];
       fusions?: FusionDb[];
       volets?: Volets;
+      validations?: ValidationDb[];
       lignes: { id: string; o?: number }[];
       colonnes: { id: string; o?: number }[];
     },
@@ -176,6 +193,10 @@ export class Ombre {
     }
     feuille.fusions = [...(enregistree.fusions ?? [])];
     feuille.volets = voletsDb(enregistree.volets ?? {});
+    feuille.validations = this.validationsDb(
+      feuille,
+      canoniques(this.plagesValidations(feuille, enregistree.validations ?? [])),
+    );
     feuille.niveauxLignes = new Map(enregistree.lignes.filter((l) => l.o).map((l) => [l.id, l.o as number]));
     feuille.niveauxColonnes = new Map(enregistree.colonnes.filter((c) => c.o).map((c) => [c.id, c.o as number]));
   }
@@ -190,6 +211,27 @@ export class Ombre {
         c2: feuille.colonnes[p.c2],
       }))
       .filter((f) => f.l1 && f.c1 && f.l2 && f.c2);
+  }
+
+  /** Listes de validation de l'éditeur désignées par les identifiants de la copie. */
+  validationsDb(feuille: FeuilleOmbre, validations: ValidationLue[]): ValidationDb[] {
+    return validations
+      .map((v) => ({
+        l1: feuille.lignes[v.r1],
+        c1: feuille.colonnes[v.c1],
+        l2: feuille.lignes[v.r2],
+        c2: feuille.colonnes[v.c2],
+        valeurs: [...v.valeurs],
+      }))
+      .filter((v) => v.l1 && v.c1 && v.l2 && v.c2);
+  }
+
+  /** Listes de validation de Grolot en positions de l'éditeur ; une liste dont une borne manque est ignorée. */
+  plagesValidations(feuille: FeuilleOmbre, validations: ValidationDb[]): ValidationLue[] {
+    return validations
+      .filter((v) => Array.isArray(v?.valeurs))
+      .map((v) => ({ ...this.plages(feuille, [v])[0], valeurs: v.valeurs.map(String) }))
+      .filter((v): v is ValidationLue => v.r1 !== undefined);
   }
 
   /** Fusions de Grolot en positions de l'éditeur ; une fusion dont une borne manque est ignorée. */
@@ -239,8 +281,10 @@ export class Ombre {
       const [l, c] = id.split('|');
       if (retires.has(axe === 'lignes' ? l : c)) feuille.cellules.delete(id);
     }
-    // Grolot retire la fusion dont une borne est supprimée.
-    feuille.fusions = feuille.fusions.filter((f) => ![f.l1, f.c1, f.l2, f.c2].some((id) => retires.has(id)));
+    // Grolot retire la fusion, et la liste de validation, dont une borne est supprimée.
+    const garde = (f: FusionDb) => ![f.l1, f.c1, f.l2, f.c2].some((id) => retires.has(id));
+    feuille.fusions = feuille.fusions.filter(garde);
+    feuille.validations = feuille.validations.filter(garde);
     for (const id of ids) {
       feuille.niveauxLignes.delete(id);
       feuille.niveauxColonnes.delete(id);
@@ -260,6 +304,8 @@ export class Ombre {
     if (!memesFusions(fusions, feuille.fusions)) modif.fusions = feuille.fusions = fusions;
     const volets = voletsDb(lue.volets);
     if (!memesVolets(volets, feuille.volets)) modif.volets = feuille.volets = volets;
+    const validations = this.validationsDb(feuille, lue.validations);
+    if (!memesValidations(validations, feuille.validations)) modif.validations = feuille.validations = validations;
     if (Object.keys(modif).length > 2) ops.push(modif);
 
     const ecritures: CelluleDb[] = [];
@@ -347,6 +393,7 @@ export class Ombre {
       masquee: feuille.masquee,
       fusions: feuille.fusions,
       volets: feuille.volets,
+      validations: feuille.validations,
       lignes: feuille.lignes.map((id) => ({
         id,
         h: feuille.hauteurs.get(id) ?? null,
