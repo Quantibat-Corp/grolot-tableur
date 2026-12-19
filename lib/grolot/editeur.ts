@@ -1,20 +1,22 @@
 // Accès au tableur OnlyOffice chargé dans le cadre « frameEditor » : lecture d'une feuille, écriture
 // par l'API de construction (une écriture = un point d'historique, affiché tout de suite).
 
+import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
+import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
+import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
+
+export type { Style } from './mise-en-forme';
+
 export type TypeCellule = 'n' | 's' | 'b' | 'e';
 
-export type Style = {
-  b?: boolean;
-  i?: boolean;
-  color?: string;
-  fill?: string;
-  nf?: string;
-  ha?: 'left' | 'center' | 'right' | 'justify';
-  wrap?: boolean;
-  indent?: number;
-};
+/** Contenu d'une cellule tel que l'éditeur le montre : `n` sa note, `h` son lien. */
+export type CelluleLue = { t: TypeCellule; v: string; f?: string; s?: Style; n?: string; h?: string };
 
-export type CelluleLue = { t: TypeCellule; v: string; f?: string; s?: Style };
+/**
+ * Cellule à écrire : le contenu est toujours posé ; `s`, `n` et `h` absents laissent la mise en forme, la note
+ * et le lien en place, `{}` ou une chaîne vide les retirent.
+ */
+export type CelluleEcrite = CelluleLue;
 
 export type FeuilleLue = {
   id: string;
@@ -27,11 +29,14 @@ export type FeuilleLue = {
   lignesMasquees: Set<number>;
   colonnesMasquees: Set<number>;
   cellules: Map<string, CelluleLue>;
+  /** Niveaux du plan (regroupement) non nuls. */
+  niveauxLignes: Map<number, number>;
+  niveauxColonnes: Map<number, number>;
+  fusions: Plage[];
+  volets: Volets;
 };
 
 const TYPES: Record<number, TypeCellule> = { 0: 'n', 1: 's', 2: 'b', 3: 'e' };
-// Valeurs de AscCommon.align_* (Right 0, Left 1, Center 2, Justify 3).
-const ALIGNEMENTS: Record<number, Style['ha']> = { 0: 'right', 1: 'left', 2: 'center', 3: 'justify' };
 
 export const cle = (ligne: number, colonne: number): string => `${ligne}:${colonne}`;
 
@@ -41,35 +46,17 @@ export function cadre(): any | null {
   return win?.Asc?.editor?.wbModel ? win : null;
 }
 
-function hex(rgb: number | null | undefined): string | undefined {
-  if (rgb === null || rgb === undefined) return undefined;
-  return rgb.toString(16).toUpperCase().padStart(6, '0');
+/** Police par défaut du classeur de la feuille. */
+function policeDefaut(ws: any): PoliceDefaut {
+  const fn = ws?.workbook?.getDefaultFont?.();
+  const fs = ws?.workbook?.getDefaultSize?.();
+  return { fn: fn || POLICE_DEFAUT.fn, fs: fs || POLICE_DEFAUT.fs };
 }
 
-function style(cell: any): Style | undefined {
-  const xf = cell.xfs;
-  if (!xf) return undefined;
-  const s: Style = {};
-  const font = xf.font;
-  if (font?.b) s.b = true;
-  if (font?.i) s.i = true;
-  const couleur = font?.c?.getRgb?.();
-  if (couleur) s.color = hex(couleur);
-  const fond = xf.fill?.bg?.()?.getRgb?.();
-  if (fond !== undefined && fond !== null && xf.fill?.hasFill?.() !== false && fond !== 0xffffff) s.fill = hex(fond);
-  const nf = cell.getNumFormatStr?.();
-  if (nf && nf !== 'General') s.nf = nf;
-  const ha = ALIGNEMENTS[xf.align?.hor as number];
-  if (ha && xf.align?.hor !== null && xf.align?.hor !== undefined) s.ha = ha;
-  if (xf.align?.wrap) s.wrap = true;
-  if (xf.align?.indent) s.indent = xf.align.indent;
-  return Object.keys(s).length ? s : undefined;
-}
-
-export function lireCellule(cell: any): CelluleLue | null {
+export function lireCellule(cell: any, defaut: PoliceDefaut = POLICE_DEFAUT): CelluleLue | null {
   const formule = cell.getFormula?.() || '';
   const valeur = cell.getValueWithoutFormat?.() ?? '';
-  const s = style(cell);
+  const s = cell.xfs ? lireStyle(cell.xfs, cell.getNumFormatStr?.(), defaut) : undefined;
   if (!formule && valeur === '' && !s) return null;
   const lue: CelluleLue = { t: TYPES[cell.getType?.()] ?? 's', v: String(valeur) };
   if (formule) lue.f = `=${formule}`;
@@ -95,23 +82,42 @@ export function lireFeuille(ws: any): FeuilleLue {
     lignesMasquees: new Set(),
     colonnesMasquees: new Set(),
     cellules: new Map(),
+    niveauxLignes: new Map(),
+    niveauxColonnes: new Map(),
+    fusions: lireFusions(ws),
+    volets: lireVolets(ws),
   };
+  const defaut = policeDefaut(ws);
   if (lignes && colonnes) {
     ws.getRange3(0, 0, lignes - 1, colonnes - 1)._foreachNoEmpty((cell: any) => {
-      const cellule = lireCellule(cell);
+      const cellule = lireCellule(cell, defaut);
       if (cellule) lue.cellules.set(cle(cell.nRow, cell.nCol), cellule);
     });
   }
-  const defaut = ws.getDefaultHeight?.();
+  // Une note ou un lien garde sa cellule, même vide.
+  const annoter = (annotations: Map<string, string>, champ: 'n' | 'h') => {
+    for (const [position, texte] of annotations) {
+      const cellule = lue.cellules.get(position) ?? { t: 's' as const, v: '' };
+      cellule[champ] = texte;
+      lue.cellules.set(position, cellule);
+    }
+  };
+  annoter(lireNotes(ws), 'n');
+  annoter(lireLiens(ws), 'h');
+  const hauteurDefaut = ws.getDefaultHeight?.();
   for (let r = 0; r < lignes; r++) {
     const h = ws.getRowHeight(r);
-    if (defaut && h > 0 && Math.abs(h - defaut) > 0.01) lue.hauteurs.set(r, h);
+    if (hauteurDefaut && h > 0 && Math.abs(h - hauteurDefaut) > 0.01) lue.hauteurs.set(r, h);
     if (ws.getRowHidden(r)) lue.lignesMasquees.add(r);
+    const niveau = niveauLigne(ws, r);
+    if (niveau) lue.niveauxLignes.set(r, niveau);
   }
   for (let c = 0; c < colonnes; c++) {
     const w = ws.getColWidth(c);
     if (w > 0) lue.largeurs.set(c, w);
     if (ws.getColHidden(c)) lue.colonnesMasquees.add(c);
+    const niveau = niveauColonne(ws, c);
+    if (niveau) lue.niveauxColonnes.set(c, niveau);
   }
   // Le moteur garde parfois une étendue plus grande que le contenu (colonne supprimée, mise en forme
   // retirée) : l'étendue retenue est celle du contenu, des tailles et des masquages.
@@ -122,8 +128,15 @@ export function lireFeuille(ws: any): FeuilleLue {
     derniereLigne = Math.max(derniereLigne, r);
     derniereColonne = Math.max(derniereColonne, c);
   }
-  for (const r of [...lue.hauteurs.keys(), ...lue.lignesMasquees]) derniereLigne = Math.max(derniereLigne, r);
-  for (const c of [...lue.largeurs.keys(), ...lue.colonnesMasquees]) derniereColonne = Math.max(derniereColonne, c);
+  for (const r of [...lue.hauteurs.keys(), ...lue.lignesMasquees, ...lue.niveauxLignes.keys()])
+    derniereLigne = Math.max(derniereLigne, r);
+  for (const c of [...lue.largeurs.keys(), ...lue.colonnesMasquees, ...lue.niveauxColonnes.keys()])
+    derniereColonne = Math.max(derniereColonne, c);
+  // Une fusion désigne ses bornes par identifiants : ses lignes et colonnes font partie de la feuille.
+  for (const p of lue.fusions) {
+    derniereLigne = Math.max(derniereLigne, p.r2);
+    derniereColonne = Math.max(derniereColonne, p.c2);
+  }
   lue.lignes = derniereLigne + 1;
   lue.colonnes = derniereColonne + 1;
   return lue;
@@ -153,11 +166,6 @@ export function executer(win: any, fn: (api: any) => void): Promise<void> {
     if (win.AscCommon.History.Is_LastPointEmpty()) fin();
     else api._afterEvalCommand(fin);
   });
-}
-
-function rgb(builder: any, valeur: string): any {
-  const n = parseInt(valeur, 16);
-  return builder.CreateColorFromRGB((n >> 16) & 255, (n >> 8) & 255, n & 255);
 }
 
 /** Séparateur décimal de la langue de l'éditeur, avec lequel il lit une saisie. */
@@ -196,33 +204,31 @@ export function enAnglais<T>(win: any, action: () => T): T {
 }
 
 /**
- * Écrit une cellule (valeur ou formule, puis style complet) ; ``null`` la vide. Un nombre est écrit comme on
- * le saisirait (17,5 en français) : sinon l'éditeur garde « 17.5 » comme du texte, ignoré par les formules.
- * Une formule, enregistrée en anglais par Grolot, est posée sans dépendre de la langue de l'éditeur (``win``).
+ * Écrit une cellule : son contenu (valeur ou formule), puis sa mise en forme, sa note et son lien quand la
+ * cellule les décrit ; ``null`` vide le contenu et garde le reste. Le contenu est vidé sans effacer le format :
+ * une bordure ou une police que Grolot ne décrit pas reste en place. Un nombre est écrit comme on le saisirait
+ * (17,5 en français) : sinon l'éditeur garde « 17.5 » comme du texte, ignoré par les formules. Une formule,
+ * enregistrée en anglais par Grolot, est posée sans dépendre de la langue de l'éditeur (``win``).
  */
 export function ecrireCellule(
-  builder: any,
+  _builder: any,
   sheet: any,
   ligne: number,
   colonne: number,
-  cellule: CelluleLue | null,
+  cellule: CelluleEcrite | null,
   separateur = '.',
   win: any = null,
 ) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
-  range.Clear();
-  if (!cellule) return;
-  if (cellule.f) enAnglais(win, () => range.SetValue(cellule.f));
-  else if (cellule.v !== '')
+  if (cellule?.f) enAnglais(win, () => range.SetValue(cellule.f));
+  else if (cellule && cellule.v !== '')
     range.SetValue(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
-  const s = cellule.s || {};
-  if (s.nf) range.SetNumberFormat(s.nf);
-  if (s.b) range.SetBold(true);
-  if (s.i) range.SetItalic(true);
-  if (s.color) range.SetFontColor(rgb(builder, s.color));
-  if (s.fill) range.SetFillColor(rgb(builder, s.fill));
-  if (s.ha) range.SetAlignHorizontal(s.ha);
-  if (s.wrap) range.SetWrap(true);
+  else range.range.cleanText();
+  if (!cellule) return;
+  if (cellule.s !== undefined) poserStyle(win, range, cellule.s);
+  const ws = range.range.worksheet;
+  if (cellule.n !== undefined) poserNote(win, ws, ligne, colonne, cellule.n);
+  if (cellule.h !== undefined) poserLien(win, ws, ligne, colonne, cellule.h);
 }
 
 export function feuilleBuilder(builder: any, nom: string): any {

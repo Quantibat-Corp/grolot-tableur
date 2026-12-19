@@ -255,6 +255,9 @@ si sa licence l'exige, au `NOTICE`.
 | TRI-02 | Le bouton Filtre pose un filtre automatique sur la plage de données | Excel, Sheets | natif | TRI-02 |
 | TRI-03 | Trier par ordre décroissant une colonne de nombres, les lignes suivent | Excel, Sheets | natif | TRI-03 |
 
+Dans le classeur Métré et Chiffrage, le tri reste permis dans les feuilles ajoutées et refusé dans les feuilles
+tenues par Grolot et le cadre de l'acheteur (CLA-14).
+
 ## Annuler et rétablir (ANN)
 
 | ID | Comportement attendu | Référence | État | Test |
@@ -341,6 +344,19 @@ si sa licence l'exige, au `NOTICE`.
 | CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet | Grolot | Grolot | CLA-08 |
 | CLA-09 | Une colonne élargie à la saisie dans le classeur est enregistrée dans Grolot ; la feuille Métré naît avec une désignation de 48 caractères | Grolot | Grolot | CLA-09 |
 | CLA-10 | Une formule anglaise posée par Grolot ou un agent (point décimal, virgule entre arguments) est lue telle quelle dans l'éditeur français, puis une saisie française se lit toujours en français | Grolot | Grolot | CLA-10 |
+| CLA-11 | Bordures, police, taille, soulignement, barré, alignement vertical et retrait posés dans le classeur sont enregistrés dans Grolot et rendus à la réouverture ; une écriture de Grolot sans style laisse la mise en forme de la case | Excel, Sheets | Grolot | CLA-11 |
+| CLA-12 | Une note et un lien posés dans le classeur sont enregistrés et rendus ; les retirer les retire de Grolot | Excel, Sheets | Grolot | CLA-12 |
+| CLA-13 | Fusions, volets figés et lignes ou colonnes groupées du classeur sont enregistrés et rendus | Excel, Sheets | Grolot | CLA-13 |
+| CLA-14 | Trier, glisser des cellules vers d'autres lignes, couper des lignes entières ou décaler des cellules vers le haut ou le bas est refusé dans le Métré, le Chiffrage et le cadre de l'acheteur, avec son motif ; les feuilles ajoutées gardent tous ces gestes | Grolot | Grolot | CLA-14 |
+| CLA-15 | Supprimer le Métré, le Chiffrage ou le cadre de l'acheteur, ou une ligne du Chiffrage liée au métré, est refusé avec le motif de Grolot | Grolot | Grolot | CLA-15 |
+
+Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
+`fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun
+`[trait, couleur]`). Une clé n'est écrite que si elle diffère du défaut du classeur. Traits : `thin`, `medium`,
+`thick`, `dashed`, `dotted`, `double`, `hair`, `mediumDashed`, `dashDot`, `mediumDashDot`, `dashDotDot`,
+`mediumDashDotDot`, `slantDashDot`. Un classeur enregistré avant la lecture complète (aucune bordure, police,
+fusion, note, lien, volet ni groupe enregistré) garde à l'ouverture la mise en forme de son fichier, qui est
+ensuite envoyée à Grolot.
 
 ## Écarts trouvés
 

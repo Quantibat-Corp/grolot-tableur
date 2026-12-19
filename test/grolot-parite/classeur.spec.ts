@@ -182,4 +182,180 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     await rouvert.attendreEnregistrement(t0);
     expect(Number((await rouvert.cellule('B1')).valeur)).toBeCloseTo(19.725, 10);
   });
+
+  /** Cellule enregistrée de la feuille libre, par position (ligne, colonne comptées depuis 0). */
+  const enregistree = async (etude: string, ligne: number, colonne: number): Promise<any> => {
+    const feuille = (await classeurEnregistre(etude)).feuilles.find((f: any) => f.nom === LIBRE);
+    const l = feuille.lignes.find((x: any) => x.p === ligne)?.id;
+    const c = feuille.colonnes.find((x: any) => x.p === colonne)?.id;
+    return feuille.cellules.find((x: any) => x.l === l && x.c === c);
+  };
+
+  /** Sélectionne une plage dans la feuille affichée par l'éditeur (colonnes et lignes comptées depuis 0). */
+  const selectionner = (e: any, c1: number, r1: number, c2 = c1, r2 = r1) =>
+    e.frame.evaluate(
+      ([a, b, c, d]: number[]) => {
+        const w = window as any;
+        w.Asc.editor.wb.getWorksheet().setSelection(new w.Asc.Range(a, b, c, d));
+      },
+      [c1, r1, c2, r2],
+    );
+
+  test('CLA-11 Bordure, soulignement, barré et alignement vertical sont enregistrés puis rendus', async ({
+    bureau,
+    banc,
+  }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    const t0 = Date.now();
+    await e.cliquer('A12');
+    await e.taper('Total lot');
+    await e.touche('Enter');
+    await selectionner(e, 0, 11);
+    // Mêmes appels que les boutons Bordures, Souligné, Barré et Aligner en haut de la barre d'outils.
+    await e.frame.evaluate(() => {
+      const w = window as any;
+      const api = w.Asc.editor;
+      const bordures: unknown[] = [];
+      bordures[w.Asc.c_oAscBorderOptions.Bottom] = new w.Asc.asc_CBorder(
+        w.Asc.c_oAscBorderStyles.Thick,
+        new w.Asc.asc_CColor(255, 0, 0),
+      );
+      api.asc_setCellBorders(bordures);
+      api.asc_setCellUnderline(true);
+      api.asc_setCellStrikeout(true);
+      api.asc_setCellVertAlign(w.Asc.c_oAscVAlign.Top);
+    });
+    await e.attendreEnregistrement(t0);
+    expect((await enregistree(banc.etude, 11, 0))?.s).toMatchObject({
+      u: true,
+      st: true,
+      va: 'top',
+      bd: { b: ['thick', 'FF0000'] },
+    });
+    await bureau.quitter(banc.etude);
+    const rouvert = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await rouvert.allerFeuille(LIBRE);
+    const xf = await rouvert.frame.evaluate(() => {
+      let lu: any = null;
+      (window as any).Asc.editor.wb.getWorksheet().model._getCell(11, 0, (c: any) => (lu = c.xfs));
+      return { bas: lu?.border?.b?.s, u: lu?.font?.u, barre: lu?.font?.s, va: lu?.align?.ver };
+    });
+    expect(xf).toEqual({ bas: 13, u: 3, barre: true, va: 4 });
+  });
+
+  test('CLA-12 Une note et un lien posés dans le classeur sont enregistrés puis rendus', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    const t0 = Date.now();
+    await e.cliquer('B12');
+    await e.taper('Voir notice');
+    await e.touche('Enter');
+    await selectionner(e, 0, 11);
+    await e.frame.evaluate(() => {
+      const w = window as any;
+      const note = new w.Asc.asc_CCommentData();
+      note.asc_putText('Quantité à revoir');
+      note.asc_putUserName('Banc');
+      note.asc_putCol(0);
+      note.asc_putRow(11);
+      note.asc_putDocumentFlag(false);
+      w.Asc.editor.asc_addComment(note);
+    });
+    await selectionner(e, 1, 11);
+    await e.frame.evaluate(() => {
+      const w = window as any;
+      const lien = new w.Asc.asc_CHyperlink();
+      lien.asc_setType(w.Asc.c_oAscHyperlinkType.WebLink);
+      lien.asc_setHyperlinkUrl('https://exemple.fr/notice');
+      lien.asc_setText('Voir notice');
+      w.Asc.editor.asc_insertHyperlink(lien);
+    });
+    await e.attendreEnregistrement(t0);
+    expect((await enregistree(banc.etude, 11, 0))?.n).toBe('Quantité à revoir');
+    expect((await enregistree(banc.etude, 11, 1))?.h).toBe('https://exemple.fr/notice');
+    await bureau.quitter(banc.etude);
+    const rouvert = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await rouvert.allerFeuille(LIBRE);
+    const lu = await rouvert.frame.evaluate(() => {
+      const m = (window as any).Asc.editor.wb.getWorksheet().model;
+      return {
+        notes: m.aComments.filter((c: any) => c.nRow === 11 && c.nCol === 0).map((c: any) => c.asc_getText()),
+        liens: m.hyperlinkManager
+          .getAll()
+          .filter((h: any) => h.bbox.r1 === 11 && h.bbox.c1 === 1)
+          .map((h: any) => h.data.Hyperlink),
+      };
+    });
+    expect(lu).toEqual({ notes: ['Quantité à revoir'], liens: ['https://exemple.fr/notice'] });
+  });
+
+  test('CLA-13 Fusion, volets figés et lignes groupées sont enregistrés puis rendus', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    const t0 = Date.now();
+    await e.cliquer('A15');
+    await e.taper('Lot 02 Peinture');
+    await e.touche('Enter');
+    await e.selectionner('A15:C15');
+    await e.frame.locator('#slot-btn-merge button').first().click();
+    await e.menu({ cellule: 'B3' }, 'Figer les volets');
+    await selectionner(e, 0, 16, 16383, 17);
+    await e.frame.evaluate(() => (window as any).Asc.editor.asc_group(true));
+    await e.attendreEnregistrement(t0);
+    const feuille = (await classeurEnregistre(banc.etude)).feuilles.find((f: any) => f.nom === LIBRE);
+    const p = (cle: 'lignes' | 'colonnes', id: string) => feuille[cle].find((x: any) => x.id === id)?.p;
+    expect(
+      feuille.fusions.map((f: any) => [p('lignes', f.l1), p('colonnes', f.c1), p('lignes', f.l2), p('colonnes', f.c2)]),
+    ).toContainEqual([14, 0, 14, 2]);
+    expect(feuille.volets).toEqual({ l: 2, c: 1 });
+    expect(feuille.lignes.filter((l: any) => l.o === 1).map((l: any) => l.p)).toEqual([16, 17]);
+    await bureau.quitter(banc.etude);
+    const rouvert = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await rouvert.allerFeuille(LIBRE);
+    expect(await rouvert.fusions()).toContain('A15:C15');
+    const lu = await rouvert.frame.evaluate(() => {
+      const m = (window as any).Asc.editor.wb.getWorksheet().model;
+      const coin = m.sheetViews[0].pane?.topLeftFrozenCell;
+      const niveau = (r: number) => {
+        let o = 0;
+        m._getRowNoEmpty(r, (row: any) => (o = row?.getOutlineLevel() ?? 0));
+        return o;
+      };
+      return { volets: coin ? [coin.getRow0(), coin.getCol0()] : null, plan: [15, 16, 17, 18].map(niveau) };
+    });
+    expect(lu).toEqual({ volets: [2, 1], plan: [0, 1, 1, 0] });
+  });
+
+  test('CLA-14 Trier le Métré est refusé avec son motif ; la feuille libre se trie', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    const hote = e.frame.parentFrame()!;
+    await e.allerFeuille('Métré');
+    await e.menuChemin({ cellule: 'B2' }, ['Trier', 'Croissant']);
+    await expect(hote.locator('#grolot-refus[role="alert"]')).toContainText(
+      'Tri impossible : feuille tenue par Grolot.',
+    );
+    await hote.locator('#grolot-refus button[aria-label="Fermer"]').click();
+    await expect(hote.locator('#grolot-refus')).toHaveCount(0);
+    await e.allerFeuille(LIBRE);
+    await e.saisir('M1', [['b'], ['a']]);
+    await e.menuChemin({ cellule: 'M1' }, ['Trier', 'Croissant']);
+    await expect(hote.locator('#grolot-refus')).toHaveCount(0);
+    expect([await e.affiche('M1'), await e.affiche('M2')]).toEqual(['a', 'b']);
+  });
+
+  test('CLA-15 Supprimer la feuille Métré est refusé avec le motif de Grolot', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    const hote = e.frame.parentFrame()!;
+    const nombre = () => e.frame.evaluate(() => (window as any).Asc.editor.asc_getWorksheetsCount());
+    const avant = await nombre();
+    // Appel du menu de l'onglet (Supprimer), après sa confirmation.
+    await e.frame.evaluate(() => {
+      const api = (window as any).Asc.editor;
+      for (let i = 0; i < api.asc_getWorksheetsCount(); i++)
+        if (api.asc_getWorksheetName(i) === 'Métré') api.asc_deleteWorksheet([i]);
+    });
+    await expect(hote.locator('#grolot-refus')).toContainText('Feuille tenue par Grolot.');
+    expect(await nombre()).toBe(avant);
+  });
 });

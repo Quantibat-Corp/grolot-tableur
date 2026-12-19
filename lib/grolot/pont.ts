@@ -13,7 +13,7 @@
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
-import { Ombre, type Operation, type Structure } from './ombre';
+import { Ombre, type Operation, type Role, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 
@@ -28,7 +28,15 @@ async function classeurCharge(): Promise<void> {
   while (!cadre() && Date.now() < limite) await new Promise((fin) => setTimeout(fin, SONDE_CLASSEUR));
 }
 
-export class PontGrolot {
+/** Ce que le tableur sait d'une feuille du classeur lié, pour refuser un geste qui casserait ses lignes. */
+export interface ReglesFeuilles {
+  /** Rôle de la feuille `wsId` dans le classeur lié ; null hors classeur. */
+  role(wsId: string): Role | null;
+  /** La ligne à cette position est-elle liée à un article (suppression refusée par Grolot) ? */
+  ligneLiee(wsId: string, position: number): boolean;
+}
+
+export class PontGrolot implements ReglesFeuilles {
   private ombre = new Ombre();
   private lie = false;
   private silence = false;
@@ -208,18 +216,31 @@ export class PontGrolot {
     return { feuilles: resultat };
   }
 
+  role(wsId: string): Role | null {
+    return this.lie ? (this.ombre.parWs(wsId)?.role ?? null) : null;
+  }
+
+  ligneLiee(wsId: string, position: number): boolean {
+    const feuille = this.lie ? this.ombre.parWs(wsId) : undefined;
+    const id = feuille?.lignes[position];
+    return Boolean(id && feuille?.liees.has(id));
+  }
+
   async lier(instantane: Instantane): Promise<void> {
     const win = this.win();
     this.lie = false;
     this.silence = true;
+    let aCompleter: string[] = [];
     try {
-      await aligner(win, this.ombre, instantane);
+      aCompleter = await aligner(win, this.ombre, instantane);
     } finally {
       this.structures = [];
       this.sales.clear();
       this.silence = false;
     }
     this.lie = true;
+    // Mise en forme du fichier que Grolot ne connaît pas encore : envoyée comme un changement.
+    for (const wsId of aCompleter) this.salir(wsId);
   }
 
   async appliquer(operations: Operation[]): Promise<void> {

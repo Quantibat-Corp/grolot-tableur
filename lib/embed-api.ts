@@ -19,6 +19,7 @@ import { installerPoignee } from './grolot/poignee';
 import { cadre } from './grolot/editeur';
 import { NomFeuille } from './grolot/nom-feuille';
 import { LargeurAuto } from './grolot/largeur-auto';
+import { GardeLignes } from './grolot/garde-lignes';
 
 type EmbedMessageType =
   | 'document:open'
@@ -50,6 +51,7 @@ const insertion = new InsertionGrille();
 const nomFeuille = new NomFeuille(document);
 const largeurAuto = new LargeurAuto();
 const commandes = new CommandesTableur();
+const gardeLignes = new GardeLignes(pontGrolot, document);
 /** Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues et la pièce (host:status, host:views, host:piece). */
 const FONCTIONS = { hostBar: true, hostPiece: true };
 
@@ -305,6 +307,7 @@ export function initEmbedApi(): void {
     nomFeuille.installer(cadre());
     largeurAuto.installer(cadre());
     commandes.installer(cadre());
+    gardeLignes.installer(cadre());
     installerPoignee(cadre());
     installerFormulesPartageesDesQuePret(cadre);
   });

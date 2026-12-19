@@ -1,16 +1,41 @@
 // Application dans l'éditeur des opérations venues de Grolot (synchronisation, refus, journal d'un autre
 // poste) et alignement d'un fichier fraîchement ouvert sur le classeur enregistré.
 
-import { cle, ecrireCellule, executer, feuilles, lireFeuille, separateurDecimal, type CelluleLue } from './editeur';
-import { celluleEgale, type CelluleDb, type FeuilleOmbre, type Ombre, type Operation } from './ombre';
+import { poserFusions, poserNiveau, poserVolets, type Volets } from './disposition';
+import {
+  cle,
+  ecrireCellule,
+  executer,
+  feuilles,
+  lireFeuille,
+  separateurDecimal,
+  type CelluleEcrite,
+  type CelluleLue,
+} from './editeur';
+import { decritMiseEnForme, styleEgal, styleVoulu } from './mise-en-forme';
+import {
+  celluleEgale,
+  feuilleVide,
+  type CelluleDb,
+  type FeuilleOmbre,
+  type FusionDb,
+  type Ombre,
+  type Operation,
+  type Role,
+} from './ombre';
+
+type Lien = { type: string; id: string } | null;
 
 export type InstantaneFeuille = {
   id: string;
   nom: string;
   position: number;
   masquee: boolean;
-  lignes: { id: string; p: number; ps: number | null; h: number | null; m: boolean }[];
-  colonnes: { id: string; p: number; ps: number | null; w: number | null; m: boolean }[];
+  role?: Role;
+  fusions?: FusionDb[];
+  volets?: Volets;
+  lignes: { id: string; p: number; ps: number | null; h: number | null; m: boolean; o?: number; lien?: Lien }[];
+  colonnes: { id: string; p: number; ps: number | null; w: number | null; m: boolean; o?: number }[];
   cellules: CelluleDb[];
 };
 
@@ -27,13 +52,69 @@ const lettre = (position: number): string => {
   return texte;
 };
 
-const lue = (cellule: CelluleDb): CelluleLue | null => {
-  if (!cellule.v && !cellule.f && !cellule.s) return null;
+/** Cellule d'une opération de Grolot : une clé absente laisse en place, `{}` ou `''` retire. */
+export function aEcrire(cellule: CelluleDb): CelluleEcrite {
+  const resultat: CelluleEcrite = { t: (cellule.t as CelluleLue['t']) || 's', v: cellule.v || '' };
+  if (cellule.f) resultat.f = cellule.f;
+  if (cellule.s !== undefined && cellule.s !== null) resultat.s = cellule.s;
+  if (cellule.n !== undefined && cellule.n !== null) resultat.n = cellule.n;
+  if (cellule.h !== undefined && cellule.h !== null) resultat.h = cellule.h;
+  return resultat;
+}
+
+/** Cellule enregistrée, telle qu'elle doit apparaître ; null si elle n'a rien à montrer. */
+function enregistree(cellule: CelluleDb): CelluleLue | null {
+  const s = cellule.s && Object.keys(cellule.s).length ? cellule.s : undefined;
+  if (!cellule.v && !cellule.f && !s && !cellule.n && !cellule.h) return null;
   const resultat: CelluleLue = { t: (cellule.t as CelluleLue['t']) || 's', v: cellule.v || '' };
   if (cellule.f) resultat.f = cellule.f;
-  if (cellule.s && Object.keys(cellule.s).length) resultat.s = cellule.s;
+  if (s) resultat.s = s;
+  if (cellule.n) resultat.n = cellule.n;
+  if (cellule.h) resultat.h = cellule.h;
   return resultat;
-};
+}
+
+/**
+ * Ce qu'une cellule d'un fichier ouvert doit montrer : la cellule enregistrée ; tant que la feuille enregistrée
+ * ne décrit pas la mise en forme fine (``decrite`` faux), les bordures, polices, notes et liens du fichier restent.
+ */
+export function cibleAlignement(
+  actuelle: CelluleLue | undefined,
+  voulue: CelluleLue | undefined,
+  decrite: boolean,
+): CelluleLue | undefined {
+  const s = styleVoulu(actuelle?.s, voulue?.s, decrite);
+  const n = voulue?.n ?? (decrite ? undefined : actuelle?.n);
+  const h = voulue?.h ?? (decrite ? undefined : actuelle?.h);
+  if (!voulue && !s && !n && !h) return undefined;
+  const cible: CelluleLue = { t: voulue?.t ?? 's', v: voulue?.v ?? '' };
+  if (voulue?.f) cible.f = voulue.f;
+  if (s) cible.s = s;
+  if (n) cible.n = n;
+  if (h) cible.h = h;
+  return cible;
+}
+
+/** Écriture qui amène ``actuelle`` à ``cible`` : la mise en forme, la note et le lien seulement s'ils changent. */
+export function ecritureVers(actuelle: CelluleLue | undefined, cible: CelluleLue | undefined): CelluleEcrite {
+  const ecriture: CelluleEcrite = { t: cible?.t ?? 's', v: cible?.v ?? '' };
+  if (cible?.f) ecriture.f = cible.f;
+  if (!styleEgal(actuelle?.s, cible?.s)) ecriture.s = cible?.s ?? {};
+  if ((actuelle?.n ?? '') !== (cible?.n ?? '')) ecriture.n = cible?.n ?? '';
+  if ((actuelle?.h ?? '') !== (cible?.h ?? '')) ecriture.h = cible?.h ?? '';
+  return ecriture;
+}
+
+/** La feuille enregistrée décrit-elle sa mise en forme fine et sa disposition ? */
+export function feuilleDecrite(db: InstantaneFeuille): boolean {
+  return (
+    decritMiseEnForme(db.cellules) ||
+    Boolean(db.fusions?.length) ||
+    Boolean(db.volets && (db.volets.l || db.volets.c)) ||
+    db.lignes.some((l) => l.o) ||
+    db.colonnes.some((c) => c.o)
+  );
+}
 
 function wsDe(win: any, wsId: string): any {
   return feuilles(win).find((ws) => String(ws.getId()) === wsId);
@@ -61,7 +142,6 @@ function dimension(sheet: any, axe: 'lignes' | 'colonnes', position: number, tai
   if (masquee !== undefined) range.SetHidden(masquee);
 }
 
-/** Applique des opérations de Grolot ; la copie fantôme suit sans rien émettre. */
 /**
  * Formules recalculées sur tout le classeur : les écritures par l'API de construction ne réévaluent pas les
  * formules qui dépendent des cellules écrites (une quantité restait à 0 sous un VPP renseigné).
@@ -70,6 +150,15 @@ function recalculer(win: any): void {
   win.Asc.editor.asc_calculate(win.Asc.c_oAscCalculateType.All);
 }
 
+/** Lignes liées à un article, d'après le lien d'une ligne (`ligne.modifier` de Grolot). */
+function suivreLien(feuille: FeuilleOmbre, ligne: string, op: Record<string, any>): void {
+  const lie = 'lien' in op ? Boolean(op.lien) : 'lien_type' in op ? Boolean(op.lien_type) : undefined;
+  if (lie === undefined) return;
+  if (lie) feuille.liees.add(ligne);
+  else feuille.liees.delete(ligne);
+}
+
+/** Applique des opérations de Grolot ; la copie fantôme suit sans rien émettre. */
 export async function appliquer(win: any, ombre: Ombre, operations: Operation[]): Promise<void> {
   const touchees = new Set<FeuilleOmbre>();
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
@@ -80,19 +169,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
         const nom = String(op.nom);
         builder.AddSheet(nom);
         const ws = feuilles(win).find((item) => item.getName() === nom);
-        const feuille: FeuilleOmbre = {
-          id: op.id,
-          wsId: String(ws.getId()),
-          nom,
-          masquee: false,
-          lignes: [],
-          colonnes: [],
-          cellules: new Map(),
-          hauteurs: new Map(),
-          largeurs: new Map(),
-          lignesMasquees: new Set(),
-          colonnesMasquees: new Set(),
-        };
+        const feuille = feuilleVide(op.id, String(ws.getId()), nom, (op.role as Role) || 'libre');
         ombre.feuilles.push(feuille);
         touchees.add(feuille);
         continue;
@@ -100,14 +177,19 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
       const feuille = op.feuille ? ombre.parId(op.feuille) : undefined;
       const sheet = feuille ? builder.GetSheet(feuille.nom) : null;
       switch (op.op) {
-        case 'feuille.modifier':
+        case 'feuille.modifier': {
           if (!feuille || !sheet) break;
           if (op.nom) {
             sheet.SetName(op.nom);
             feuille.nom = op.nom;
           }
           if (op.masquee !== undefined) sheet.SetVisible(!op.masquee);
+          const ws = wsDe(win, feuille.wsId);
+          if (ws && Array.isArray(op.fusions)) poserFusions(ws, ombre.plages(feuille, op.fusions));
+          if (ws && op.volets && typeof op.volets === 'object') poserVolets(win, ws, op.volets);
+          touchees.add(feuille);
           break;
+        }
         case 'feuille.supprimer':
           if (!feuille || !sheet) break;
           sheet.Delete();
@@ -135,6 +217,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
             supprimer(sheet, axe, p);
             feuille[axe].splice(p, 1);
           }
+          for (const id of op.ids) feuille.liees.delete(id);
           touchees.add(feuille);
           break;
         }
@@ -144,9 +227,13 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           const id = op.op === 'ligne.modifier' ? op.ligne : op.colonne;
           const cible = ombre.feuilles.find((f) => f[axe].includes(id));
           if (!cible) break;
+          if (axe === 'lignes') suivreLien(cible, id, op);
+          const position = cible[axe].indexOf(id);
           const taille = axe === 'lignes' ? op.hauteur : op.largeur;
-          if (taille === undefined && op.masquee === undefined) break;
-          dimension(builder.GetSheet(cible.nom), axe, cible[axe].indexOf(id), taille ?? null, op.masquee);
+          if (taille !== undefined || op.masquee !== undefined)
+            dimension(builder.GetSheet(cible.nom), axe, position, taille ?? null, op.masquee);
+          const ws = wsDe(win, cible.wsId);
+          if (ws && op.o !== undefined) poserNiveau(ws, axe, position, Number(op.o) || 0);
           touchees.add(cible);
           break;
         }
@@ -155,7 +242,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           for (const cellule of op.cellules as CelluleDb[]) {
             const r = feuille.lignes.indexOf(cellule.l);
             const c = feuille.colonnes.indexOf(cellule.c);
-            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, lue(cellule), separateur, win);
+            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, aEcrire(cellule), separateur, win);
           }
           touchees.add(feuille);
           break;
@@ -172,12 +259,17 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
   }
 }
 
-/** Aligne le fichier ouvert (fichier de l'acheteur ou classeur vide) sur le classeur enregistré. */
-export async function aligner(win: any, ombre: Ombre, instantane: Instantane): Promise<void> {
+/**
+ * Aligne le fichier ouvert (fichier de l'acheteur ou classeur vide) sur le classeur enregistré. Rend les
+ * feuilles du fichier dont Grolot ne connaît pas encore la mise en forme fine : leur copie garde la mise en forme
+ * enregistrée, si bien que le prochain envoi lui transmet celle du fichier.
+ */
+export async function aligner(win: any, ombre: Ombre, instantane: Instantane): Promise<string[]> {
   ombre.feuilles = [];
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
   const separateur = separateurDecimal(win);
   const nomsDb = new Set(instantane.feuilles.map((f) => f.nom));
+  const aCompleter = new Map<string, InstantaneFeuille>();
   await executer(win, (builder) => {
     for (const ws of feuilles(win)) {
       if (!nomsDb.has(ws.getName()) && feuilles(win).length > 1) builder.GetSheet(ws.getName()).Delete();
@@ -196,6 +288,8 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
         restructurer(sheet, 'lignes', db.lignes, ws.getRowsCount());
         restructurer(sheet, 'colonnes', db.colonnes, ws.getColsCount());
       }
+      // Une feuille reconstruite n'a que ce que Grolot décrit ; un fichier garde ce que Grolot ne décrit pas encore.
+      const decrite = neuve || feuilleDecrite(db);
       const actuelle = lireFeuille(ws);
       const voulues = new Map<string, CelluleLue>();
       const ligne = new Map(db.lignes.map((l) => [l.id, l.p]));
@@ -203,36 +297,31 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       for (const cellule of db.cellules) {
         const r = ligne.get(cellule.l);
         const c = colonne.get(cellule.c);
-        const contenu = lue(cellule);
+        const contenu = enregistree(cellule);
         if (r !== undefined && c !== undefined && contenu) voulues.set(cle(r, c), contenu);
       }
-      for (const [position, contenu] of voulues) {
-        if (!celluleEgale(actuelle.cellules.get(position), contenu)) {
-          const [r, c] = position.split(':').map(Number);
-          ecrireCellule(builder, sheet, r, c, contenu, separateur, win);
-        }
-      }
-      for (const position of actuelle.cellules.keys()) {
-        if (voulues.has(position)) continue;
+      for (const position of new Set([...voulues.keys(), ...actuelle.cellules.keys()])) {
+        const presente = actuelle.cellules.get(position);
+        const cible = cibleAlignement(presente, voulues.get(position), decrite);
+        if (celluleEgale(presente, cible)) continue;
         const [r, c] = position.split(':').map(Number);
-        ecrireCellule(builder, sheet, r, c, null);
+        ecrireCellule(builder, sheet, r, c, ecritureVers(presente, cible), separateur, win);
       }
       for (const l of db.lignes) if (l.h || l.m) dimension(sheet, 'lignes', l.p, l.h, l.m || undefined);
       for (const c of db.colonnes) if (c.w || c.m) dimension(sheet, 'colonnes', c.p, c.w, c.m || undefined);
       if (db.masquee) sheet.SetVisible(false);
-      ombre.feuilles.push({
-        id: db.id,
-        wsId: String(ws.getId()),
-        nom: db.nom,
-        masquee: db.masquee,
-        lignes: db.lignes.map((l) => l.id),
-        colonnes: db.colonnes.map((c) => c.id),
-        cellules: new Map(),
-        hauteurs: new Map(),
-        largeurs: new Map(),
-        lignesMasquees: new Set(),
-        colonnesMasquees: new Set(),
-      });
+      const feuille = feuilleVide(db.id, String(ws.getId()), db.nom, db.role || 'libre');
+      feuille.masquee = db.masquee;
+      feuille.lignes = db.lignes.map((l) => l.id);
+      feuille.colonnes = db.colonnes.map((c) => c.id);
+      for (const l of db.lignes) if (l.lien) feuille.liees.add(l.id);
+      if (decrite) {
+        poserFusions(ws, ombre.plages(feuille, db.fusions ?? []));
+        poserVolets(win, ws, db.volets ?? {});
+        for (const l of db.lignes) poserNiveau(ws, 'lignes', l.p, l.o || 0);
+        for (const c of db.colonnes) poserNiveau(ws, 'colonnes', c.p, c.o || 0);
+      } else aCompleter.set(feuille.wsId, db);
+      ombre.feuilles.push(feuille);
     }
     instantane.feuilles.forEach((db, index) => {
       const sheet = builder.GetSheet(db.nom);
@@ -244,8 +333,12 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
   recalculer(win);
   for (const feuille of ombre.feuilles) {
     const ws = wsDe(win, feuille.wsId);
-    if (ws) ombre.absorber(feuille, lireFeuille(ws));
+    if (!ws) continue;
+    ombre.absorber(feuille, lireFeuille(ws));
+    const db = aCompleter.get(feuille.wsId);
+    if (db) ombre.reprendreMiseEnForme(feuille, db);
   }
+  return [...aCompleter.keys()];
 }
 
 /**

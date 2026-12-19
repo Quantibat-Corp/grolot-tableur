@@ -2,17 +2,27 @@
 // dernier contenu connu de chaque cellule. Les écarts entre l'éditeur et cette copie deviennent les opérations
 // envoyées à Grolot.
 
+import { memesVolets, type Plage, type Volets } from './disposition';
 import { cle, type CelluleLue, type FeuilleLue, type Style } from './editeur';
+import { styleEgal } from './mise-en-forme';
 
 export type Operation = Record<string, any> & { op: string };
 
-export type CelluleDb = { l: string; c: string; t: string; v: string; f?: string; s?: Style };
+/** Cellule au format de Grolot : `s`, `n` et `h` absents laissent en place, `{}` ou `''` retirent. */
+export type CelluleDb = { l: string; c: string; t: string; v: string; f?: string; s?: Style; n?: string; h?: string };
+
+/** Rôle d'une feuille dans le classeur : cadre de l'acheteur, feuilles tenues par Grolot, feuilles ajoutées. */
+export type Role = 'acheteur' | 'metre' | 'chiffrage' | 'libre';
+
+/** Fusion désignée par les identifiants de ses lignes et colonnes de bord. */
+export type FusionDb = { l1: string; c1: string; l2: string; c2: string };
 
 export type FeuilleOmbre = {
   id: string;
   wsId: string;
   nom: string;
   masquee: boolean;
+  role: Role;
   lignes: string[];
   colonnes: string[];
   cellules: Map<string, CelluleLue>; // clé `${ligneId}|${colonneId}`
@@ -20,7 +30,52 @@ export type FeuilleOmbre = {
   largeurs: Map<string, number>;
   lignesMasquees: Set<string>;
   colonnesMasquees: Set<string>;
+  niveauxLignes: Map<string, number>;
+  niveauxColonnes: Map<string, number>;
+  fusions: FusionDb[];
+  volets: Volets;
+  /** Lignes liées à un article (Chiffrage) : Grolot refuse leur suppression. */
+  liees: Set<string>;
 };
+
+/** Feuille connue de Grolot, sans contenu. */
+export function feuilleVide(id: string, wsId: string, nom: string, role: Role = 'libre'): FeuilleOmbre {
+  return {
+    id,
+    wsId,
+    nom,
+    masquee: false,
+    role,
+    lignes: [],
+    colonnes: [],
+    cellules: new Map(),
+    hauteurs: new Map(),
+    largeurs: new Map(),
+    lignesMasquees: new Set(),
+    colonnesMasquees: new Set(),
+    niveauxLignes: new Map(),
+    niveauxColonnes: new Map(),
+    fusions: [],
+    volets: {},
+    liees: new Set(),
+  };
+}
+
+const cleFusionDb = (f: FusionDb) => `${f.l1}|${f.c1}|${f.l2}|${f.c2}`;
+
+export function memesFusions(a: FusionDb[], b: FusionDb[]): boolean {
+  const ka = a.map(cleFusionDb).sort();
+  const kb = b.map(cleFusionDb).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
+}
+
+/** Volets au format de Grolot : `{}` sans volet. */
+export function voletsDb(v: Volets): Volets {
+  const resultat: Volets = {};
+  if (v.l) resultat.l = v.l;
+  if (v.c) resultat.c = v.c;
+  return resultat;
+}
 
 export type Structure =
   | { type: 'lignes+'; ws: string; position: number; nombre: number }
@@ -32,26 +87,30 @@ export const nouvelId = (): string => crypto.randomUUID();
 
 const ident = (ligne: string, colonne: string) => `${ligne}|${colonne}`;
 
-function styleEgal(a?: Style, b?: Style): boolean {
-  const ka = Object.keys(a || {}).sort();
-  const kb = Object.keys(b || {}).sort();
-  if (ka.join() !== kb.join()) return false;
-  return ka.every((k) => (a as any)[k] === (b as any)[k]);
-}
-
 export function celluleEgale(a: CelluleLue | undefined, b: CelluleLue | undefined): boolean {
   if (!a || !b) return !a && !b;
   if (!styleEgal(a.s, b.s)) return false;
+  if ((a.n || '') !== (b.n || '') || (a.h || '') !== (b.h || '')) return false;
   if (a.f || b.f) return (a.f || '').toUpperCase() === (b.f || '').toUpperCase();
   if (a.t === 'n' && b.t === 'n') return Number(a.v) === Number(b.v);
   return a.t === b.t && a.v === b.v;
 }
 
-function versDb(ligne: string, colonne: string, cellule: CelluleLue | null): CelluleDb {
-  if (!cellule) return { l: ligne, c: colonne, t: 's', v: '' };
-  const db: CelluleDb = { l: ligne, c: colonne, t: cellule.t, v: cellule.v };
-  if (cellule.f) db.f = cellule.f;
-  if (cellule.s) db.s = cellule.s;
+/**
+ * Cellule envoyée à Grolot. Une mise en forme, une note ou un lien que la cellule avait (``precedente``) et n'a
+ * plus est envoyé vide, pour être retiré ; sinon la clé est omise et Grolot garde ce qu'il a.
+ */
+function versDb(ligne: string, colonne: string, cellule: CelluleLue | null, precedente?: CelluleLue): CelluleDb {
+  const db: CelluleDb = cellule
+    ? { l: ligne, c: colonne, t: cellule.t, v: cellule.v }
+    : { l: ligne, c: colonne, t: 's', v: '' };
+  if (cellule?.f) db.f = cellule.f;
+  if (cellule?.s) db.s = cellule.s;
+  else if (precedente?.s) db.s = {};
+  if (cellule?.n) db.n = cellule.n;
+  else if (precedente?.n) db.n = '';
+  if (cellule?.h) db.h = cellule.h;
+  else if (precedente?.h) db.h = '';
   return db;
 }
 
@@ -80,6 +139,69 @@ export class Ombre {
     feuille.largeurs = new Map([...lue.largeurs].map(([c, w]) => [feuille.colonnes[c], w]));
     feuille.lignesMasquees = new Set([...lue.lignesMasquees].map((r) => feuille.lignes[r]));
     feuille.colonnesMasquees = new Set([...lue.colonnesMasquees].map((c) => feuille.colonnes[c]));
+    feuille.niveauxLignes = new Map([...lue.niveauxLignes].map(([r, n]) => [feuille.lignes[r], n]));
+    feuille.niveauxColonnes = new Map([...lue.niveauxColonnes].map(([c, n]) => [feuille.colonnes[c], n]));
+    feuille.fusions = this.fusionsDb(feuille, lue);
+    feuille.volets = voletsDb(lue.volets);
+  }
+
+  /**
+   * Mise en forme de la copie ramenée à celle que Grolot a enregistrée (styles, notes, liens, fusions, volets,
+   * plan), le contenu restant celui de l'éditeur : le prochain écart envoie à Grolot la mise en forme du fichier
+   * qu'il ne connaissait pas encore.
+   */
+  reprendreMiseEnForme(
+    feuille: FeuilleOmbre,
+    enregistree: {
+      cellules: CelluleDb[];
+      fusions?: FusionDb[];
+      volets?: Volets;
+      lignes: { id: string; o?: number }[];
+      colonnes: { id: string; o?: number }[];
+    },
+  ): void {
+    const connues = new Map(enregistree.cellules.map((c) => [ident(c.l, c.c), c]));
+    for (const [id, cellule] of feuille.cellules) {
+      const db = connues.get(id);
+      if (!db) {
+        feuille.cellules.delete(id);
+        continue;
+      }
+      const reprise: CelluleLue = { t: cellule.t, v: cellule.v };
+      if (cellule.f) reprise.f = cellule.f;
+      if (db.s && Object.keys(db.s).length) reprise.s = db.s;
+      if (db.n) reprise.n = db.n;
+      if (db.h) reprise.h = db.h;
+      feuille.cellules.set(id, reprise);
+    }
+    feuille.fusions = [...(enregistree.fusions ?? [])];
+    feuille.volets = voletsDb(enregistree.volets ?? {});
+    feuille.niveauxLignes = new Map(enregistree.lignes.filter((l) => l.o).map((l) => [l.id, l.o as number]));
+    feuille.niveauxColonnes = new Map(enregistree.colonnes.filter((c) => c.o).map((c) => [c.id, c.o as number]));
+  }
+
+  /** Fusions de l'éditeur désignées par les identifiants de la copie. */
+  private fusionsDb(feuille: FeuilleOmbre, lue: FeuilleLue): FusionDb[] {
+    return lue.fusions
+      .map((p) => ({
+        l1: feuille.lignes[p.r1],
+        c1: feuille.colonnes[p.c1],
+        l2: feuille.lignes[p.r2],
+        c2: feuille.colonnes[p.c2],
+      }))
+      .filter((f) => f.l1 && f.c1 && f.l2 && f.c2);
+  }
+
+  /** Fusions de Grolot en positions de l'éditeur ; une fusion dont une borne manque est ignorée. */
+  plages(feuille: FeuilleOmbre, fusions: FusionDb[]): Plage[] {
+    return fusions
+      .map((f) => ({
+        r1: feuille.lignes.indexOf(f.l1),
+        c1: feuille.colonnes.indexOf(f.c1),
+        r2: feuille.lignes.indexOf(f.l2),
+        c2: feuille.colonnes.indexOf(f.c2),
+      }))
+      .filter((p) => p.r1 >= 0 && p.c1 >= 0 && p.r2 >= 0 && p.c2 >= 0);
   }
 
   /** Lignes et colonnes ajoutées en bout de feuille quand l'éditeur en montre plus que la copie. */
@@ -117,6 +239,13 @@ export class Ombre {
       const [l, c] = id.split('|');
       if (retires.has(axe === 'lignes' ? l : c)) feuille.cellules.delete(id);
     }
+    // Grolot retire la fusion dont une borne est supprimée.
+    feuille.fusions = feuille.fusions.filter((f) => ![f.l1, f.c1, f.l2, f.c2].some((id) => retires.has(id)));
+    for (const id of ids) {
+      feuille.niveauxLignes.delete(id);
+      feuille.niveauxColonnes.delete(id);
+      feuille.liees.delete(id);
+    }
     ops.push({ op: `${axe}.supprimer`, feuille: feuille.id, ids });
   }
 
@@ -127,6 +256,10 @@ export class Ombre {
     const modif: Operation = { op: 'feuille.modifier', feuille: feuille.id };
     if (lue.nom !== feuille.nom) modif.nom = feuille.nom = lue.nom;
     if (lue.masquee !== feuille.masquee) modif.masquee = feuille.masquee = lue.masquee;
+    const fusions = this.fusionsDb(feuille, lue);
+    if (!memesFusions(fusions, feuille.fusions)) modif.fusions = feuille.fusions = fusions;
+    const volets = voletsDb(lue.volets);
+    if (!memesVolets(volets, feuille.volets)) modif.volets = feuille.volets = volets;
     if (Object.keys(modif).length > 2) ops.push(modif);
 
     const ecritures: CelluleDb[] = [];
@@ -135,16 +268,17 @@ export class Ombre {
       const [r, c] = position.split(':').map(Number);
       const id = ident(feuille.lignes[r], feuille.colonnes[c]);
       vues.add(id);
-      if (!celluleEgale(feuille.cellules.get(id), cellule)) {
+      const precedente = feuille.cellules.get(id);
+      if (!celluleEgale(precedente, cellule)) {
         feuille.cellules.set(id, cellule);
-        ecritures.push(versDb(feuille.lignes[r], feuille.colonnes[c], cellule));
+        ecritures.push(versDb(feuille.lignes[r], feuille.colonnes[c], cellule, precedente));
       }
     }
-    for (const id of feuille.cellules.keys()) {
+    for (const [id, precedente] of feuille.cellules) {
       if (vues.has(id)) continue;
       const [l, c] = id.split('|');
       feuille.cellules.delete(id);
-      ecritures.push(versDb(l, c, null));
+      ecritures.push(versDb(l, c, null, precedente));
     }
     if (ecritures.length) ops.push({ op: 'cellules.ecrire', feuille: feuille.id, cellules: ecritures });
 
@@ -162,6 +296,12 @@ export class Ombre {
         if (m) feuille.lignesMasquees.add(id);
         else feuille.lignesMasquees.delete(id);
       }
+      const o = lue.niveauxLignes.get(r) ?? 0;
+      if (o !== (feuille.niveauxLignes.get(id) ?? 0)) {
+        op.o = o;
+        if (o) feuille.niveauxLignes.set(id, o);
+        else feuille.niveauxLignes.delete(id);
+      }
       if (Object.keys(op).length > 2) ops.push(op);
     });
     feuille.colonnes.forEach((id, c) => {
@@ -178,6 +318,12 @@ export class Ombre {
         if (m) feuille.colonnesMasquees.add(id);
         else feuille.colonnesMasquees.delete(id);
       }
+      const o = lue.niveauxColonnes.get(c) ?? 0;
+      if (o !== (feuille.niveauxColonnes.get(id) ?? 0)) {
+        op.o = o;
+        if (o) feuille.niveauxColonnes.set(id, o);
+        else feuille.niveauxColonnes.delete(id);
+      }
       if (Object.keys(op).length > 2) ops.push(op);
     });
     return ops;
@@ -185,19 +331,8 @@ export class Ombre {
 
   /** Feuille vue pour la première fois : création avec tout son contenu. */
   creer(lue: FeuilleLue, position: number): { feuille: FeuilleOmbre; ops: Operation[] } {
-    const feuille: FeuilleOmbre = {
-      id: nouvelId(),
-      wsId: lue.id,
-      nom: lue.nom,
-      masquee: lue.masquee,
-      lignes: [],
-      colonnes: [],
-      cellules: new Map(),
-      hauteurs: new Map(),
-      largeurs: new Map(),
-      lignesMasquees: new Set(),
-      colonnesMasquees: new Set(),
-    };
+    const feuille = feuilleVide(nouvelId(), lue.id, lue.nom);
+    feuille.masquee = lue.masquee;
     this.feuilles.splice(position, 0, feuille);
     const ops: Operation[] = [{ op: 'feuille.creer', id: feuille.id, nom: lue.nom, position, masquee: lue.masquee }];
     ops.push(...this.ecarts(feuille, lue));
@@ -210,15 +345,19 @@ export class Ombre {
       id: feuille.id,
       nom: feuille.nom,
       masquee: feuille.masquee,
+      fusions: feuille.fusions,
+      volets: feuille.volets,
       lignes: feuille.lignes.map((id) => ({
         id,
         h: feuille.hauteurs.get(id) ?? null,
         m: feuille.lignesMasquees.has(id),
+        ...(feuille.niveauxLignes.get(id) ? { o: feuille.niveauxLignes.get(id) } : {}),
       })),
       colonnes: feuille.colonnes.map((id) => ({
         id,
         w: feuille.largeurs.get(id) ?? null,
         m: feuille.colonnesMasquees.has(id),
+        ...(feuille.niveauxColonnes.get(id) ? { o: feuille.niveauxColonnes.get(id) } : {}),
       })),
       cellules: [...feuille.cellules].map(([id, cellule]) => {
         const [l, c] = id.split('|');

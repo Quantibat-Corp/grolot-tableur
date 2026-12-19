@@ -21,6 +21,10 @@ function feuilleLue(cellules: Record<string, any>, extra: Partial<FeuilleLue> = 
     lignesMasquees: new Set(),
     colonnesMasquees: new Set(),
     cellules: new Map(Object.entries(cellules)),
+    niveauxLignes: new Map(),
+    niveauxColonnes: new Map(),
+    fusions: [],
+    volets: {},
     ...extra,
   };
 }
@@ -70,5 +74,127 @@ describe('Grolot shadow workbook', () => {
     expect(celluleEgale({ t: 'n', v: '1', f: '=A1' }, { t: 'n', v: '2', f: '=a1' })).toBe(true);
     expect(celluleEgale({ t: 'n', v: '125' }, { t: 'n', v: '125.0' })).toBe(true);
     expect(celluleEgale({ t: 's', v: 'x', s: { b: true } }, { t: 's', v: 'x' })).toBe(false);
+  });
+
+  it('sends a removed style, note or link as empty so that Grolot drops it', () => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(
+      feuilleLue({
+        '0:0': { t: 's', v: 'a', s: { b: true }, n: 'note', h: 'https://exemple.fr' },
+        '0:1': { t: 's', v: 'b', s: { i: true } },
+      }),
+      0,
+    );
+    const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a' } }, { lignes: 1, colonnes: 2 }));
+    const [a, b] = ops[0].cellules;
+    expect(a).toEqual({ l: feuille.lignes[0], c: feuille.colonnes[0], t: 's', v: 'a', s: {}, n: '', h: '' });
+    expect(b).toEqual({ l: feuille.lignes[0], c: feuille.colonnes[1], t: 's', v: '', s: {} });
+  });
+
+  it('sends notes, links and the full style of a changed cell', () => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' } }), 0);
+    const style = { b: true, fn: 'Arial', bd: { b: ['thin', '000000'] as ['thin', string] } };
+    const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a', s: style, n: 'à revoir' } }));
+    expect(ops[0].cellules[0]).toMatchObject({ s: style, n: 'à revoir' });
+    expect(ops[0].cellules[0]).not.toHaveProperty('h');
+    expect(ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a', s: { ...style }, n: 'à revoir' } }))).toEqual(
+      [],
+    );
+  });
+
+  it('sends merges and frozen panes by row and column ids, only when they change', () => {
+    const ombre = new Ombre();
+    const lue = feuilleLue(
+      { '0:0': { t: 's', v: 'Titre' }, '3:3': { t: 'n', v: '1' } },
+      {
+        fusions: [{ r1: 0, c1: 0, r2: 0, c2: 3 }],
+        volets: { l: 2 },
+      },
+    );
+    const { feuille, ops } = ombre.creer(lue, 0);
+    const modif = ops.find((op) => op.op === 'feuille.modifier');
+    expect(modif?.fusions).toEqual([
+      { l1: feuille.lignes[0], c1: feuille.colonnes[0], l2: feuille.lignes[0], c2: feuille.colonnes[3] },
+    ]);
+    expect(modif?.volets).toEqual({ l: 2 });
+    expect(ombre.ecarts(feuille, lue)).toEqual([]);
+    const sans = ombre.ecarts(feuille, { ...lue, fusions: [], volets: {} });
+    expect(sans).toEqual([{ op: 'feuille.modifier', feuille: feuille.id, fusions: [], volets: {} }]);
+  });
+
+  it('forgets a merge whose bound row is deleted, as Grolot does', () => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(
+      feuilleLue(
+        { '0:0': { t: 's', v: 'a' }, '2:1': { t: 's', v: 'b' } },
+        { fusions: [{ r1: 1, c1: 0, r2: 2, c2: 1 }] },
+      ),
+      0,
+    );
+    const ops: any[] = [];
+    ombre.structure({ type: 'lignes-', ws: 'ws-1', debut: 2, fin: 2 }, ops);
+    expect(feuille.fusions).toEqual([]);
+  });
+
+  it('sends outline levels of rows and columns', () => {
+    const ombre = new Ombre();
+    const { feuille, ops } = ombre.creer(
+      feuilleLue(
+        { '2:1': { t: 's', v: 'a' } },
+        { niveauxLignes: new Map([[1, 2]]), niveauxColonnes: new Map([[0, 1]]) },
+      ),
+      0,
+    );
+    expect(ops).toContainEqual({ op: 'ligne.modifier', ligne: feuille.lignes[1], o: 2 });
+    expect(ops).toContainEqual({ op: 'colonne.modifier', colonne: feuille.colonnes[0], o: 1 });
+    const exporte = ombre.exporter(feuille);
+    expect(exporte.lignes[1]).toEqual({ id: feuille.lignes[1], h: null, m: false, o: 2 });
+    expect(exporte.lignes[0]).not.toHaveProperty('o');
+    const ecarts = ombre.ecarts(feuille, feuilleLue({ '2:1': { t: 's', v: 'a' } }));
+    expect(ecarts).toEqual([
+      { op: 'ligne.modifier', ligne: feuille.lignes[1], o: 0 },
+      { op: 'colonne.modifier', colonne: feuille.colonnes[0], o: 0 },
+    ]);
+  });
+
+  it('exports merges, panes, notes and links for the creation of the workbook', () => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(
+      feuilleLue(
+        { '0:0': { t: 's', v: '', n: 'note' } },
+        { fusions: [{ r1: 0, c1: 0, r2: 1, c2: 1 }], volets: { c: 1 }, lignes: 2, colonnes: 2 },
+      ),
+      0,
+    );
+    const exporte = ombre.exporter(feuille);
+    expect(exporte.fusions).toHaveLength(1);
+    expect(exporte.volets).toEqual({ c: 1 });
+    expect(exporte.cellules).toEqual([{ l: feuille.lignes[0], c: feuille.colonnes[0], t: 's', v: '', n: 'note' }]);
+  });
+
+  it('sends to Grolot the file formatting it did not know yet', () => {
+    const ombre = new Ombre();
+    const lue = feuilleLue(
+      {
+        '0:0': { t: 's', v: 'a', s: { b: true, bd: { b: ['thin', '000000'] } } },
+        '1:0': { t: 's', v: '', s: { fill: 'FFFF00' } },
+      },
+      { fusions: [{ r1: 0, c1: 0, r2: 0, c2: 1 }], colonnes: 2 },
+    );
+    const { feuille } = ombre.creer(lue, 0);
+    ombre.absorber(feuille, lue);
+    ombre.reprendreMiseEnForme(feuille, {
+      cellules: [{ l: feuille.lignes[0], c: feuille.colonnes[0], t: 's', v: 'a', s: { b: true } }],
+      fusions: [],
+      volets: {},
+      lignes: feuille.lignes.map((id) => ({ id })),
+      colonnes: feuille.colonnes.map((id) => ({ id })),
+    });
+    const ops = ombre.ecarts(feuille, lue);
+    expect(ops.find((op) => op.op === 'feuille.modifier')?.fusions).toHaveLength(1);
+    const cellules = ops.find((op) => op.op === 'cellules.ecrire')?.cellules;
+    expect(cellules).toHaveLength(2);
+    expect(cellules[0].s).toEqual({ b: true, bd: { b: ['thin', '000000'] } });
   });
 });
