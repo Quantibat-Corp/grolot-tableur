@@ -34,6 +34,32 @@ const x2tConverter = new X2TConverter();
 // Export editor functions
 export { createEditorInstance, loadEditorApi };
 
+/**
+ * The bytes x2t is given for an .xls/.xlsx file, and the type to read them as.
+ * Shared by the open path and the Grolot sheet import, so both read the same
+ * files the same way.
+ */
+export async function prepareSpreadsheetBytes(
+  raw: Uint8Array,
+  fileName: string,
+  fileType: string,
+  signal?: AbortSignal,
+): Promise<{ data: Uint8Array; fileType: string }> {
+  const lowerType = fileType.toLowerCase();
+  // Web-system "Excel" exports are often an HTML <table> under a
+  // spreadsheet extension. The vendor x2t.wasm aborts on those (its
+  // HTML importer is stubbed out), so parse the table with SheetJS
+  // and open the resulting real XLSX; saves come back as .xlsx.
+  if ((lowerType === 'xls' || lowerType === 'xlsx') && isHtmlDocument(raw)) {
+    const xlsxFile = await x2tConverter.convertHtmlTableToXlsx(raw, fileName, signal);
+    return { data: new Uint8Array(await xlsxFile.arrayBuffer()), fileType: 'xlsx' };
+  }
+  // Legacy .xls is an OLE compound file; x2t looks up Workbook/Book
+  // by exact case (POI fixtures sometimes store the wrong case).
+  if (lowerType === 'xls') return { data: canonicalizeOleStreamNames(raw), fileType: lowerType };
+  return { data: raw, fileType: lowerType };
+}
+
 // Merged file operation method
 export async function handleDocumentOperation(options: {
   isNew: boolean;
@@ -68,21 +94,14 @@ export async function handleDocumentOperation(options: {
       if (!file) throw new Error(t('invalidFileObject'));
       const lowerType = fileType.toLowerCase();
       if (lowerType === 'xls' || lowerType === 'xlsx') {
-        // Web-system "Excel" exports are often an HTML <table> under a
-        // spreadsheet extension. The vendor x2t.wasm aborts on those (its
-        // HTML importer is stubbed out), so parse the table with SheetJS
-        // and open the resulting real XLSX; saves come back as .xlsx.
-        const raw = new Uint8Array(await file.arrayBuffer());
-        if (isHtmlDocument(raw)) {
-          const xlsxFile = await x2tConverter.convertHtmlTableToXlsx(raw, fileName, options.signal);
-          binData = await xlsxFile.arrayBuffer();
-          openFileType = 'xlsx';
-        } else {
-          // Legacy .xls is an OLE compound file; x2t looks up Workbook/Book
-          // by exact case (POI fixtures sometimes store the wrong case).
-          binData =
-            lowerType === 'xls' ? (canonicalizeOleStreamNames(raw).buffer as ArrayBuffer) : (raw.buffer as ArrayBuffer);
-        }
+        const prepared = await prepareSpreadsheetBytes(
+          new Uint8Array(await file.arrayBuffer()),
+          fileName,
+          lowerType,
+          options.signal,
+        );
+        binData = prepared.data.buffer as ArrayBuffer;
+        openFileType = prepared.fileType;
       } else if (lowerType === 'doc' || lowerType === 'ppt') {
         // Same OLE directory-name case fold as .xls: WordDocument / 1Table /
         // PowerPoint Document must match exactly or x2t returns -82. Word 95

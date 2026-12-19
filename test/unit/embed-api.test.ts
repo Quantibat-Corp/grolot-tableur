@@ -220,6 +220,21 @@ describe('embed-api', () => {
         hostComments: true,
         sheetContext: true,
         sheetValidations: true,
+        sheetImport: true,
+      });
+    });
+
+    it('answers a sheet import it cannot read with sheet:import:error', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      await dispatchMessage({
+        type: 'sheet:import',
+        id: 'import-pdf',
+        payload: { bytes: new Uint8Array([1, 2, 3]), fileName: 'Métré.pdf' },
+      });
+      expectMessagePosted(postMessageSpy, 'sheet:import:error', 'import-pdf', {
+        message: 'Format non pris en charge.',
       });
     });
 

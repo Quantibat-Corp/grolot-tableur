@@ -23,6 +23,7 @@ import { GardeLignes } from './grolot/garde-lignes';
 import { DemandesContexte } from './grolot/contexte';
 import { MenuContextuel } from './grolot/menu-contextuel';
 import { FilsCommentaires } from './grolot/fils-commentaires';
+import { ErreurImport, FICHIER_ILLISIBLE, ImportFeuilles } from './grolot/import-feuilles';
 
 type EmbedMessageType =
   | 'document:open'
@@ -58,10 +59,12 @@ const gardeLignes = new GardeLignes(pontGrolot, document);
 const demandesContexte = new DemandesContexte((type, payload) => postToParent(type, payload));
 const menuContextuel = new MenuContextuel(pontGrolot, demandesContexte, (type, payload) => postToParent(type, payload));
 const filsCommentaires = new FilsCommentaires(pontGrolot, cadre, (type, payload) => postToParent(type, payload));
+const importFeuilles = new ImportFeuilles(pontGrolot, cadre, getReadonlyMode);
 /**
  * Annoncé à l'hôte : l'éditeur affiche son état d'enregistrement, ses vues, la pièce et le module (host:status,
  * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context), garde les listes de
- * validation des feuilles et montre les fils de commentaires de Grolot (host:comments).
+ * validation des feuilles, montre les fils de commentaires de Grolot (host:comments) et ajoute les feuilles d'un
+ * fichier du poste (sheet:import).
  */
 const FONCTIONS = {
   hostBar: true,
@@ -70,6 +73,7 @@ const FONCTIONS = {
   hostComments: true,
   sheetContext: true,
   sheetValidations: true,
+  sheetImport: true,
 };
 
 function getQueryValue(key: string): string | null {
@@ -176,6 +180,16 @@ async function handleOpen(payload: Record<string, any>): Promise<void> {
   await openFile(makeFileFromPayload(payload), readonly);
 }
 
+/** sheet:import : réponse sheet:imported, ou sheet:import:error au message montrable tel quel. */
+async function importerFeuilles(payload: Record<string, any>, id?: string): Promise<void> {
+  try {
+    postToParent('sheet:imported', { feuilles: await importFeuilles.importer(payload) }, id);
+  } catch (error) {
+    const message = error instanceof ErreurImport ? error.message : FICHIER_ILLISIBLE;
+    postToParent('sheet:import:error', { message }, id);
+  }
+}
+
 async function handleMessage(event: MessageEvent): Promise<void> {
   const message = event.data as EmbedMessage;
   if (
@@ -206,6 +220,10 @@ async function handleMessage(event: MessageEvent): Promise<void> {
     }
     if (message.type.startsWith('host:')) {
       barreHote.recevoir(message.type, payload);
+      return;
+    }
+    if ((message.type as string) === 'sheet:import') {
+      await importerFeuilles(payload, message.id);
       return;
     }
     if (message.type.startsWith('sheet:')) {

@@ -15,6 +15,7 @@ import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, feuilles, lireFeuille } from './editeur';
 import { identifiants, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
+import type { ClasseurImport } from './import-feuilles';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
@@ -38,7 +39,7 @@ export interface ReglesFeuilles {
   ligneLiee(wsId: string, position: number): boolean;
 }
 
-export class PontGrolot implements ReglesFeuilles, LocalisationCases {
+export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurImport {
   private ombre = new Ombre();
   private lie = false;
   private silence = false;
@@ -301,6 +302,23 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases {
     const l = enregistree?.lignes.indexOf(ligne) ?? -1;
     const c = enregistree?.colonnes.indexOf(colonne) ?? -1;
     return enregistree && l >= 0 && c >= 0 ? { wsId: enregistree.wsId, ligne: l, colonne: c } : null;
+  }
+
+  estLie(): boolean {
+    return this.lie;
+  }
+
+  idFeuille(wsId: string): string | undefined {
+    return this.lie ? this.ombre.parWs(wsId)?.id : undefined;
+  }
+
+  /** Ouvre la feuille `wsId` comme un clic sur son onglet : sheet:shown part, même si elle était déjà ouverte. */
+  montrer(wsId: string): void {
+    const api = this.win().Asc.editor;
+    const ws = api.wbModel.getWorksheetById?.(wsId);
+    if (!ws) return;
+    if (api.wbModel.getActiveWs() === ws) this.feuilleOuverte();
+    else api.asc_showWorksheet(ws.getIndex());
   }
 
   delier(): void {
