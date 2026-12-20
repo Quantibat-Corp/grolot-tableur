@@ -110,6 +110,14 @@ export async function etudeNeuve(lot: string): Promise<string> {
   return neuve.id;
 }
 
+/**
+ * Ligne de métré synthétique ajoutée à la main : le Métré montre le classeur dès qu'une ligne existe (sans ligne,
+ * la page propose « Générer le métré »).
+ */
+export async function ligneDeMetre(etude: string): Promise<void> {
+  await json('POST', `/metre/etudes/${etude}/article-lines/`, { title: 'Ligne du banc de parité', unit: 'm2' });
+}
+
 export type Piece = { key: string; editor: string };
 
 /** Dépose un fichier comme document de l'étude ; il s'ouvre dans l'éditeur de son format. */

@@ -39,8 +39,8 @@ cellules (calculées par l'éditeur, volets figés et défilement compris), vrai
    pour examiner un écart ;
 7. ne quitte l'éditeur qu'après cette confirmation, même en cas d'échec.
 
-Le classeur Métré et Chiffrage (famille CLA) s'ouvre comme pour l'utilisateur : étude sans métré, bouton
-« Commencer », puis le classeur affiché (l'éditeur chargé d'avance, caché, n'est jamais visé).
+Le classeur Métré et Chiffrage (famille CLA) s'ouvre comme pour l'utilisateur : étude avec une ligne de métré
+ajoutée à la main (sans ligne, la page propose « Générer le métré »), bouton « Commencer », puis le classeur affiché (l'éditeur chargé d'avance, caché, n'est jamais visé).
 
 Limites connues du banc :
 
@@ -334,7 +334,7 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 
 | ID | Comportement attendu | Référence | État | Test |
 |---|---|---|---|---|
-| CLA-01 | Étude sans métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot | CLA-01 |
+| CLA-01 | Étude avec une ligne de métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot | CLA-01 |
 | CLA-02 | Une saisie dans la feuille libre du classeur est enregistrée dans Grolot | Sheets (enregistrement continu) | Grolot | CLA-02 |
 | CLA-03 | Le classeur reste ouvert du Métré au Chiffrage | Grolot | Grolot | CLA-03 |
 | CLA-04 | Une ligne insérée est enregistrée | Sheets | Grolot | CLA-04 |

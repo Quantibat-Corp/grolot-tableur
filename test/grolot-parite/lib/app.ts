@@ -147,8 +147,8 @@ export class AppBureau {
 
   /** Classeur Métré et Chiffrage de l'étude (onglet metre ou chiffrage). */
   async ouvrirClasseur(etude: string, module: 'metre' | 'chiffrage'): Promise<Editeur> {
-    // Étude sans métré : la page montre « Aucun métré » et le classeur, chargé d'avance, reste caché jusqu'à
-    // « Commencer », comme pour l'utilisateur.
+    // L'étude du banc a une ligne de métré : après « Commencer » (onglet pas encore ouvert dans l'entreprise),
+    // la page montre le classeur, chargé d'avance, comme pour l'utilisateur.
     return this.ouvrir(`/espace/etudes/${etude}/${module}`, 'Classeur', /\/classeurs\/[^/]+\/operations\/$/, async () => {
       const commencer = this.page.getByRole('button', { name: 'Commencer', exact: true });
       if (await commencer.isVisible().catch(() => false)) await commencer.click().catch(() => {});

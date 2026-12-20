@@ -23,7 +23,7 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     test.skip(true, 'le classeur ne s’ouvre pas (CLA-01)');
   });
 
-  test('CLA-01 Le classeur s’ouvre sur le Métré après « Commencer », sans boucle ni erreur', async ({
+  test('CLA-01 Le classeur s’ouvre sur le Métré d’une étude commencée, sans boucle ni erreur', async ({
     bureau,
     banc,
   }) => {
