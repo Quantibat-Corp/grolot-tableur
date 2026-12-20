@@ -103,6 +103,8 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     expect(await nombre()).toBe(avant);
 
     await e.frame.locator('#status-btn-addtab').click();
+    // Le champ est vidé à l'ouverture : on attend le dialogue avant de taper.
+    await expect(dialogue.locator('input')).toBeVisible();
     await dialogue.locator('input').fill('MÉTRÉ');
     await expect(dialogue.getByText('Une feuille porte déjà ce nom.')).toBeVisible();
     await expect(dialogue.getByRole('button', { name: 'Ajouter' })).toBeDisabled();
