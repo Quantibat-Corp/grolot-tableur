@@ -7,8 +7,9 @@
 //   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
 //   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets ;
-//   sheet:select { feuille, lignes } -> sheet:selected { lignes } ou sheet:select:error { message } : ouvre la
-//     feuille enregistrée et sélectionne ces lignes entières, sans rien écrire.
+//   sheet:select { feuille, lignes, colonne? } -> sheet:selected { lignes, colonne } ou
+//     sheet:select:error { message } : ouvre la feuille enregistrée et sélectionne ces lignes entières, ou leur case
+//     de la colonne `colonne` si la feuille la connaît (`colonne` rendue, null sinon), sans rien écrire.
 // Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur ;
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
@@ -269,10 +270,16 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   }
 
   /**
-   * Ouvre la feuille enregistrée `id` et sélectionne ses lignes `lignes` entières (identifiants de Grolot ; une plage
-   * par suite de lignes), la première active et à l'écran. Rend les lignes trouvées ; aucune : rien ne bouge.
+   * Ouvre la feuille enregistrée `id` et sélectionne ses lignes `lignes` (identifiants de Grolot ; une plage par suite
+   * de lignes), la première active et à l'écran : lignes entières, ou seulement leur case de la colonne `colonne`
+   * quand la feuille la connaît. Rend les lignes trouvées et la colonne retenue (null : lignes entières) ; aucune
+   * ligne : rien ne bouge.
    */
-  async selectionner(id: string, lignes: unknown[]): Promise<string[]> {
+  async selectionner(
+    id: string,
+    lignes: unknown[],
+    colonne?: unknown,
+  ): Promise<{ lignes: string[]; colonne: string | null }> {
     const feuille = this.lie ? this.ombre.parId(id) : undefined;
     const win = this.win();
     const api = win.Asc.editor;
@@ -284,18 +291,17 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const trouvees = [...new Set(lignes.map(String))].filter((ligne) => feuille.lignes.includes(ligne));
     if (!trouvees.length) throw new Error(AUCUNE_LIGNE);
     const blocs = intervalles(trouvees.map((ligne) => feuille.lignes.indexOf(ligne)));
+    const position = typeof colonne === 'string' ? feuille.colonnes.indexOf(colonne) : -1;
+    const [c1, c2] = position >= 0 ? [position, position] : [0, win.AscCommon.gc_nMaxCol0];
     await this.sansEcho(async () => {
       if (api.wbModel.getActiveWs() !== ws) api.asc_showWorksheet(ws.getIndex());
       // La dernière plage porte la cellule active et le défilement : la première plage y va.
       const plages = [...blocs.slice(1), blocs[0]].map(({ debut, fin }) =>
-        win.AscCommonExcel.Range.prototype.createFromBBox(
-          ws,
-          new win.Asc.Range(0, debut, win.AscCommon.gc_nMaxCol0, fin),
-        ),
+        win.AscCommonExcel.Range.prototype.createFromBBox(ws, new win.Asc.Range(c1, debut, c2, fin)),
       );
       api.wb.getWorksheet().setSelection(plages);
     });
-    return trouvees;
+    return { lignes: trouvees, colonne: position >= 0 ? (colonne as string) : null };
   }
 
   /**
@@ -388,8 +394,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       case 'sheet:select':
         try {
           const lignes = Array.isArray(payload.lignes) ? payload.lignes : [];
-          const trouvees = await this.selectionner(String(payload.feuille || ''), lignes);
-          this.envoyer('sheet:selected', { lignes: trouvees }, id);
+          const selection = await this.selectionner(String(payload.feuille || ''), lignes, payload.colonne);
+          this.envoyer('sheet:selected', selection, id);
         } catch (erreur) {
           this.envoyer('sheet:select:error', { message: erreur instanceof Error ? erreur.message : AUCUNE_LIGNE }, id);
         }

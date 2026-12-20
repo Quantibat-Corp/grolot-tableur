@@ -59,17 +59,48 @@ describe('entrées de l’hôte', () => {
         { separator: true },
       ]),
     ).toEqual([
-      { id: 'a', label: 'Ouvrir dans le repérage', disabled: false, children: null },
+      { id: 'a', label: 'Ouvrir dans le repérage', disabled: false, checked: false, children: null },
       { separator: true },
-      { id: 'b', label: 'Corriger les plans…', disabled: true, children: null },
+      { id: 'b', label: 'Corriger les plans…', disabled: true, checked: false, children: null },
       {
         id: 'c',
         label: 'Ajouter une note',
         disabled: false,
-        children: [{ id: 'c1', label: 'Note générale', disabled: false, children: null }],
+        checked: false,
+        children: [{ id: 'c1', label: 'Note générale', disabled: false, checked: false, children: null }],
       },
     ]);
     expect(lireEntrees(null)).toEqual([]);
+  });
+
+  it('garde la coche d’une entrée, sous-menus compris ; faux par défaut et pour tout ce qui n’est pas true', () => {
+    expect(
+      lireEntrees([
+        {
+          id: 'lot',
+          label: 'Lot',
+          children: [
+            { id: 'lot-02', label: '02 Gros œuvre', checked: true },
+            { id: 'lot-03', label: '03 Charpente', checked: 'true' },
+            { id: 'lot-04', label: '04 Couverture' },
+          ],
+        },
+        { id: 'vue', label: 'Afficher les notas', checked: true, disabled: true },
+      ]),
+    ).toEqual([
+      {
+        id: 'lot',
+        label: 'Lot',
+        disabled: false,
+        checked: false,
+        children: [
+          { id: 'lot-02', label: '02 Gros œuvre', disabled: false, checked: true, children: null },
+          { id: 'lot-03', label: '03 Charpente', disabled: false, checked: false, children: null },
+          { id: 'lot-04', label: '04 Couverture', disabled: false, checked: false, children: null },
+        ],
+      },
+      { id: 'vue', label: 'Afficher les notas', disabled: true, checked: true, children: null },
+    ]);
   });
 });
 
@@ -83,7 +114,7 @@ describe('demandes à l’hôte', () => {
     expect(envoyer).toHaveBeenCalledWith('sheet:context', { requestId: 'ctx-1', ...contexte });
     expect(demandes.repondre({ requestId: 'ctx-9', items: [] })).toBe(false);
     expect(demandes.repondre({ requestId: 'ctx-1', items: [{ id: 'a', label: 'A' }] })).toBe(true);
-    await expect(attente).resolves.toEqual([{ id: 'a', label: 'A', disabled: false, children: null }]);
+    await expect(attente).resolves.toEqual([{ id: 'a', label: 'A', disabled: false, checked: false, children: null }]);
   });
 
   it('sans réponse en 300 ms : liste vide ; une réponse tardive est ignorée', async () => {
@@ -107,12 +138,16 @@ function editeur() {
     value: unknown;
     menu: unknown;
     disabled: boolean;
+    checkable: boolean;
+    checked: boolean;
     ecouteurs: Record<string, ((item: MenuItem) => void)[]> = {};
     constructor(o: any) {
       this.caption = o.caption;
       this.value = o.value;
       this.menu = o.menu;
       this.disabled = Boolean(o.disabled);
+      this.checkable = Boolean(o.checkable);
+      this.checked = Boolean(o.checked);
     }
     on(nom: string, f: (item: MenuItem) => void) {
       (this.ecouteurs[nom] ??= []).push(f);
@@ -126,9 +161,11 @@ function editeur() {
   }
   class Menu {
     items: any[];
+    cls: string | undefined;
     ecouteurs: Record<string, (() => void)[]> = {};
     constructor(o: any = {}) {
       this.items = o.items ?? [];
+      this.cls = o.cls;
     }
     insertItem(index: number, item: any) {
       this.items.splice(index, 0, item);
@@ -245,6 +282,38 @@ describe('menu du clic droit', () => {
     controleur.showPopupMenu(vue.imgMenu);
     expect(ouverts).toEqual([['Couper', 'Copier'], ['Image']]);
     expect(envoyer).not.toHaveBeenCalled();
+  });
+
+  it('entrée cochée : coche de l’éditeur ; ses voisines non cochées dans le même retrait du sous-menu', async () => {
+    const { controleur, vue, ouverts, envoyer, repondre } = installe();
+    controleur.showPopupMenu(vue.ssMenu);
+    repondre([
+      { id: 'notas', label: 'Afficher les notas', checked: true },
+      {
+        id: 'lot',
+        label: 'Lot',
+        children: [
+          { id: 'lot-02', label: '02 Gros œuvre' },
+          { id: 'lot-03', label: '03 Charpente', checked: true },
+        ],
+      },
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ouverts).toEqual([['Afficher les notas', 'Lot', '--', 'Couper', 'Copier']]);
+    const [notas, lot] = vue.ssMenu.items;
+    expect([notas.checkable, notas.checked]).toEqual([true, true]);
+    expect([lot.checkable, lot.checked]).toEqual([false, false]);
+    expect(lot.menu.cls).toBe('shifted-right');
+    expect(lot.menu.items.map((i: any) => [i.caption, i.checkable, i.checked])).toEqual([
+      ['02 Gros œuvre', false, false],
+      ['03 Charpente', true, true],
+    ]);
+    // Une entrée cochée se choisit comme les autres.
+    lot.menu.items[1].cliquer();
+    expect(envoyer).toHaveBeenLastCalledWith('host:action', {
+      id: 'lot-03',
+      context: { feuille: 'metre', lignes: ['l3'], colonnes: ['c2'] },
+    });
   });
 
   it('lecture seule : les entrées de l’hôte en tête du menu de lecture', async () => {

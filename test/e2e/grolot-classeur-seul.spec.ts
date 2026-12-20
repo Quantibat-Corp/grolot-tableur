@@ -19,7 +19,7 @@ const ENTREES_CELLULE = [
     id: 'note',
     label: 'Ajouter une note',
     children: [
-      { id: 'note-generale', label: 'Note générale' },
+      { id: 'note-generale', label: 'Note générale', checked: true },
       { id: 'note-interface', label: 'Interface entre lots' },
     ],
   },
@@ -212,6 +212,29 @@ test.describe('Grolot : classeur seul', () => {
     const ajouter = frame.locator('li', { hasText: 'Ajouter une note' }).filter({ visible: true }).first();
     await ajouter.hover();
     await expect(frame.getByText('Interface entre lots', { exact: true }).filter({ visible: true })).toBeVisible();
+    // Entrée cochée : la coche de l'éditeur devant son libellé ; les libellés du sous-menu restent alignés.
+    const sousMenu = await frame.evaluate(() =>
+      ['Note générale', 'Interface entre lots'].map((libelle) => {
+        const lien = [...document.querySelectorAll<HTMLElement>('.dropdown-menu li > a')].find(
+          (a) => a.textContent?.trim() === libelle && a.offsetParent,
+        )!;
+        const texte = document.createRange();
+        texte.selectNodeContents(lien.lastChild!);
+        const coche = getComputedStyle(lien, '::before');
+        return {
+          libelle,
+          cochee: lien.classList.contains('checked'),
+          coche: coche.content !== 'none' ? [coche.width, coche.height, coche.cssFloat] : null,
+          gauche: Math.round(texte.getBoundingClientRect().left - lien.getBoundingClientRect().left),
+        };
+      }),
+    );
+    const gauche = sousMenu[0].gauche;
+    expect(gauche).toBeGreaterThanOrEqual(16);
+    expect(sousMenu).toEqual([
+      { libelle: 'Note générale', cochee: true, coche: ['16px', '16px', 'left'], gauche },
+      { libelle: 'Interface entre lots', cochee: false, coche: null, gauche },
+    ]);
     await capturer(page, '03-clic-droit-entrees-hote');
     await frame.getByText('Interface entre lots', { exact: true }).filter({ visible: true }).click();
     await expect

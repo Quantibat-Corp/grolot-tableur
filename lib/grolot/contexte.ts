@@ -7,9 +7,10 @@ type Envoi = (type: string, payload?: Record<string, any>) => void;
 
 export const DELAI_CONTEXTE = 300;
 
-/** Entrée de l'hôte pour le menu du clic droit ; `children` ouvre un sous-menu. */
+/** Entrée de l'hôte pour le menu du clic droit ; `checked` la coche, `children` ouvre un sous-menu. */
 export type EntreeContexte =
-  { id: string; label: string; disabled: boolean; children: EntreeContexte[] | null } | { separator: true };
+  | { id: string; label: string; disabled: boolean; checked: boolean; children: EntreeContexte[] | null }
+  | { separator: true };
 
 /** Ce qui est sous le clic droit, en identifiants de Grolot ; null pour ce que Grolot ne connaît pas encore. */
 export type Contexte =
@@ -61,7 +62,13 @@ export function lireEntrees(items: unknown): EntreeContexte[] {
     if (typeof item?.id !== 'string' || typeof item?.label !== 'string') continue;
     const enfants = Array.isArray(item.children) ? lireEntrees(item.children) : null;
     if (enfants && !enfants.length) continue;
-    entrees.push({ id: item.id, label: item.label, disabled: item.disabled === true, children: enfants });
+    entrees.push({
+      id: item.id,
+      label: item.label,
+      disabled: item.disabled === true,
+      checked: item.checked === true,
+      children: enfants,
+    });
   }
   if (entrees.length && 'separator' in entrees[entrees.length - 1]) entrees.pop();
   return entrees;

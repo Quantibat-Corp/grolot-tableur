@@ -7,6 +7,8 @@ export type EntreeMenu =
       id: string;
       label: string;
       disabled?: boolean;
+      /** Infobulle d'une phrase (motif d'une entrée désactivée). */
+      hint?: string;
       /** Entrée de l'élément courant (choix d'une liste) : cochée pour une vue, en gras dans un sélecteur. */
       courante?: boolean;
       /** Nœuds posés avant le libellé (coche, icône). */
@@ -95,6 +97,7 @@ export function ouvrirMenu(
     if (role === 'menuitemradio') item.setAttribute('aria-checked', String(Boolean(entree.courante)));
     if (entree.courante) item.classList.add('courante');
     item.disabled = Boolean(entree.disabled);
+    if (entree.hint) item.title = entree.hint;
     item.append(...(entree.avant ?? []), doc.createTextNode(entree.label));
     item.addEventListener('click', () => {
       if (item.disabled) return;

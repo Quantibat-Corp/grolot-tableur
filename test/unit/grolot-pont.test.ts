@@ -55,7 +55,7 @@ function editeurSelection() {
       },
     },
     AscCommonExcel: {
-      Range: { prototype: { createFromBBox: (_ws: unknown, bbox: any) => [bbox.r1, bbox.r2, bbox.c2] } },
+      Range: { prototype: { createFromBBox: (_ws: unknown, bbox: any) => [bbox.r1, bbox.r2, bbox.c1, bbox.c2] } },
     },
   };
   const p = pont();
@@ -67,12 +67,37 @@ function editeurSelection() {
 describe('PontGrolot.selectionner', () => {
   it('ouvre la feuille, une plage de lignes entières par suite, la première en dernier pour être active', async () => {
     const { p, vue, ouverte } = editeurSelection();
-    expect(await p.selectionner('metre', ['l5', 'x', 'l1', 'l2', 'l5'])).toEqual(['l5', 'l1', 'l2']);
+    expect(await p.selectionner('metre', ['l5', 'x', 'l1', 'l2', 'l5'])).toEqual({
+      lignes: ['l5', 'l1', 'l2'],
+      colonne: null,
+    });
     expect(ouverte()).toBe(true);
     expect(vue.setSelection).toHaveBeenCalledWith([
-      [4, 4, 16383],
-      [0, 1, 16383],
+      [4, 4, 0, 16383],
+      [0, 1, 0, 16383],
     ]);
+  });
+
+  it('colonne connue : la case de cette colonne sur chaque suite de lignes, la première en dernier', async () => {
+    const { p, vue, ouverte } = editeurSelection();
+    expect(await p.selectionner('metre', ['l5', 'l1', 'l2'], 'c2')).toEqual({
+      lignes: ['l5', 'l1', 'l2'],
+      colonne: 'c2',
+    });
+    expect(ouverte()).toBe(true);
+    expect(vue.setSelection).toHaveBeenCalledWith([
+      [4, 4, 1, 1],
+      [0, 1, 1, 1],
+    ]);
+  });
+
+  it('colonne inconnue ou mal formée : lignes entières', async () => {
+    const { p, vue } = editeurSelection();
+    for (const colonne of ['c9', 3, null]) {
+      vue.setSelection.mockClear();
+      expect(await p.selectionner('metre', ['l3'], colonne)).toEqual({ lignes: ['l3'], colonne: null });
+      expect(vue.setSelection).toHaveBeenCalledWith([[2, 2, 0, 16383]]);
+    }
   });
 
   it('aucune ligne connue, feuille inconnue ou classeur non lié : erreur, rien ne bouge', async () => {
@@ -96,9 +121,13 @@ describe('PontGrolot.selectionner', () => {
     vi.spyOn(await import('../../lib/grolot/editeur'), 'cadre').mockReturnValue({} as never);
     await p.recevoir('sheet:select', { feuille: 'metre', lignes: ['l3'] }, 'd1');
     await p.recevoir('sheet:select', { feuille: 'metre', lignes: 'l3' }, 'd2');
+    await p.recevoir('sheet:select', { feuille: 'metre', lignes: ['l3'], colonne: 'c1' }, 'd3');
+    await p.recevoir('sheet:select', { feuille: 'metre', lignes: ['l3'], colonne: 'c9' }, 'd4');
     expect(envoyer.mock.calls).toEqual([
-      ['sheet:selected', { lignes: ['l3'] }, 'd1'],
+      ['sheet:selected', { lignes: ['l3'], colonne: null }, 'd1'],
       ['sheet:select:error', { message: AUCUNE_LIGNE }, 'd2'],
+      ['sheet:selected', { lignes: ['l3'], colonne: 'c1' }, 'd3'],
+      ['sheet:selected', { lignes: ['l3'], colonne: null }, 'd4'],
     ]);
   });
 });

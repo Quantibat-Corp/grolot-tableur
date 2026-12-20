@@ -4,6 +4,8 @@
 // entrées reçues sont posées en tête, suivies d'un séparateur. Hors classeur lié, ou sans entrée, le menu de
 // l'éditeur s'ouvre seul et tout de suite. Un clic ou une touche pendant l'attente l'annule.
 //
+// Une entrée `checked` porte la coche de l'éditeur devant son libellé.
+//
 // Émis : host:action { id, context } au choix d'une entrée, `context` étant ce qui a été envoyé à l'hôte.
 
 import { type Contexte, type DemandesContexte, type EntreeContexte } from './contexte';
@@ -116,6 +118,9 @@ export class MenuContextuel {
     return entrees.map((entree) => {
       if ('separator' in entree) return new win.Common.UI.MenuItem({ caption: '--' });
       const options: Record<string, any> = { caption: entree.label, value: entree.id, disabled: entree.disabled };
+      // Coche dessinée par l'éditeur pour ses propres options cochées, dans le retrait gauche commun à tous les
+      // éléments du menu (`shifted-right` pour les menus de case et les sous-menus) : rien ne se décale.
+      if (entree.checked) Object.assign(options, { checkable: true, checked: true });
       if (entree.children) {
         const sousMenu = new win.Common.UI.Menu({
           cls: 'shifted-right',

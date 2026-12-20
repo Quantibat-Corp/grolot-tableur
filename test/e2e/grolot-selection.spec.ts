@@ -4,8 +4,8 @@ import { expect, test } from './lib/l0';
 
 /**
  * Sélection de lignes demandée par l'hôte (sheet:select) dans l'éditeur réel : feuille ouverte, lignes entières
- * sélectionnées (une plage par suite de lignes), la première active et à l'écran, rien d'écrit ; identifiants inconnus
- * ignorés, aucune ligne connue : rien ne bouge.
+ * sélectionnées (une plage par suite de lignes), ou leur case d'une colonne connue, la première active et à l'écran,
+ * rien d'écrit ; identifiants inconnus ignorés, aucune ligne connue : rien ne bouge.
  */
 const selection = (frame: Frame) =>
   frame.evaluate(() => {
@@ -54,6 +54,28 @@ for (const langue of ['fr-FR', 'en-US']) {
         haut: 0,
       });
       await capturer(page, `12-selection-lignes-${langue}`);
+
+      // Colonne connue : la case de cette colonne sur chaque suite de lignes, la première active ; inconnue : lignes
+      // entières.
+      const cases = await envoyer(page, 'sheet:select', {
+        feuille: 'metre',
+        lignes: ['l4', 'l1', 'l2'],
+        colonne: 'c3',
+      });
+      expect(cases).toMatchObject({ type: 'sheet:selected', payload: { lignes: ['l4', 'l1', 'l2'], colonne: 'c3' } });
+      expect(await selection(frame)).toEqual({
+        feuille: nom,
+        plages: [
+          [3, 3, 2, 2],
+          [0, 1, 2, 2],
+        ],
+        active: [0, 2],
+        haut: 0,
+      });
+      await capturer(page, `13-selection-cases-${langue}`);
+      const sansColonne = await envoyer(page, 'sheet:select', { feuille: 'metre', lignes: ['l2'], colonne: 'c9' });
+      expect(sansColonne).toMatchObject({ type: 'sheet:selected', payload: { lignes: ['l2'], colonne: null } });
+      expect((await selection(frame)).plages).toEqual([[1, 1, 0, 'max']]);
 
       // Aucune ligne connue, ou feuille inconnue : erreur, rien ne bouge.
       const avant = await selection(frame);

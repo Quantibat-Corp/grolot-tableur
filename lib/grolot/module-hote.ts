@@ -16,8 +16,16 @@ export type SelecteurModule = {
   items: { id: string; label: string }[];
   current: string | null;
 };
-export type ActionModule = { id: string; label: string; tone: 'primary' | 'default'; disabled: boolean; busy: boolean };
-export type EntreeModule = { id: string; label: string; disabled: boolean } | { separator: true };
+/** `hint` : infobulle d'une phrase, posée sur le bouton ou l'entrée (motif d'une action désactivée). */
+export type ActionModule = {
+  id: string;
+  label: string;
+  tone: 'primary' | 'default';
+  disabled: boolean;
+  busy: boolean;
+  hint?: string;
+};
+export type EntreeModule = { id: string; label: string; disabled: boolean; hint?: string } | { separator: true };
 export type Module = {
   selectors: SelecteurModule[];
   actions: ActionModule[];
@@ -50,11 +58,14 @@ export function lireModule(payload: unknown): Module | null {
       tone: a.tone === 'primary' ? 'primary' : 'default',
       disabled: a.disabled === true,
       busy: a.busy === true,
+      ...(texte(a.hint) && a.hint ? { hint: a.hint } : {}),
     }));
   const items: EntreeModule[] = (Array.isArray(brut.menu?.items) ? brut.menu.items : [])
     .filter((i: any) => i?.separator === true || (texte(i?.id) && texte(i?.label)))
     .map((i: any) =>
-      i.separator === true ? { separator: true } : { id: i.id, label: i.label, disabled: i.disabled === true },
+      i.separator === true
+        ? { separator: true }
+        : { id: i.id, label: i.label, disabled: i.disabled === true, ...(texte(i.hint) && i.hint ? { hint: i.hint } : {}) },
     );
   const menu =
     brut.menu && texte(brut.menu.label) && items.some((i) => !('separator' in i))
@@ -164,6 +175,7 @@ export class ModuleHote {
     bouton.textContent = action.label;
     bouton.disabled = action.disabled || action.busy;
     bouton.setAttribute('aria-busy', String(action.busy));
+    if (action.hint) bouton.title = action.hint;
     // Le texte du bouton blanc prend la teinte de la barre de l'éditeur, comme l'action d'une pièce.
     if (action.tone === 'primary' && !bouton.disabled) bouton.style.color = teinteBarre(titre);
     bouton.addEventListener('click', () => {

@@ -65,6 +65,25 @@ describe('lireModule', () => {
     });
   });
 
+  it('infobulle : gardée quand elle est un texte non vide', () => {
+    expect(
+      lireModule({
+        actions: [{ id: 'a', label: 'A', disabled: true, hint: '2 cellules en erreur' }, { id: 'b', label: 'B', hint: '' }],
+        menu: { label: 'Menu', items: [{ id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' }, { id: 'n', label: 'N', hint: 3 }] },
+      }),
+    ).toEqual({
+      selectors: [],
+      actions: [
+        { id: 'a', label: 'A', tone: 'default', disabled: true, busy: false, hint: '2 cellules en erreur' },
+        { id: 'b', label: 'B', tone: 'default', disabled: false, busy: false },
+      ],
+      menu: {
+        label: 'Menu',
+        items: [{ id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' }, { id: 'n', label: 'N', disabled: false }],
+      },
+    });
+  });
+
   it('rien à montrer : null ; un menu sans entrée ni libellé ne compte pas', () => {
     expect(lireModule(null)).toBeNull();
     expect(lireModule({ selectors: [], actions: [], menu: null })).toBeNull();
@@ -171,6 +190,18 @@ describe('module de l’hôte dans la rangée du titre', () => {
     principale.click();
     autre.click();
     expect(envoyer).toHaveBeenCalledTimes(1);
+  });
+
+  it('infobulle posée sur l’action et sur l’entrée du « … »', () => {
+    const doc = editeur();
+    new BarreHote(vi.fn()).recevoir('host:module', {
+      ...MODULE,
+      actions: [{ id: 'remplir', label: 'Remplir', tone: 'primary', disabled: true, hint: '2 cellules en erreur' }],
+      menu: { label: 'Autres actions', items: [{ id: 'verrouiller', label: 'Verrouiller', disabled: true, hint: '2 cellules en erreur' }] },
+    });
+    expect(doc.querySelector<HTMLButtonElement>('.action.primary')!.title).toBe('2 cellules en erreur');
+    doc.querySelector<HTMLButtonElement>('#grolot-module .autres')!.click();
+    expect(doc.querySelector<HTMLButtonElement>('#grolot-module-menu button')!.title).toBe('2 cellules en erreur');
   });
 
   it('un nouveau module ferme le menu ouvert ; null et un nouveau fichier retirent tout', () => {

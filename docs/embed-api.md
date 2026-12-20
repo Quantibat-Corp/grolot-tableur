@@ -246,7 +246,7 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `document:set-readonly`     | Set read-only or editable                       |
 | parent → iframe | `document:save`             | Save and return `File`                          |
 | parent → iframe | `document:get-state`        | Query current state                             |
-| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, hostComments: true, sheetContext: true, sheetValidations: true, sheetImport: true, sheetSelect: true }`) |
+| iframe → parent | `document:ready`            | Editor initialised (`{ hostBar: true, hostPiece: true, hostModule: true, hostComments: true, sheetContext: true, sheetValidations: true, sheetImport: true, sheetSelect: true, sheetSelectCell: true, contextChecked: true }`) |
 | iframe → parent | `document:opened`           | Document opened                                 |
 | iframe → parent | `document:readonly-changed` | Read-only state changed                         |
 | iframe → parent | `document:saved`            | Save complete, file returned (with `dirty`)     |
@@ -257,18 +257,18 @@ window.addEventListener('message', (event) => {
 | parent → iframe | `host:status`               | Host save state shown after the file name (`{ state: 'saved' \| 'saving' \| 'waiting' }`) |
 | parent → iframe | `host:views`                | Host views, as a selector in the tab row (`{ items: [{ id, label }], current }`) |
 | parent → iframe | `host:piece`                | Host file state and action, right of the title row (`{ status: { label, tone } \| null, action: { id, label, disabled?, busy? } \| null }`) |
-| parent → iframe | `host:module`               | Host module, right of the title row instead of `host:piece` (`{ selectors: [{ id, label, items: [{ id, label }], current }], actions: [{ id, label, tone: 'primary' \| 'default', disabled?, busy? }], menu: { label, items: [{ id, label, disabled? } \| { separator: true }] } \| null }`, or `null` to remove it) |
+| parent → iframe | `host:module`               | Host module, right of the title row instead of `host:piece` (`{ selectors: [{ id, label, items: [{ id, label }], current }], actions: [{ id, label, tone: 'primary' \| 'default', disabled?, busy?, hint? }], menu: { label, items: [{ id, label, disabled?, hint? } \| { separator: true }] } \| null }`, or `null` to remove it; `hint` is a one-sentence tooltip, such as why an action is disabled) |
 | iframe → parent | `host:action`               | Host action clicked (`{ id: 'retry' }`, the `host:piece` or `host:module` action id, or `{ id, context }` for a context menu entry) |
 | iframe → parent | `host:view`                 | Host view chosen (`{ id }`)                     |
 | iframe → parent | `host:select`               | Module selector item chosen (`{ id: selectorId, value: itemId }`) |
 | iframe → parent | `sheet:context`             | Right-click on a bound workbook (`{ requestId, feuille, lignes, colonnes }`, or `{ requestId, feuille, onglet: true }` on a sheet tab; `null` for an id Grolot does not know yet) |
-| parent → iframe | `host:context-items`        | Entries put at the top of that context menu (`{ requestId, items: [{ id, label, disabled?, children? } \| { separator: true }] }`); after 300 ms without an answer the editor menu opens alone |
+| parent → iframe | `host:context-items`        | Entries put at the top of that context menu (`{ requestId, items: [{ id, label, disabled?, checked?, children? } \| { separator: true }] }`; `checked: true` shows the editor's own check mark before the label, other entries keep the same indent); after 300 ms without an answer the editor menu opens alone |
 | parent → iframe | `host:comments`             | Complete set of Grolot comment threads, shown as editor comments on their cells (`{ fils: [{ id, feuille, ligne, colonne, auteur, date, texte, resolu, reponses: [{ id, auteur, date, texte }] }] }`, Grolot ids; a missing thread is removed, the same set changes nothing) |
 | iframe → parent | `sheet:comment-reply`       | Reply written on a Grolot thread (`{ fil, texte }`), shown at once until the next `host:comments` |
 | iframe → parent | `sheet:comment-resolve`     | Grolot thread resolved or reopened (`{ fil, resolu }`), shown at once until the next `host:comments` |
 | parent → iframe | `sheet:import`              | Add the sheets of a local file after the bound workbook's sheets (`{ bytes: Uint8Array \| ArrayBuffer, fileName }`, `.xlsx`, `.xls` or `.ods`): read by the editor's converter, named as in the file (` (2)`, ` (3)`… when the name is taken, formulas between them follow), sent through `sheet:changes` like sheets the user pasted (`feuille.creer`, then rows, columns and cells), the first one opened (`sheet:shown`); one undo removes them |
 | iframe → parent | `sheet:imported`            | Import done, same `id` (`{ feuilles: [id…] }`, Grolot ids of the added sheets) |
 | iframe → parent | `sheet:import:error`        | Nothing added, same `id` (`{ message }`, in French: `Fichier illisible.`, `Format non pris en charge.`, `Classeur en lecture seule.`, `Classeur protégé.`, `Aucun classeur ouvert.`, `Import interrompu.`) |
-| parent → iframe | `sheet:select`              | Open a bound sheet and select whole rows (`{ feuille, lignes: [id…] }`, Grolot ids; one range per run of rows, the first one active and scrolled into view; unknown ids ignored); nothing is written, no `sheet:shown` echo |
-| iframe → parent | `sheet:selected`            | Selection done, same `id` (`{ lignes: [id…] }`, the rows found) |
+| parent → iframe | `sheet:select`              | Open a bound sheet and select whole rows (`{ feuille, lignes: [id…], colonne? }`, Grolot ids; one range per run of rows, the first one active and scrolled into view; unknown ids ignored); with a `colonne` id the sheet knows, only the cells of that column in those rows (unknown column: whole rows); nothing is written, no `sheet:shown` echo |
+| iframe → parent | `sheet:selected`            | Selection done, same `id` (`{ lignes: [id…], colonne }`, the rows found, and the column selected or `null` for whole rows) |
 | iframe → parent | `sheet:select:error`        | No known row (or unknown sheet): nothing moves, same `id` (`{ message: 'Aucune ligne trouvée.' }`) |
