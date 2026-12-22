@@ -215,6 +215,7 @@ si sa licence l'exige, au `NOTICE`.
 | FOR-09 | Formule vers une autre feuille (`=A2*Chiffrage!B2`) | Excel, Sheets | natif | FOR-09 |
 | FOR-10 | Somme automatique : la plage au-dessus est proposée | Excel, Sheets | natif | FOR-10 |
 | FOR-11 | `ARRONDI` et `MOYENNE` en français | Excel FR, Sheets FR | natif | FOR-11 |
+| FOR-12 | Une formule tapée très vite est validée par Entrée : la liste des fonctions devenue sans objet ne s'ouvre pas | Excel, Sheets | Grolot | FOR-12 (LIS-01 et LIS-02 dans l'éditeur seul) |
 
 ## Formats français (FMT)
 
@@ -358,7 +359,7 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 | CLA-22 | Avec une colonne connue de la feuille, Grolot sélectionne seulement la case de cette colonne sur chaque suite de lignes, la première active et à l'écran ; colonne inconnue : lignes entières | Excel, Sheets (Atteindre une plage nommée de plusieurs zones) | Grolot | CLS-SEL (`test/e2e/grolot-selection.spec.ts`), en français et en anglais ; `PontGrolot.selectionner` (`test/unit/grolot-pont.test.ts`) |
 | CLA-23 | Une entrée de Grolot cochée porte dans le clic droit la coche de l'éditeur devant son libellé ; les entrées non cochées du même menu ou sous-menu gardent le même retrait | Excel, Sheets (option cochée d'un menu) | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) ; entrée cochée (`test/unit/grolot-contexte.test.ts`) |
 | CLA-24 | Un changement venu de Grolot pendant une saisie attend que la case soit refermée : la valeur validée juste avant et la case ouverte sont enregistrées, chacune sur sa ligne ; elle n'est jamais refermée de force ; la sélection suit ses lignes et ses colonnes | Sheets (saisie à plusieurs) | Grolot | SAI-01 à SAI-08 (`test/e2e/grolot-saisie-en-cours.spec.ts`) |
-| CLA-25 | Rouvert, un classeur sans cadre de l'acheteur ne montre et n'enregistre que ses feuilles : la feuille du fichier vide de départ n'y entre jamais, et celle qu'une ancienne version a enregistrée est retirée si rien n'y est écrit | Grolot | Grolot | CLA-25 (REO-01 à REO-04 dans l'éditeur seul) |
+| CLA-25 | Rouvert, un classeur sans cadre de l'acheteur ne montre et n'enregistre que ses feuilles : la feuille du fichier vide de départ n'y entre jamais, et celle qu'une ancienne version a enregistrée est retirée si rien n'y est écrit | Grolot | Grolot | CLA-25 (REO-01 à REO-05 dans l'éditeur seul) |
 
 Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
 `fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun

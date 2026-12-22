@@ -135,4 +135,18 @@ test.describe('Formules et recalcul', () => {
     expect(await e.affiche('E2')).toBe('2,86');
     expect((await banc.relire(e, t0)).feuille().cellules.get('E2')?.formule).toBe('ROUND(AVERAGE(C2:C4)/7,2)');
   });
+
+  test('FOR-12 Une formule tapée très vite est validée par Entrée', async ({ banc }) => {
+    const e = await banc.ouvrir('Frappe rapide', base);
+    const t0 = Date.now();
+    for (let tour = 0; tour < 5; tour++) {
+      for (const ligne of [2, 3, 4]) {
+        await e.cliquer(`D${ligne}`);
+        await e.taper(`=B${ligne}*C${ligne}`, 15);
+        await e.touche('Enter');
+        expect(await e.affiche(`D${ligne}`)).toBe(String([40, 120, 60][ligne - 2]));
+      }
+    }
+    expect((await banc.relire(e, t0)).feuille().cellules.get('D4')?.formule).toBe('B4*C4');
+  });
 });
