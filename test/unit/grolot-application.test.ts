@@ -4,6 +4,7 @@ import {
   cibleAlignement,
   ecritureVers,
   feuilleDecrite,
+  feuilleDeDepartEnregistree,
   type InstantaneFeuille,
 } from '../../lib/grolot/application';
 
@@ -85,5 +86,27 @@ describe('alignement d’un fichier ouvert', () => {
         feuille({ cellules: [{ l: 'l1', c: 'c1', t: 's', v: '', s: { bd: { b: ['thin', '000000'] } } }] }),
       ),
     ).toBe(true);
+  });
+});
+
+describe('feuille de départ d’un fichier vide enregistrée dans Grolot', () => {
+  const vide = feuille({ id: 'depart', nom: 'Sheet1', role: 'libre', lignes: [], colonnes: [], cellules: [] });
+  const metre = feuille({ id: 'metre', nom: 'Métré', role: 'metre' });
+  const trouvee = (...feuilles: InstantaneFeuille[]) => feuilleDeDepartEnregistree({ feuilles }, 'Sheet1')?.id;
+
+  it('se reconnaît à son nom et à son vide', () => {
+    expect(trouvee(vide, metre)).toBe('depart');
+    expect(trouvee({ ...vide, nom: 'Notes' }, metre)).toBeUndefined();
+    expect(trouvee({ ...vide, lignes: metre.lignes }, metre)).toBeUndefined();
+    expect(trouvee({ ...vide, role: 'acheteur' }, metre)).toBeUndefined();
+  });
+
+  it('reste si une formule la cite ou si aucune autre feuille n’est affichée', () => {
+    const cite = feuille({ id: 'metre', nom: 'Métré', cellules: [{ l: 'l1', c: 'c1', t: 'n', v: '0', f: '=sheet1!A1' }] });
+    expect(trouvee(vide, cite)).toBeUndefined();
+    const lie = feuille({ id: 'metre', nom: 'Métré', cellules: [{ l: 'l1', c: 'c1', t: 's', v: 'a', h: '#Sheet1!A1' }] });
+    expect(trouvee(vide, lie)).toBeUndefined();
+    expect(trouvee(vide)).toBeUndefined();
+    expect(trouvee(vide, { ...metre, masquee: true })).toBeUndefined();
   });
 });

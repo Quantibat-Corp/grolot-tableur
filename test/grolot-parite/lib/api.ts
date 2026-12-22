@@ -179,3 +179,14 @@ export async function ecrireParGrolot(
     operations,
   });
 }
+
+/** Ajoute au classeur une feuille vide, si elle n'y est pas déjà : celle où le banc fait ses saisies libres. */
+export async function assurerFeuilleLibre(etude: string, nom: string): Promise<void> {
+  const classeur = await classeurEnregistre(etude);
+  if (!classeur || classeur.feuilles.some((f: any) => f.nom === nom)) return;
+  await json('POST', `/metre/etudes/${etude}/classeurs/${classeur.id}/operations/`, {
+    base_version: classeur.version,
+    origine: 'agent',
+    operations: [{ op: 'feuille.creer', id: crypto.randomUUID(), nom, position: classeur.feuilles.length }],
+  });
+}

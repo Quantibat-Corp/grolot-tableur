@@ -75,16 +75,22 @@ export function editeur(page: Page): Frame {
   return frame;
 }
 
-export async function ouvrir(page: Page): Promise<Frame> {
+/** Fichier vide dont part un classeur sans cadre de l'acheteur. */
+export const FICHIER_VIDE = { fileName: 'Classeur.csv', b64: btoa('\n') };
+
+export async function ouvrir(
+  page: Page,
+  fichier: { fileName: string; b64: string } = { fileName: 'Classeur.xlsx', b64: XLSX_B64 },
+): Promise<Frame> {
   await page.goto('/embed-demo.html');
   await expect(page.locator('#status')).toHaveText('ready', { timeout: 60_000 });
   await hote(page);
-  await page.evaluate(async (b64) => {
+  await page.evaluate(async ({ fileName, b64 }) => {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    await post('document:open-buffer', { fileName: 'Classeur.xlsx', buffer: bytes.buffer, readonly: false });
-  }, XLSX_B64);
+    await post('document:open-buffer', { fileName, buffer: bytes.buffer, readonly: false });
+  }, fichier);
   await expect
     .poll(() => page.evaluate(() => Boolean(window.__ooFrames.readyEditor())), { timeout: 60_000 })
     .toBe(true);

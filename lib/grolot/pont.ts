@@ -55,6 +55,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private lie = false;
   private silence = false;
   private structures: Structure[] = [];
+  /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
+  private depart: string | null = null;
   private sales = new Set<string>();
   private toutSale = false;
   private minuteur: ReturnType<typeof setTimeout> | null = null;
@@ -199,7 +201,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;
       this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
-      ops.push({ op: 'feuille.supprimer', feuille: feuille.id });
+      const op: Operation = { op: 'feuille.supprimer', feuille: feuille.id };
+      if (feuille.wsId === this.depart) op.si_vide = true;
+      ops.push(op);
     }
     presentes.forEach((ws, index) => {
       const wsId = String(ws.getId());
@@ -268,16 +272,17 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.lie = false;
     this.silence = true;
     let aCompleter: string[] = [];
+    this.depart = null;
     try {
-      aCompleter = await aligner(win, this.ombre, instantane);
+      ({ aCompleter, depart: this.depart } = await aligner(win, this.ombre, instantane));
     } finally {
       this.structures = [];
       this.sales.clear();
       this.silence = false;
     }
     this.lie = true;
-    // Mise en forme du fichier que Grolot ne connaît pas encore : envoyée comme un changement.
-    for (const wsId of aCompleter) this.salir(wsId);
+    // Mise en forme du fichier que Grolot ne connaît pas encore, feuille de départ retirée : envoyées comme un changement.
+    for (const wsId of this.depart ? [...aCompleter, this.depart] : aCompleter) this.salir(wsId);
   }
 
   async appliquer(operations: Operation[]): Promise<void> {

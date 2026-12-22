@@ -121,6 +121,24 @@ export function feuilleDecrite(db: InstantaneFeuille): boolean {
   );
 }
 
+/**
+ * Feuille de départ d'un fichier vide, enregistrée dans Grolot par une ancienne réouverture : libre, sans rien dedans,
+ * au nom de cette feuille (`nom`) et citée par aucune formule ni aucun lien. Une feuille affichée reste toujours dans le classeur.
+ */
+export function feuilleDeDepartEnregistree(
+  instantane: Pick<Instantane, 'feuilles'>,
+  nom: string,
+): InstantaneFeuille | undefined {
+  const depart = instantane.feuilles.find((f) => f.nom === nom);
+  if (!depart || (depart.role ?? 'libre') !== 'libre') return undefined;
+  if (depart.lignes.length || depart.colonnes.length || depart.cellules.length) return undefined;
+  const autres = instantane.feuilles.filter((f) => f !== depart);
+  if (!autres.some((f) => !f.masquee)) return undefined;
+  const cherche = nom.toLowerCase();
+  const citee = autres.some((f) => f.cellules.some((c) => `${c.f ?? ''} ${c.h ?? ''}`.toLowerCase().includes(cherche)));
+  return citee ? undefined : depart;
+}
+
 function wsDe(win: any, wsId: string): any {
   return feuilles(win).find((ws) => String(ws.getId()) === wsId);
 }
@@ -302,13 +320,23 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
 /**
  * Aligne le fichier ouvert (fichier de l'acheteur ou classeur vide) sur le classeur enregistré. Rend les
  * feuilles du fichier dont Grolot ne connaît pas encore la mise en forme fine : leur copie garde la mise en forme
- * enregistrée, si bien que le prochain envoi lui transmet celle du fichier.
+ * enregistrée, si bien que le prochain envoi lui transmet celle du fichier. `depart` : feuille de départ d'un fichier
+ * vide que Grolot a enregistrée, retirée ici.
  */
-export async function aligner(win: any, ombre: Ombre, instantane: Instantane): Promise<string[]> {
+export async function aligner(
+  win: any,
+  ombre: Ombre,
+  instantane: Instantane,
+): Promise<{ aCompleter: string[]; depart: string | null }> {
   ombre.feuilles = [];
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
+  const nomActif = actif?.GetName?.();
   const separateur = separateurDecimal(win);
   const nomsDb = new Set(instantane.feuilles.map((f) => f.nom));
+  const ouvertes = feuilles(win);
+  const vide = ouvertes.length === 1 && lireFeuille(ouvertes[0], win).cellules.size === 0;
+  const depart = vide ? feuilleDeDepartEnregistree(instantane, ouvertes[0].getName()) : undefined;
+  let retiree: string | null = null;
   const aCompleter = new Map<string, InstantaneFeuille>();
   await executer(win, (builder) => {
     for (const ws of feuilles(win)) {
@@ -319,6 +347,10 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       if (feuilles(win).some((item) => item.getName() === db.nom)) continue;
       builder.AddSheet(db.nom);
       neuves.add(db.nom);
+    }
+    // Un fichier garde toujours une feuille : la dernière à retirer ne part qu'une fois les feuilles enregistrées posées.
+    for (const ws of feuilles(win)) {
+      if (!nomsDb.has(ws.getName()) && feuilles(win).length > 1) builder.GetSheet(ws.getName()).Delete();
     }
     for (const db of instantane.feuilles) {
       const ws = feuilles(win).find((item) => item.getName() === db.nom);
@@ -369,7 +401,11 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
       const avant = index > 0 ? builder.GetSheet(instantane.feuilles[index - 1].nom) : null;
       if (avant && sheet.GetIndex() !== avant.GetIndex() + 1) sheet.Move(null, avant);
     });
-    actif?.SetActive?.();
+    if (depart) {
+      retiree = ombre.parId(depart.id)!.wsId;
+      builder.GetSheet(depart.nom).Delete();
+    }
+    if (feuilles(win).some((ws) => ws.getName() === nomActif)) actif?.SetActive?.();
   });
   recalculer(win);
   for (const feuille of ombre.feuilles) {
@@ -379,7 +415,7 @@ export async function aligner(win: any, ombre: Ombre, instantane: Instantane): P
     const db = aCompleter.get(feuille.wsId);
     if (db) ombre.reprendreMiseEnForme(feuille, db);
   }
-  return [...aCompleter.keys()];
+  return { aCompleter: [...aCompleter.keys()], depart: retiree };
 }
 
 /**

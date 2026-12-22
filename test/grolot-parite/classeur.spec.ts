@@ -1,12 +1,12 @@
 // Synchronisation du classeur Métré et Chiffrage avec l'API (docs/grolot/parite-tableur.md, famille CLA).
 // Régression couverte : boucle infinie à l'ouverture du classeur (tableur 1.0.13).
 import { expect, test } from './banc';
-import { classeurEnregistre, ecrireParGrolot } from './lib/api';
+import { assurerFeuilleLibre, classeurEnregistre, ecrireParGrolot } from './lib/api';
 
 /** Texte de toutes les cellules enregistrées d'une feuille du classeur. */
-// Les saisies libres se font sur la feuille Sheet1 : Métré et Chiffrage sont tenues par Grolot, qui réécrit
+// Les saisies libres se font sur la feuille Libre, ajoutée par le banc : Métré et Chiffrage sont tenues par Grolot, qui réécrit
 // toute cellule hors de leurs colonnes.
-const LIBRE = 'Sheet1';
+const LIBRE = 'Libre';
 
 const valeurs = (classeur: any, feuille: string): string[] =>
   (classeur?.feuilles ?? [])
@@ -16,9 +16,11 @@ const valeurs = (classeur: any, feuille: string): string[] =>
 test.describe.serial('Classeur Métré et Chiffrage', () => {
   // Les scénarios suivants n'ont de sens que si le classeur s'ouvre (CLA-01).
   let ouvert = false;
-  // oxlint-disable-next-line no-empty-pattern -- Playwright exige la déstructuration des fixtures.
-  test.beforeEach(({}, info) => {
-    if (info.title.startsWith('CLA-01') || ouvert) return;
+  test.beforeEach(async ({ banc }, info) => {
+    if (info.title.startsWith('CLA-01')) return;
+    // CLA-25 regarde les feuilles d'un classeur tel que Grolot le crée.
+    if (ouvert && !info.title.startsWith('CLA-25')) await assurerFeuilleLibre(banc.etude, LIBRE);
+    if (ouvert) return;
     info.annotations.push({ type: 'dépend de CLA-01', description: 'le classeur ne s’ouvre pas' });
     test.skip(true, 'le classeur ne s’ouvre pas (CLA-01)');
   });
@@ -35,6 +37,20 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     expect(nom).toBe('Métré');
     await e.attendreCalme();
     ouvert = true;
+  });
+
+  test('CLA-25 Rouvert, un classeur sans cadre ne montre et n’enregistre que ses feuilles', async ({ bureau, banc }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.attendreCalme();
+    const montrees = await e.frame.evaluate(() => {
+      const api = (window as any).Asc.editor;
+      return Array.from({ length: api.asc_getWorksheetsCount() }, (_, i) => api.asc_getWorksheetName(i));
+    });
+    const enregistrees = (await classeurEnregistre(banc.etude)).feuilles.map((f: any) => f.nom);
+    expect(montrees).toEqual(enregistrees);
+    expect(enregistrees[0]).toBe('Métré');
+    expect(enregistrees).toContain('Chiffrage');
+    expect(enregistrees.every((nom: string) => /^(Métré|Chiffrage|À prévoir)/.test(nom))).toBe(true);
   });
 
   test('CLA-02 Une saisie dans le classeur est enregistrée dans Grolot', async ({ bureau, banc }) => {
