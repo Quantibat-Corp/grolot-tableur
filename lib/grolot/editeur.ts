@@ -161,13 +161,16 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
   return lue;
 }
 
+/** L'éditeur termine une action : rien n'a été écrit. */
+export const EDITEUR_OCCUPE = 'editeur-occupe';
+
 /** Exécute des écritures par l'API de construction et attend que l'affichage soit à jour. */
 export function executer(win: any, fn: (api: any) => void): Promise<void> {
   const api = win.Asc.editor;
   const builder = win.AscBuilder.Cell.Api;
   return new Promise((resolve, reject) => {
     if (api.isLongAction?.() || api.canRunBuilderScript?.() === false) {
-      reject(new Error('editeur-occupe'));
+      reject(new Error(EDITEUR_OCCUPE));
       return;
     }
     api._beforeEvalCommand();

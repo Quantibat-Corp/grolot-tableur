@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { AUCUNE_LIGNE, PontGrolot } from '../../lib/grolot/pont';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AUCUNE_LIGNE, PontGrolot, SAISIE_EN_COURS } from '../../lib/grolot/pont';
 
 /** Pont lié dont la copie connaît une feuille de trois lignes et deux colonnes. */
 function pont(structures: unknown[] = []) {
@@ -129,5 +129,57 @@ describe('PontGrolot.selectionner', () => {
       ['sheet:selected', { lignes: ['l3'], colonne: 'c1' }, 'd3'],
       ['sheet:selected', { lignes: ['l3'], colonne: null }, 'd4'],
     ]);
+  });
+});
+
+describe('PontGrolot, saisie en cours', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  function occupe() {
+    vi.useFakeTimers();
+    const editor: any = { isCellEdited: true, asc_closeCellEditor: vi.fn() };
+    const p = pont() as any;
+    p.win = () => ({ Asc: { editor } });
+    return { p, editor };
+  }
+
+  it('attend la fin de la saisie puis envoie ce qui est dû', async () => {
+    const { p, editor } = occupe();
+    const attente = p.saisieTerminee();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(p.vider).not.toHaveBeenCalled();
+    editor.isCellEdited = false;
+    await vi.advanceTimersByTimeAsync(100);
+    await attente;
+    expect(p.vider).toHaveBeenCalledOnce();
+  });
+
+  it('refuse au bout d’une minute, sans jamais refermer la case', async () => {
+    const { p, editor } = occupe();
+    const refus = expect(p.saisieTerminee()).rejects.toThrow(SAISIE_EN_COURS);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await refus;
+    expect(p.vider).not.toHaveBeenCalled();
+    expect(editor.asc_closeCellEditor).not.toHaveBeenCalled();
+  });
+
+  it.each([SAISIE_EN_COURS, 'editeur-occupe'])('dit à Grolot de renouveler sa demande : %s', async (motif) => {
+    const p = pont() as any;
+    p.envoyer = vi.fn();
+    await p.repondre('sheet:applied', () => Promise.reject(new Error(motif)), 'x');
+    expect(p.envoyer).toHaveBeenCalledExactlyOnceWith('sheet:busy:error', { message: SAISIE_EN_COURS }, 'x');
+    await expect(p.repondre('sheet:applied', () => Promise.reject(new Error('autre')), 'x')).rejects.toThrow('autre');
+  });
+
+  it('garde dû ce qui n’a pas pu partir avant une demande de Grolot', async () => {
+    vi.useFakeTimers();
+    const p = pont([{ type: 'lignes+', ws: 'ws1', position: 0, nombre: 1 }]) as any;
+    p.sales.add('ws1');
+    await p.sansEcho(async () => p.salir('ws2'));
+    expect(p.structures).toHaveLength(1);
+    expect([...p.sales]).toEqual(['ws1']);
+    p.vider.mockClear();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(p.vider).toHaveBeenCalledOnce();
   });
 });

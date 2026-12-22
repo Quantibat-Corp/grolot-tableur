@@ -4,7 +4,9 @@
 //   sheet:snapshot -> sheet:snapshot-ready { feuilles } : contenu du fichier ouvert, pour créer le classeur ;
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
-//   sheet:flush -> sheet:flushed : envoie tout de suite les changements en attente ;
+//     attend qu'aucune case ne soit en cours de saisie ;
+//   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
+//     la case en cours de saisie refermée ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
 //   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets ;
 //   sheet:select { feuille, lignes, colonne? } -> sheet:selected { lignes, colonne } ou
@@ -15,7 +17,7 @@
 
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
-import { cadre, feuilles, lireFeuille } from './editeur';
+import { cadre, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
@@ -26,6 +28,10 @@ type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 export const AUCUNE_LIGNE = 'Aucune ligne trouvée.';
 
 const DELAI = 400;
+/** Attente d'une case en cours de saisie, jamais refermée de force. Au-delà, Grolot renouvelle sa demande ; moins que l'attente de la page hôte (120 s). */
+const LIMITE_SAISIE = 60_000;
+const SONDE_SAISIE = 50;
+export const SAISIE_EN_COURS = 'Une saisie est en cours.';
 /** Attente du classeur : `document:opened` part avant la fin du chargement du fichier par l'éditeur. */
 const ATTENTE_CLASSEUR = 90_000;
 const SONDE_CLASSEUR = 100;
@@ -139,7 +145,10 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const regles = [...this.attenuees]
       .map((id) => this.ombre.parId(id)?.nom)
       .filter((nom): nom is string => !!nom)
-      .map((nom) => `#statusbar_bottom li[data-label="${echapper(nom)}"]:not(.active) > span { color: #8a8a8a !important; }`);
+      .map(
+        (nom) =>
+          `#statusbar_bottom li[data-label="${echapper(nom)}"]:not(.active) > span { color: #8a8a8a !important; }`,
+      );
     style.textContent = regles.join('\n');
   }
 
@@ -157,13 +166,29 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.minuteur = setTimeout(() => this.vider(), DELAI);
   }
 
+  /** Une case est en cours de saisie, ou l'éditeur termine une action : le modèle ne se lit ni ne s'écrit. */
+  private occupe(win: any): boolean {
+    return Boolean(win.Asc.editor.isLongAction?.() || win.Asc.editor.isCellEdited);
+  }
+
+  /** Attend la fin de la saisie en cours, puis envoie tout ce qui a été saisi. */
+  private async saisieTerminee(): Promise<void> {
+    const win = this.win();
+    const limite = Date.now() + LIMITE_SAISIE;
+    while (this.occupe(win)) {
+      if (Date.now() > limite) throw new Error(SAISIE_EN_COURS);
+      await new Promise((fin) => setTimeout(fin, SONDE_SAISIE));
+    }
+    this.vider();
+  }
+
   /** Calcule et envoie les changements faits dans l'éditeur depuis le dernier envoi. */
   vider(): void {
     if (this.minuteur) clearTimeout(this.minuteur);
     this.minuteur = null;
     if (!this.lie || this.silence) return;
     const win = this.win();
-    if (win.Asc.editor.isLongAction?.() || win.Asc.editor.isCellEdited) {
+    if (this.occupe(win)) {
       this.minuteur = setTimeout(() => this.vider(), DELAI);
       return;
     }
@@ -201,17 +226,21 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     }
   }
 
+  /** Joue une demande de Grolot sans la lui renvoyer. Ce que `vider` n'a pas pu envoyer (case ouverte) reste dû. */
   private async sansEcho<T>(fn: () => Promise<T>): Promise<T> {
     this.vider();
     this.silence = true;
     try {
       return await fn();
     } finally {
-      this.structures = [];
-      this.sales.clear();
-      this.toutSale = false;
       this.silence = false;
+      if (this.minuteur) clearTimeout(this.minuteur);
+      this.minuteur = this.enAttente() ? setTimeout(() => this.vider(), DELAI) : null;
     }
+  }
+
+  private enAttente(): boolean {
+    return this.toutSale || this.structures.length > 0 || this.sales.size > 0;
   }
 
   instantane(): Record<string, any> {
@@ -252,6 +281,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   }
 
   async appliquer(operations: Operation[]): Promise<void> {
+    if (!this.lie) return;
+    await this.saisieTerminee();
     if (!this.lie) return;
     const win = this.win();
     await this.sansEcho(() => appliquer(win, this.ombre, operations));
@@ -368,6 +399,17 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.sales.clear();
   }
 
+  /** Répond `type` une fois `demande` faite, ou `sheet:busy:error` si une saisie ou une action de l'éditeur dure. */
+  private async repondre(type: string, demande: () => Promise<void>, id?: string): Promise<void> {
+    try {
+      await demande();
+      this.envoyer(type, {}, id);
+    } catch (erreur) {
+      if (!(erreur instanceof Error) || ![SAISIE_EN_COURS, EDITEUR_OCCUPE].includes(erreur.message)) throw erreur;
+      this.envoyer('sheet:busy:error', { message: SAISIE_EN_COURS }, id);
+    }
+  }
+
   async recevoir(type: string, payload: Record<string, any>, id?: string): Promise<boolean> {
     if (type.startsWith('sheet:')) await classeurCharge();
     switch (type) {
@@ -380,8 +422,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         this.envoyer('sheet:bound', { version: payload.instantane?.version }, id);
         return true;
       case 'sheet:apply':
-        await this.appliquer((payload.operations || []) as Operation[]);
-        this.envoyer('sheet:applied', {}, id);
+        await this.repondre('sheet:applied', () => this.appliquer((payload.operations || []) as Operation[]), id);
         return true;
       case 'sheet:activate':
         this.envoyer('sheet:activated', { active: await this.activer(String(payload.feuille || '')) }, id);
@@ -401,8 +442,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         }
         return true;
       case 'sheet:flush':
-        this.vider();
-        this.envoyer('sheet:flushed', {}, id);
+        await this.repondre('sheet:flushed', async () => (payload.attendre ? this.saisieTerminee() : this.vider()), id);
         return true;
       default:
         return false;

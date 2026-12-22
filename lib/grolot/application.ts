@@ -24,6 +24,7 @@ import {
   type Role,
   type ValidationDb,
 } from './ombre';
+import { type Deplacement, suivreLaSelection } from './selection';
 import { poserValidations } from './validations';
 
 type Lien = { type: string; id: string } | null;
@@ -162,15 +163,39 @@ function suivreLien(feuille: FeuilleOmbre, ligne: string, op: Record<string, any
   else feuille.liees.delete(ligne);
 }
 
+/** Nom le plus long d'une feuille. */
+const NOM_MAX = 31;
+
+/**
+ * Laisse `nom` à la feuille `id` venue de Grolot, où chaque nom est unique : une feuille nommée pareil ici n'a donc pas
+ * encore ce nom chez Grolot. Elle prend le premier numéro libre, comme Grolot le fera en l'enregistrant.
+ */
+function libererNom(builder: any, ombre: Ombre, nom: string, id: string): void {
+  const nommee = (cherche: string) => ombre.feuilles.find((f) => f.nom.toLowerCase() === cherche.toLowerCase());
+  const autre = nommee(nom);
+  if (!autre || autre.id === id) return;
+  for (let numero = 2; ; numero += 1) {
+    const suffixe = ` (${numero})`;
+    const libre = nom.slice(0, NOM_MAX - suffixe.length) + suffixe;
+    if (nommee(libre)) continue;
+    builder.GetSheet(autre.nom).SetName(libre);
+    autre.nom = libre;
+    return;
+  }
+}
+
 /** Applique des opérations de Grolot ; la copie fantôme suit sans rien émettre. */
 export async function appliquer(win: any, ombre: Ombre, operations: Operation[]): Promise<void> {
   const touchees = new Set<FeuilleOmbre>();
+  const deplacements: Deplacement[] = [];
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
   const separateur = separateurDecimal(win);
   await executer(win, (builder) => {
     for (const op of operations) {
       if (op.op === 'feuille.creer') {
+        if (ombre.parId(op.id)) continue;
         const nom = String(op.nom);
+        libererNom(builder, ombre, nom, op.id);
         builder.AddSheet(nom);
         const ws = feuilles(win).find((item) => item.getName() === nom);
         const feuille = feuilleVide(op.id, String(ws.getId()), nom, (op.role as Role) || 'libre');
@@ -184,6 +209,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
         case 'feuille.modifier': {
           if (!feuille || !sheet) break;
           if (op.nom) {
+            libererNom(builder, ombre, op.nom, feuille.id);
             sheet.SetName(op.nom);
             feuille.nom = op.nom;
           }
@@ -206,8 +232,14 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           if (!feuille || !sheet) break;
           const axe = op.op.startsWith('lignes') ? 'lignes' : 'colonnes';
           const liste = feuille[axe];
-          if (op.position < liste.length) inserer(sheet, axe, op.position, op.ids.length);
-          liste.splice(Math.min(op.position, liste.length), 0, ...op.ids);
+          // Une demande renouvelée ne réinsère pas ce qui est déjà là.
+          const ids = op.ids.filter((id: string) => !liste.includes(id));
+          if (!ids.length) break;
+          if (op.position < liste.length) {
+            inserer(sheet, axe, op.position, ids.length);
+            deplacements.push({ wsId: feuille.wsId, axe, position: op.position, nombre: ids.length });
+          }
+          liste.splice(Math.min(op.position, liste.length), 0, ...ids);
           touchees.add(feuille);
           break;
         }
@@ -221,6 +253,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
             .sort((a: number, b: number) => b - a);
           for (const p of positions) {
             supprimer(sheet, axe, p);
+            deplacements.push({ wsId: feuille.wsId, axe, position: p, nombre: -1 });
             feuille[axe].splice(p, 1);
           }
           for (const id of op.ids) feuille.liees.delete(id);
@@ -258,6 +291,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
     }
     actif?.SetActive?.();
   });
+  suivreLaSelection(win, deplacements);
   recalculer(win);
   for (const feuille of touchees) {
     const ws = wsDe(win, feuille.wsId);
