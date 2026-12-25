@@ -17,6 +17,7 @@ import { installAboutSourceNotice } from './guards/about-source';
 import { installBadImageUrlGuard } from './guards/bad-image-url';
 import { installX2tWorkerProxy } from './guards/x2t-worker';
 import { installAssistantFocusGuard } from './guards/assistant-focus';
+import { installNumericUserId } from './guards/numeric-user-id';
 
 /**
  * Same-origin preparation of the editor iframe, applied from onAppReady and
@@ -67,6 +68,7 @@ export function prepareEditorIframe(): boolean {
       installOpenFailureGuard(win);
       injectLocalChromeCss(doc);
       const assistantFocusGuarded = installAssistantFocusGuard(win);
+      const userIdNumbered = installNumericUserId(win);
 
       const sharedWorkerShadowed = shadowSharedWorker(win);
       const fetchFontsGuarded = installFetchFontsGuard(win);
@@ -96,6 +98,7 @@ export function prepareEditorIframe(): boolean {
         x2tWorkerProxied &&
         wasmBinaryHandled &&
         assistantFocusGuarded &&
+        userIdNumbered &&
         // Font acceleration also attaches the NeedStyles clamp once
         // DrawingDocument exists; stopping the poll before that leaves open
         // on the unclamped path (NeedStyles 15 forever).

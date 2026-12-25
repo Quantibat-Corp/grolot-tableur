@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test';
-import { capturer, editeur, envoyer, lier, ouvrir, recus, viderRecus } from './lib/grolot-hote';
+import { capturer, editeur, envoyer, FICHIER_VIDE, lier, ouvrir, point, recus, viderRecus } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
 
 /**
@@ -275,3 +275,35 @@ for (const langue of ['fr-FR', 'en-US']) {
     });
   });
 }
+
+test('CLS-NOTE : la note d’une feuille ajoutée par Grolot s’ouvre au survol et dans le panneau', async ({ page }) => {
+  test.setTimeout(120_000);
+  const frame = await ouvrir(page, FICHIER_VIDE);
+  // Le classeur Métré et Chiffrage part d'un fichier vide : ses feuilles sont toutes ajoutées après l'ouverture.
+  const chiffrage = {
+    id: 'chiffrage',
+    nom: 'Chiffrage',
+    position: 0,
+    masquee: false,
+    role: 'chiffrage',
+    lignes: [0, 1, 2].map((p) => ({ id: `l${p}`, p, ps: p, h: null, m: false })),
+    colonnes: [0, 1, 2].map((p) => ({ id: `c${p}`, p, ps: p, w: null, m: false })),
+    cellules: [{ l: 'l2', c: 'c1', t: 'n', v: '9.5', n: NOTE }],
+  };
+  await envoyer(page, 'sheet:bind', { instantane: { id: 'classeur', version: 1, feuilles: [chiffrage] } });
+  await page.waitForTimeout(1500);
+
+  const panneau = await frame.evaluate(() =>
+    (window as any).SSE.getController('Common.Controllers.Comments').collection.map((c: any) => [
+      c.get('username'),
+      c.get('comment'),
+    ]),
+  );
+  expect(panneau).toEqual([['Note', NOTE]]);
+
+  const { x, y } = await point(page, frame, 2, 1);
+  await page.mouse.move(x + 150, y + 90);
+  await page.mouse.move(x, y, { steps: 12 });
+  await expect(frame.getByText(NOTE).first()).toBeVisible();
+  await capturer(page, '10-note-au-survol');
+});

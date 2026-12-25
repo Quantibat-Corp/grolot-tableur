@@ -8,6 +8,16 @@ import { cle } from './editeur';
 /** Au-delà, un lien posé sur une très grande plage n'est lu que sur ses premières cellules. */
 const CELLULES_MAX_PAR_LIEN = 10_000;
 
+/** Grolot ne garde d'une note que son texte : la bulle dit « Note », jamais un auteur qu'on ne connaît pas. */
+const AUTEUR_D_UNE_NOTE = 'Note';
+
+/** Auteur montré sur ce que l'utilisateur vient d'écrire, à la place du nom générique de l'éditeur. */
+const AUTEUR_EN_COURS = 'Vous';
+
+export function nommerUtilisateur(win: any): void {
+  win?.AscCommon?.UserInfoParser?.setCurrentName?.(AUTEUR_EN_COURS);
+}
+
 /** Notes de la feuille par position `ligne:colonne`. */
 export function lireNotes(ws: any): Map<string, string> {
   const notes = new Map<string, string>();
@@ -51,7 +61,7 @@ export function poserNote(win: any, ws: any, ligne: number, colonne: number, tex
   if (!texte) return;
   const note = new win.Asc.asc_CCommentData();
   note.asc_putText(texte);
-  note.asc_putUserName(win.Asc.editor.User?.asc_getUserName?.() ?? '');
+  note.asc_putUserName(AUTEUR_D_UNE_NOTE);
   note.asc_putCol(colonne);
   note.asc_putRow(ligne);
   note.asc_putDocumentFlag(false);
