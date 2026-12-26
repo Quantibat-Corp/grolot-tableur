@@ -1,6 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
-import { envoyer, lier, ouvrir, point, recus } from './lib/grolot-hote';
+import { editeur, enregistrer, envoyer, lier, lierA, lire, ouvrir, point, recus, viderRecus } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
+import { buildXlsx } from './lib/ooxml';
 
 /**
  * Changement venu de Grolot pendant une saisie : la valeur validée juste avant part toujours, la case ouverte garde
@@ -151,5 +152,77 @@ test.describe('Grolot : changement reçu pendant une saisie', () => {
     const avant = await rang();
     await envoyer(page, 'sheet:apply', INSERTION);
     expect(await rang()).toBe(avant + 1);
+  });
+
+  test('SAI-09 : un autre classeur ouvert pendant une saisie se lie aussitôt et envoie ses saisies', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await saisir(page, frame);
+    const abandonnee = envoyer(page, 'sheet:apply', INSERTION);
+    await page.waitForTimeout(300);
+    const rows = [['Désignation'], ['Sols']];
+    const bytes = [...buildXlsx({ rows })];
+    await page.evaluate(
+      (contenu) => (window as any).__envoyer('document:open', { fileName: 'B.xlsx', bytes: new Uint8Array(contenu) }),
+      bytes,
+    );
+    const debut = Date.now();
+    const feuilles = await enregistrer(page);
+    expect((await lierA(page, feuilles)).type).toBe('sheet:bound');
+    expect(((await abandonnee) as any).type).toBe('sheet:busy:error');
+    expect(Date.now() - debut).toBeLessThan(20_000);
+    await viderRecus(page);
+    const neuve = editeur(page);
+    const p = await point(page, neuve, 1, 0);
+    await page.mouse.click(p.x, p.y);
+    await page.keyboard.type('Parquet');
+    await page.keyboard.press('Enter');
+    const [l, c] = [feuilles[0].lignes[1].id, feuilles[0].colonnes[0].id];
+    await expect.poll(() => ecrites(page)).toEqual({ [`${l}:${c}`]: 'Parquet' });
+    expect((await lire(neuve, 'A1:A2')).flat()).toEqual(['Désignation', 'Parquet']);
+  });
+
+  test('SAI-10 : une ligne insérée pendant le chargement d’une police neuve part à Grolot', async ({ page }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await viderRecus(page);
+    // Le geste de l'utilisateur dès que l'éditeur rend la main après avoir demandé la police.
+    await frame.evaluate(() => {
+      const { Asc, AscCommon } = window as any;
+      const chargeur = AscCommon.g_font_loader;
+      const geste = () => {
+        for (const [nom, methode] of Object.entries(demandes)) chargeur[nom] = methode;
+        Asc.editor.wb.getWorksheet().setSelection(new Asc.Range(0, 2, AscCommon.gc_nMaxCol0, 2));
+        Asc.editor.asc_insertCells(Asc.c_oAscInsertOptions.InsertRows);
+      };
+      const demandes: Record<string, any> = {};
+      for (const nom of ['LoadFonts', 'LoadDocumentFonts2']) {
+        const methode = chargeur[nom];
+        demandes[nom] = methode;
+        chargeur[nom] = function (this: any, polices: any, ...reste: unknown[]) {
+          const neuve = JSON.stringify(polices, (cle, valeur) =>
+            cle === '' || typeof valeur !== 'object' ? valeur : valeur?.name,
+          );
+          methode.call(this, polices, ...reste);
+          if (neuve.includes('Georgia')) setTimeout(geste, 5);
+        };
+      }
+    });
+    const cellules = [{ l: 'l2', c: 'c2', t: 's', v: 'Murs', s: { fn: 'Georgia' } }];
+    const reponse = await envoyer(page, 'sheet:apply', {
+      operations: [{ op: 'cellules.ecrire', feuille: 'metre', cellules }],
+    });
+    expect((reponse as any).type).toBe('sheet:applied');
+    await expect
+      .poll(async () =>
+        (await recus(page, 'sheet:changes'))
+          .flatMap((m) => m.payload.operations)
+          .filter((op) => op.op === 'lignes.inserer')
+          .map(({ position }) => position),
+      )
+      .toEqual([2]);
+    expect(await colonneD(frame)).toEqual(['Lot', 'Lot 1 – Peinture', '', 'Lot 1 – Peinture', 'Lot 2 – Sols']);
   });
 });

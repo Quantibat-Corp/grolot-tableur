@@ -1,9 +1,16 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
 import { intervalles } from './contexte';
-import { absorberFeuilles, ecrireFeuilles, EcriturePerdue, voisinesGardees, wsDe } from './controle-ecriture';
+import {
+  absorberFeuilles,
+  ecrireFeuilles,
+  EcriturePerdue,
+  voisinesGardees,
+  wsDe,
+  type Ecrite,
+} from './controle-ecriture';
 import { poserFusions, poserNiveau, poserTaille, poserVolets } from './disposition';
-import { ecrireCellules, feuilles, type CelluleEcrite, type Ecriture, type FeuilleLue } from './editeur';
+import { cle, ecrireCellules, feuilles, type CelluleEcrite, type Ecriture } from './editeur';
 import { poserMatricielles } from './matrices';
 import { inserer, supprimer } from './mouvements';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
@@ -58,22 +65,22 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     deplacements: [],
     supprimees: [],
     demandees: new Set(),
+    cases: new Map(),
     ecran: new OrdreEcran(ombre, signales),
   };
-  const { touchees, deplacements, supprimees, ecran } = suivi;
+  const { touchees, deplacements, supprimees, demandees, ecran } = suivi;
+  const cases = operations.every(({ op }) => op === 'cellules.ecrire') ? suivi.cases : undefined;
   const avant = new Map(ombre.feuilles.map((feuille) => [feuille, feuille.cellules]));
-  let ecrites = new Map<FeuilleOmbre, FeuilleLue>();
+  let ecrites = new Map<FeuilleOmbre, Ecrite>();
   let gardees = true;
   try {
-    ecrites = await ecrireFeuilles(win, touchees, (builder) => {
+    const ecriture = (builder: any) => {
       const actif = builder.GetActiveSheet?.();
       ecrire(win, builder, ombre, operations, suivi);
       actif?.SetActive?.();
-    });
+    };
+    ecrites = await ecrireFeuilles(win, touchees, ecriture, cases);
   } finally {
-    // Dans l'ordre des lignes d'après l'écriture, avant de reporter ce que l'éditeur aurait défait.
-    for (const [feuille, ecrite] of ecrites)
-      if (!voisinesGardees(avant.get(feuille) ?? new Map(), ecrite, feuille, suivi.demandees)) gardees = false;
     for (const { feuille, index } of supprimees.reverse()) {
       if (!wsDe(win, feuille.wsId)) continue;
       ombre.feuilles.splice(index, 0, feuille);
@@ -85,7 +92,9 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
       if (gardees) suivreLaSelection(win, deplacements);
       win.Asc.editor.wb.drawWS();
     }
-    if (!absorberFeuilles(win, ombre, touchees, ecrites)) gardees = false;
+    if (!absorberFeuilles(win, ombre, touchees, ecrites, cases)) gardees = false;
+    for (const feuille of touchees)
+      if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
   }
   if (!gardees) throw new EcriturePerdue();
 }
@@ -97,6 +106,8 @@ type Suivi = {
   supprimees: { feuille: FeuilleOmbre; index: number }[];
   /** Cases écrites, par leurs identifiants. */
   demandees: Set<string>;
+  /** Les mêmes, par leur place : juste tant qu'aucune ligne ni colonne ne bouge. */
+  cases: Map<FeuilleOmbre, Set<string>>;
   ecran: OrdreEcran;
 };
 
@@ -130,7 +141,7 @@ function ecrire(
   builder: any,
   ombre: Ombre,
   operations: Operation[],
-  { touchees, deplacements, supprimees, demandees, ecran }: Suivi,
+  { touchees, deplacements, supprimees, demandees, cases, ecran }: Suivi,
 ): void {
   const matricielles = new Matricielles();
   for (const op of operations) {
@@ -229,6 +240,8 @@ function ecrire(
           demandees.add(ident(cellule.l, cellule.c));
           ecritures.push({ ligne, colonne, cellule: depuisDb(cellule) });
         }
+        const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
+        cases.set(feuille, new Set([...(cases.get(feuille) ?? []), ...places]));
         matricielles.ecrire(win, sheet, feuille, ecritures);
         touchees.add(feuille);
         break;

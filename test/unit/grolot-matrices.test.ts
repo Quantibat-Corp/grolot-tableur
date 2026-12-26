@@ -9,10 +9,12 @@ const win = {
     },
     parserFormula: class {
       constructor(private formule: string) {}
+      outStack = [];
       parse() {
         return !this.formule.includes('FOO');
       }
     },
+    cElementType: { name: 10, name3D: 15 },
   },
 };
 const ecriture = (f?: string, m?: string, ligne = 0, colonne = 0) => ({
@@ -64,5 +66,38 @@ describe('formules matricielles', () => {
       ecriture('=FOO(', '2x1'),
     ];
     expect(matricielles(win, null, [...autres, ...choisies])).toEqual(choisies);
+  });
+
+  /** Feuille dont les cases, par « ligne:colonne », contiennent une valeur ou une formule. */
+  const feuille = (cases: Record<string, string> = {}) => ({
+    _getCellNoEmpty: (ligne: number, colonne: number, suite: (cell: unknown) => void) => {
+      const contenu = cases[`${ligne}:${colonne}`];
+      const formule = contenu?.startsWith('=');
+      suite(
+        contenu === undefined
+          ? null
+          : { isFormula: () => formule, getFormula: () => contenu.slice(1), getValueWithoutFormat: () => contenu },
+      );
+    },
+  });
+
+  it('retrouve la première case quel que soit l’ordre d’arrivée, dans l’ordre de la feuille', () => {
+    const f = '=_xlfn.SEQUENCE(A2)';
+    const tete = ecriture(f, '3x1d', 1, 1);
+    const suites = [ecriture(f, undefined, 2, 1), ecriture(f, undefined, 3, 1)];
+    const autre = ecriture('=_xlfn.UNIQUE(A1:A3)', undefined, 0, 4);
+    expect(matricielles(win, feuille(), [...suites, tete, autre])).toEqual([autre, tete]);
+  });
+
+  it('une étendue fixe s’arrête au contenu d’une autre case, écrite ou déjà là', () => {
+    const f = '=A1:A4*2';
+    const etendue = (ecritures: ReturnType<typeof ecriture>[], cases = {}) =>
+      matricielles(win, feuille(cases), ecritures).map(({ cellule }) => cellule.m);
+    const prix = { ligne: 3, colonne: 1, cellule: { t: 'n' as const, v: '120', f: undefined, m: undefined } };
+    expect(etendue([ecriture(f, '4x1', 0, 1)])).toEqual(['4x1']);
+    expect(etendue([prix, ecriture(f, '4x1', 0, 1)])).toEqual(['3x1']);
+    expect(etendue([ecriture(f, '4x1', 0, 1)], { '1:1': f, '2:1': '999' })).toEqual(['2x1']);
+    expect(etendue([ecriture(f, '2x3', 0, 1)], { '0:3': '=B1' })).toEqual(['2x2']);
+    expect(etendue([ecriture(f, '4x1d', 0, 1)], { '1:1': '999' })).toEqual(['4x1d']);
   });
 });

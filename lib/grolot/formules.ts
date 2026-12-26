@@ -41,24 +41,37 @@ export function enAnglais<T>(win: any, action: () => T): T {
   }
 }
 
-/** L'éditeur sait-il lire cette formule ? Sinon il l'ignore, et ouvre une fenêtre d'erreur devant l'utilisateur. */
-export function formuleLisible(win: any, ws: any, formule: string): boolean {
-  const { parserFormula: Formule, ParseResult } = win.AscCommonExcel;
+/** Formule enregistrée par Grolot, avec la valeur qu'elle donnait. */
+export type FormuleEnregistree = { f: string; v?: string };
+
+const NOM_INCONNU = '#NAME?';
+
+/**
+ * L'éditeur sait-il lire cette formule ? Sinon il l'ignore, et ouvre une fenêtre d'erreur devant l'utilisateur. Un nom
+ * défini dans le fichier d'origine manque quand le classeur s'ouvre sans lui : la formule rendrait une erreur, ou un
+ * nombre faux, à la place de la valeur enregistrée.
+ */
+export function formuleLisible(win: any, ws: any, { f, v }: FormuleEnregistree): boolean {
+  const { parserFormula: Formule, ParseResult, cElementType } = win.AscCommonExcel;
   const { FrmlWrongFunctionName, FrmlParenthesesCorrectCount } = win.Asc.c_oAscError.ID;
   return enAnglais(win, () => {
     const lecture = new ParseResult();
-    if (new Formule(formule.slice(1), null, ws).parse(false, false, lecture)) return true;
+    const formule = new Formule(f.slice(1), null, ws);
+    if (formule.parse(false, false, lecture)) {
+      const noms = [cElementType.name, cElementType.name3D];
+      return v === NOM_INCONNU || !formule.outStack.some((e: any) => noms.includes(e?.type) && !e.getDefName());
+    }
     // Fonction inconnue (#NOM?) ou parenthèse manquante : il la garde.
     return [FrmlWrongFunctionName, FrmlParenthesesCorrectCount].includes(lecture.error);
   });
 }
 
 /** Pose une formule en anglais, même dans une case au format Texte, où une saisie resterait du texte. */
-export function poserFormule(win: any, range: any, formule: string): boolean {
+export function poserFormule(win: any, range: any, formule: FormuleEnregistree): boolean {
   // Déjà là : un lien vers un autre classeur se garde, mais ne se relit pas.
-  if (memeFormule(`=${range.getFormula()}`, formule)) return true;
+  if (memeFormule(`=${range.getFormula()}`, formule.f)) return true;
   if (!formuleLisible(win, range.worksheet, formule)) return false;
-  enAnglais(win, () => range.setValue(formule, undefined, true));
+  enAnglais(win, () => range.setValue(formule.f, undefined, true));
   return true;
 }
 

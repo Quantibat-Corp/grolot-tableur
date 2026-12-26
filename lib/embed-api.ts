@@ -16,6 +16,7 @@ import { InsertionGrille } from './grolot/insertion';
 import { CommandesTableur } from './grolot/commandes';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
 import { installerRecalculEtendues } from './grolot/recalcul-etendues';
+import { installerRecalculTableaux } from './grolot/recalcul-tableaux';
 import { nommerUtilisateur } from './grolot/annotations';
 import { installerPoignee } from './grolot/poignee';
 import { cadre } from './grolot/editeur';
@@ -370,6 +371,7 @@ export function initEmbedApi(): void {
     nommerUtilisateur(cadre());
     installerFormulesPartageesDesQuePret(cadre);
     installerRecalculEtendues(cadre());
+    installerRecalculTableaux(cadre());
   });
 
   window.addEventListener('load', () => {

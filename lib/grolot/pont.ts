@@ -23,9 +23,11 @@ import { appliquer } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, ecarterCasesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
+import { Ecritures } from './ecritures';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
+import { chargerPolices } from './polices';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 
@@ -59,12 +61,7 @@ export interface ReglesFeuilles {
 export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurImport {
   private ombre = new Ombre();
   private lie = false;
-  /** Demandes de Grolot en train d'écrire ou de sélectionner : rien n'en est renvoyé. */
-  private silences = 0;
-  /** Lignes et colonnes déplacées par l'écriture de Grolot en cours ; null hors écriture. */
-  private signales: Structure[] | null = null;
-  /** Écritures de Grolot, jouées une par une. */
-  private derniere: Promise<unknown> = Promise.resolve();
+  private ecritures = new Ecritures();
   private structures: Structure[] = [];
   /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
   private depart: string | null = null;
@@ -86,6 +83,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
 
   /** Accroches sur le modèle : insertions et suppressions de lignes et de colonnes, toute écriture. */
   private accrocher(win: any): void {
+    if (this.fenetre) this.delier();
     this.fenetre = win;
     const signalerStructure = (evenement: Structure) => this.structure(evenement);
     const signalerEcriture = (wsId: string | null) => this.salir(wsId);
@@ -137,7 +135,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
 
   private feuilleOuverte(): void {
     this.griser();
-    if (!this.lie || this.silences) return;
+    if (this.muet()) return;
     const api = this.fenetre?.Asc?.editor;
     const ws = api?.wbModel?.getActiveWs?.();
     const feuille = ws ? this.ombre.parWs(String(ws.getId())) : undefined;
@@ -166,17 +164,22 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   }
 
   private structure(evenement: Structure): void {
-    if (this.signales) {
-      this.signales.push(evenement);
+    if (this.ecritures.signales) {
+      this.ecritures.signales.push(evenement);
       return;
     }
-    if (!this.lie || this.silences) return;
+    if (this.muet()) return;
     this.structures.push(evenement);
     this.salir(evenement.ws);
   }
 
+  /** Rien à renvoyer à Grolot : hors classeur lié, ou pendant une de ses écritures. */
+  private muet(): boolean {
+    return !this.lie || this.ecritures.silences > 0;
+  }
+
   private salir(wsId: string | null): void {
-    if (!this.lie || this.silences) return;
+    if (this.muet()) return;
     if (wsId) this.sales.add(wsId);
     else this.toutSale = true;
     if (this.minuteur) clearTimeout(this.minuteur);
@@ -188,12 +191,13 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     return Boolean(win.Asc.editor.isLongAction?.() || win.Asc.editor.isCellEdited);
   }
 
-  /** Attend la fin de la saisie en cours, puis envoie tout ce qui a été saisi. */
+  /** Attend la fin de la saisie en cours, puis envoie tout ce qui a été saisi ; un autre document ouvert l'abandonne. */
   private async saisieTerminee(): Promise<void> {
     const win = this.win();
+    const { ecritures } = this;
     const limite = Date.now() + LIMITE_SAISIE;
     while (this.occupe(win)) {
-      if (Date.now() > limite) throw new Error(SAISIE_EN_COURS);
+      if (Date.now() > limite || this.ecritures !== ecritures) throw new Error(SAISIE_EN_COURS);
       await new Promise((fin) => setTimeout(fin, SONDE_SAISIE));
     }
     this.vider();
@@ -203,7 +207,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   vider(): void {
     if (this.minuteur) clearTimeout(this.minuteur);
     this.minuteur = null;
-    if (!this.lie || this.silences) return;
+    if (this.muet()) return;
     const win = this.win();
     if (this.occupe(win)) {
       this.minuteur = setTimeout(() => this.vider(), DELAI);
@@ -248,11 +252,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   /** Joue une demande de Grolot sans la lui renvoyer. Ce que `vider` n'a pas pu envoyer (case ouverte) reste dû. */
   private async sansEcho<T>(fn: () => Promise<T>): Promise<T> {
     this.vider();
-    this.silences += 1;
     try {
-      return await fn();
+      return await this.ecritures.enSilence(fn);
     } finally {
-      this.silences -= 1;
       if (this.minuteur) clearTimeout(this.minuteur);
       this.minuteur = this.enAttente() ? setTimeout(() => this.vider(), DELAI) : null;
     }
@@ -283,46 +285,52 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     return Boolean(id && feuille?.liees.has(id));
   }
 
-  /** Joue une écriture de Grolot une fois la précédente finie, même en erreur. */
-  private aSonTour<T>(ecriture: () => Promise<T>): Promise<T> {
-    const tour = this.derniere.then(ecriture, ecriture);
-    this.derniere = tour.catch(() => undefined);
-    return tour;
-  }
-
-  lier(instantane: Instantane): Promise<void> {
-    return this.aSonTour(() => this.alignerEcran(instantane));
-  }
-
-  private async alignerEcran(instantane: Instantane): Promise<void> {
+  async lier(instantane: Instantane): Promise<void> {
     const win = this.win();
+    const { ecritures } = this;
+    return ecritures.aSonTour(async () => {
+      await chargerPolices(
+        win,
+        instantane.feuilles.flatMap(({ cellules }) => cellules),
+      );
+      if (this.ecritures !== ecritures) throw new Error(NON_LIE);
+      await this.alignerEcran(win, instantane);
+    });
+  }
+
+  private async alignerEcran(win: any, instantane: Instantane): Promise<void> {
+    const { ombre, ecritures } = this;
     this.lie = false;
-    this.silences += 1;
-    let aCompleter: string[] = [];
-    this.depart = null;
-    try {
-      ({ aCompleter, depart: this.depart } = await aligner(win, this.ombre, instantane));
-    } finally {
-      this.structures = [];
-      this.sales.clear();
-      this.silences -= 1;
-    }
+    const { aCompleter, depart } = await ecritures
+      .enSilence(() => aligner(win, ombre, instantane))
+      .finally(() => {
+        if (this.ecritures !== ecritures) return;
+        this.structures = [];
+        this.sales.clear();
+      });
+    if (this.ecritures !== ecritures) throw new Error(NON_LIE);
+    this.depart = depart;
     this.lie = true;
     // Mise en forme du fichier que Grolot ne connaît pas encore, feuille de départ retirée : envoyées comme un changement.
-    for (const wsId of this.depart ? [...aCompleter, this.depart] : aCompleter) this.salir(wsId);
+    for (const wsId of depart ? [...aCompleter, depart] : aCompleter) this.salir(wsId);
   }
 
-  appliquer(operations: Operation[]): Promise<void> {
-    return this.aSonTour(async () => {
-      if (this.lie) await this.saisieTerminee();
-      if (!this.lie) throw new Error(NON_LIE);
-      const win = this.win();
+  async appliquer(operations: Operation[]): Promise<void> {
+    const win = this.win();
+    const { ecritures } = this;
+    return ecritures.aSonTour(async () => {
+      await chargerPolices(
+        win,
+        operations.flatMap((op) => op.cellules ?? []),
+      );
+      if (this.ecritures === ecritures && this.lie) await this.saisieTerminee();
+      if (this.ecritures !== ecritures || !this.lie) throw new Error(NON_LIE);
       const signales: Structure[] = [];
-      this.signales = signales;
+      ecritures.signales = signales;
       try {
         await this.sansEcho(() => appliquer(win, this.ombre, operations, signales));
       } finally {
-        this.signales = null;
+        ecritures.signales = null;
       }
     });
   }
@@ -434,8 +442,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   delier(): void {
     this.lie = false;
     this.ombre = new Ombre();
+    this.ecritures = new Ecritures();
+    this.depart = null;
     this.structures = [];
     this.sales.clear();
+    this.toutSale = false;
   }
 
   /** Répond `type` une fois `demande` faite, ou `sheet:busy:error` si une saisie ou une action de l'éditeur dure. */

@@ -13,20 +13,39 @@ class Range {
 /**
  * Moteur réduit : `resultats` donne la hauteur demandée par la formule à chaque passage du calcul ; `journal` garde les
  * plages signalées aux formules qui les lisent, « calcul » à chaque passage ; `videes`, les cases vidées avec l'étendue
- * que la formule portait alors, celle que garde l'historique ; `oubliees`, les formules retirées de la liste des gênées.
+ * que la formule portait alors, celle que garde l'historique ; `oubliees`, les formules retirées de la liste des gênées ;
+ * `reposees`, les feuilles où le moteur les repose, avec les siennes.
  */
 function moteur(resultats: number[], { libre = true } = {}) {
   const journal: string[] = [];
   const videes: string[] = [];
   const oubliees: string[] = [];
+  const reposees: string[] = [];
+  let gestion: { ws: any; auPassage?: () => void };
+  class Gestion {
+    auPassage?: () => void;
+    constructor(public ws: any) {}
+    isAutoExpandBBox() {
+      return libre;
+    }
+    getDynamicRangeByFormula(saisie: any) {
+      return saisie.resultat ?? null;
+    }
+    recalculateVolatileArrays() {
+      const siennes = Object.keys(this.ws.workbook.dependencyFormulas.getVolatileArrays());
+      reposees.push(`${this.ws.getId()} : ${siennes}`);
+      this.auPassage?.();
+    }
+  }
   const cellule: any = { getFormulaParsed: () => cellule.formule, setIsDirty: () => journal.push('à recalculer') };
   const ws: any = {
     getId: () => 'f',
-    dynamicArrayManager: { isAutoExpandBBox: () => libre },
     _getCellNoEmpty: (_r: number, _c: number, suite: (c: any) => void) => suite(cellule),
     _getCell: (r: number, _c: number, suite: (c: any) => void) =>
       suite({ setValue: () => videes.push(`${r} sous ${cellule.formule.ref.r1}:${cellule.formule.ref.r2}`) }),
   };
+  gestion = new Gestion(ws);
+  ws.dynamicArrayManager = gestion;
   class parserFormula {
     ws = ws;
     parent = { nCol: 1, nRow: 1 };
@@ -44,6 +63,9 @@ function moteur(resultats: number[], { libre = true } = {}) {
     getListenerId() {
       return 'g';
     }
+    getDynamicRef() {
+      return this.ref;
+    }
     /** Comme le moteur : rien si la formule tient dans une case. */
     _checkAndHandleDynamicArraySizeChange(etendue: Range) {
       if (etendue.r1 === etendue.r2) return;
@@ -55,10 +77,19 @@ function moteur(resultats: number[], { libre = true } = {}) {
   cellule.formule = formule;
   class DependencyGraph {
     verrou = false;
+    wb = { bUndoChanges: false, bRedoChanges: false };
+    genees: Record<string, any> = {};
+    getVolatileArrays() {
+      return this.genees;
+    }
+    addToVolatileArrays(formule: any) {
+      this.genees[formule.getListenerId()] = formule;
+    }
     isLockRecal() {
       return this.verrou;
     }
     endListeningVolatileArray(id: string) {
+      delete this.genees[id];
       oubliees.push(id);
     }
     addToChangedRange(feuille: string, p: Range) {
@@ -75,12 +106,19 @@ function moteur(resultats: number[], { libre = true } = {}) {
       fin?.();
     }
   }
+  class Workbook {
+    checkRemoveMetadataByCmIndex(): unknown {
+      return 'retirée';
+    }
+  }
+  const graphe = new DependencyGraph();
+  ws.workbook = { dependencyFormulas: graphe, getWorksheetById: (id: string) => (id === 'f' ? ws : null) };
   const win = {
-    Asc: { Range },
+    Asc: { Range, editor: { wbModel: { aWorksheets: [ws] } } },
     AscCommon: { gc_nMaxRow0: 99, gc_nMaxCol0: 9 },
-    AscCommonExcel: { parserFormula, DependencyGraph, cElementType: { array: 'array' } },
+    AscCommonExcel: { parserFormula, DependencyGraph, Workbook, cElementType: { array: 'array' } },
   };
-  return { win, graphe: new DependencyGraph(), formule, cellule, journal, videes, oubliees };
+  return { win, graphe, formule, cellule, ws, gestion, journal, videes, oubliees, reposees };
 }
 
 describe('installerRecalculEtendues', () => {
@@ -136,6 +174,56 @@ describe('installerRecalculEtendues', () => {
     cellule.formule = {};
     graphe.calcTree();
     expect([formule.vm, oubliees]).toEqual([1, ['g']]);
+  });
+
+  it('repose chaque formule gênée dans sa feuille, jamais dans celle de la saisie', () => {
+    const { win, graphe, formule, ws, gestion, reposees, oubliees } = moteur([]);
+    installerRecalculEtendues(win);
+    const autre = { getId: () => 'autre', workbook: ws.workbook };
+    const saisie = Object.assign(Object.create(Object.getPrototypeOf(gestion)), { ws: autre });
+    graphe.addToVolatileArrays(formule);
+    const retiree = Object.assign(Object.create(formule), { ws: autre, getListenerId: () => 'r' });
+    graphe.addToVolatileArrays(retiree);
+    saisie.recalculateVolatileArrays();
+    expect([reposees, oubliees]).toEqual([['f : g'], ['r']]);
+    expect(Object.keys(graphe.getVolatileArrays())).toEqual(['g']);
+  });
+
+  it('étend une formule gênée dès que son résultat tient, pas pendant une annulation', () => {
+    const { win, graphe, formule, gestion, journal, reposees } = moteur([]);
+    installerRecalculEtendues(win);
+    formule.setVm(1);
+    Object.assign(formule, { aca: true, ca: true });
+    gestion.auPassage = () => Object.assign(formule, { aca: false, ca: false, ref: new Range(1, 1, 1, 2) });
+    journal.length = 0;
+    graphe.wb.bUndoChanges = true;
+    graphe.calcTree();
+    expect(reposees).toEqual([]);
+    graphe.wb.bUndoChanges = false;
+    graphe.calcTree();
+    expect(reposees).toEqual(['f : g']);
+    expect(journal.slice(-2)).toEqual(['f 1:2', 'calcul']);
+  });
+
+  it('garde dynamique une formule saisie quand son résultat tient dans sa case', () => {
+    const { win, gestion } = moteur([]);
+    installerRecalculEtendues(win);
+    const saisie = (noms: (string | null)[], extra = {}) =>
+      (gestion as any).getDynamicRangeByFormula({
+        parent: { nCol: 4, nRow: 2 },
+        isParsed: true,
+        outStack: noms.map((name) => name && { name }),
+        ...extra,
+      });
+    expect(saisie(['FILTER', null, 'IFERROR'])).toEqual(new Range(4, 2, 4, 2));
+    expect(saisie(['FILTER'], { resultat: 'la sienne' })).toBe('la sienne');
+    expect([saisie(['SUM']), saisie([null]), saisie(['FILTER'], { isParsed: false })]).toEqual([null, null, null]);
+  });
+
+  it('garde la description partagée des formules dynamiques', () => {
+    const { win } = moteur([]);
+    installerRecalculEtendues(win);
+    expect(new win.AscCommonExcel.Workbook().checkRemoveMetadataByCmIndex()).toBeNull();
   });
 
   it('s’arrête même si deux formules se répondent sans fin', () => {

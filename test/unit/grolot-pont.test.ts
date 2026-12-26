@@ -154,6 +154,15 @@ describe('PontGrolot, saisie en cours', () => {
     expect(p.vider).toHaveBeenCalledOnce();
   });
 
+  it('abandonne dès qu’un autre document s’ouvre', async () => {
+    const { p } = occupe();
+    const refus = expect(p.saisieTerminee()).rejects.toThrow(SAISIE_EN_COURS);
+    p.delier();
+    await vi.advanceTimersByTimeAsync(300);
+    await refus;
+    expect(p.vider).not.toHaveBeenCalled();
+  });
+
   it('refuse au bout d’une minute, sans jamais refermer la case', async () => {
     const { p, editor } = occupe();
     const refus = expect(p.saisieTerminee()).rejects.toThrow(SAISIE_EN_COURS);
@@ -187,28 +196,56 @@ describe('PontGrolot, saisie en cours', () => {
 describe('PontGrolot, écritures de Grolot', () => {
   it('refuse une demande quand le classeur n’est pas lié, au lieu de la dire faite', async () => {
     const p = pont() as any;
+    p.win = () => ({});
     p.delier();
     p.saisieTerminee = vi.fn();
     await expect(p.appliquer([])).rejects.toThrow(NON_LIE);
     expect(p.saisieTerminee).not.toHaveBeenCalled();
   });
 
-  it('joue les écritures une par une, une erreur ne retient pas la suivante', async () => {
+  it('une écriture d’un document fermé ne retient ni ne fait taire celles du suivant', async () => {
     const p = pont() as any;
-    const ordre: string[] = [];
-    const ecrire = (nom: string, erreur = false) =>
-      p.aSonTour(async () => {
-        ordre.push(`${nom} commence`);
-        await Promise.resolve();
-        ordre.push(`${nom} finit`);
-        if (erreur) throw new Error(nom);
-      });
-    const premiere = ecrire('a', true);
-    const seconde = ecrire('b');
-    await expect(premiere).rejects.toThrow('a');
-    await seconde;
-    expect(ordre).toEqual(['a commence', 'a finit', 'b commence', 'b finit']);
+    p.win = () => ({});
+    p.saisieTerminee = vi.fn(() => new Promise(() => {}));
+    void p.appliquer([]);
+    await vi.waitFor(() => expect(p.saisieTerminee).toHaveBeenCalled());
+    void p.ecritures.enSilence(() => new Promise(() => {}));
+    const { ecritures } = p;
+    p.delier();
+    expect(p.ecritures).not.toBe(ecritures);
+    await expect(p.appliquer([])).rejects.toThrow(NON_LIE);
+    p.lie = true;
+    p.salir('ws1');
+    expect([...p.sales]).toEqual(['ws1']);
+    clearTimeout(p.minuteur);
   });
+
+  it.each(['lier', 'appliquer'])(
+    '%s : charge les polices avant d’écrire, jamais dans un document fermé',
+    async (geste) => {
+      const cellules = [{ l: 'l1', c: 'c1', s: { fn: 'Georgia' } }];
+      const [instantane, operations] = [{ feuilles: [{ cellules }] }, [{ op: 'cellules.ecrire', cellules }]];
+      const charges: (() => void)[] = [];
+      const LoadFonts = vi.fn((_noms: string[], fin: () => void) => void charges.push(fin));
+      const p = pont() as any;
+      p.win = () => ({ AscCommon: { g_font_loader: { LoadFonts } } });
+      const ecrire = (p.alignerEcran = p.sansEcho = vi.fn(async () => {}));
+      p.saisieTerminee = vi.fn(async () => {});
+      const demander = () => (geste === 'lier' ? p.lier(instantane) : p.appliquer(operations));
+      const faite = demander();
+      await vi.waitFor(() => expect(LoadFonts).toHaveBeenCalledOnce());
+      expect(ecrire).not.toHaveBeenCalled();
+      charges[0]();
+      await faite;
+      expect(ecrire).toHaveBeenCalledOnce();
+      const refus = expect(demander()).rejects.toThrow(NON_LIE);
+      await vi.waitFor(() => expect(LoadFonts).toHaveBeenCalledTimes(2));
+      p.delier();
+      charges[1]();
+      await refus;
+      expect(ecrire).toHaveBeenCalledOnce();
+    },
+  );
 
   it('ne renvoie rien tant qu’une autre demande écrit encore', async () => {
     const p = pont() as any;

@@ -255,6 +255,8 @@ export function buildXlsx(opts: {
   protect?: 'sheet' | 'workbook';
   /** Turns the rows into an Excel table without filter buttons, the first one its header. */
   table?: boolean;
+  /** Defined names of the workbook and the range each one stands for. */
+  names?: Record<string, string>;
   /** Coloured cells without content, after the values, on these rows (1-based) up to this column. */
   blanks?: { rows: number[]; cols: number };
 }): Uint8Array {
@@ -354,7 +356,13 @@ export function buildXlsx(opts: {
         (opts.protect === 'workbook' ? '<workbookProtection lockStructure="1"/>' : '') +
         '<sheets><sheet name="Frozen" sheetId="1" r:id="rId1"/>' +
         others.map(({ name, n }) => `<sheet name="${esc(name)}" sheetId="${n}" r:id="rId${n + 10}"/>`).join('') +
-        '</sheets></workbook>',
+        '</sheets>' +
+        (opts.names
+          ? `<definedNames>${Object.entries(opts.names)
+              .map(([name, ref]) => `<definedName name="${name}">${esc(ref)}</definedName>`)
+              .join('')}</definedNames>`
+          : '') +
+        '</workbook>',
     },
     {
       name: 'xl/_rels/workbook.xml.rels',

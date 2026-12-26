@@ -1,7 +1,20 @@
 import type { Frame, Page } from '@playwright/test';
-import { appliquer, envoyees, envoyer, lire, ouvrirLie, recus, viderRecus, type Feuille } from './lib/grolot-hote';
+import {
+  appliquer,
+  enregistrer,
+  envoyees,
+  envoyer,
+  FICHIER_VIDE,
+  lierA,
+  lire,
+  ouvrir,
+  ouvrirLie,
+  recus,
+  viderRecus,
+  type Feuille,
+} from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
-import { buildXlsx } from './lib/ooxml';
+import { buildXlsx, type XlsxCell } from './lib/ooxml';
 
 /**
  * Lignes et colonnes insérées ou retirées par Grolot : tout ce qui tient à une case la suit, comme lors du même geste
@@ -131,5 +144,73 @@ test.describe('Grolot : lignes et colonnes insérées ou retirées', () => {
     const types = await page.evaluate(() => (window as any).__recus.map((m: any) => m.type));
     expect(types.filter((type: string) => type.startsWith('sheet:comment'))).toEqual([]);
     expect(await recus(page, 'sheet:changes')).toEqual([]);
+  });
+
+  /** `=A2:A4*2` (ou `=SEQUENCE(A7)`) en B2:B4, un prix en B5 et une formule qui le lit en B6. */
+  async function traversee(page: Page, dynamique: boolean) {
+    const double = { f: 'A2:A4*2', v: 20, array: 'B2:B4' };
+    const rows: XlsxCell[][] = [
+      ['Quantité', 'Double'],
+      [10, dynamique ? '' : double],
+      [20, dynamique ? '' : 40],
+      [30, dynamique ? '' : 60],
+      ['Prix', 999],
+      ['Suite', { f: 'B5+1', v: 1000 }],
+      [3, ''],
+    ];
+    const ouvert = await ouvrirLie(page, buildXlsx({ rows }));
+    if (dynamique) {
+      const [l, c] = [ouvert.feuille.lignes[1].id, ouvert.feuille.colonnes[1].id];
+      const cellules = [{ l, c, t: 'n', v: '', f: '=_xlfn.SEQUENCE(A7)' }];
+      expect(await appliquer(page, [{ op: 'cellules.ecrire', feuille: ouvert.feuille.id, cellules }])).toBe(
+        'sheet:applied',
+      );
+    }
+    return ouvert;
+  }
+
+  for (const [nom, dynamique, demande, attendu] of [
+    [
+      'une ligne ajoutée au milieu',
+      false,
+      (f) => inserer(f, 'lignes', 3, 'n1'),
+      ['20', '40', '0', '60', '999', '1000'],
+    ],
+    ['la première ligne retirée', false, (f) => retirer(f, 'lignes', 1), ['40', '60', '999', '1000', '', '']],
+    ['une ligne du milieu retirée', false, (f) => retirer(f, 'lignes', 2), ['20', '60', '999', '1000', '', '']],
+    ['la dernière ligne retirée', false, (f) => retirer(f, 'lignes', 3), ['20', '40', '999', '1000', '', '']],
+    ['toutes ses lignes retirées', false, (f) => retirer(f, 'lignes', 1, 2, 3), ['999', '1000', '', '', '', '']],
+    ['dynamique, une ligne ajoutée', true, (f) => inserer(f, 'lignes', 3, 'n1'), ['1', '2', '3', '', '999', '1000']],
+    ['dynamique, une ligne retirée', true, (f) => retirer(f, 'lignes', 2), ['#SPILL!', '', '999', '1000', '', '']],
+    ['dynamique, la première retirée', true, (f) => retirer(f, 'lignes', 1), ['', '', '999', '1000', '', '']],
+  ] as [string, boolean, (feuille: Feuille) => object, string[]][])
+    test(`MOU-04 : une formule sur plusieurs cases garde les siennes, ${nom}`, async ({ page }) => {
+      const { frame, feuille } = await traversee(page, dynamique);
+      expect(await appliquer(page, [demande(feuille)])).toBe('sheet:applied');
+      expect((await lire(frame, 'B2:B7')).flat()).toEqual(attendu);
+      expect(await envoyees(page)).toEqual([]);
+      const neuves = await enregistrer(page, true);
+      const vide = await ouvrir(page, FICHIER_VIDE);
+      expect((await lierA(page, neuves)).type).toBe('sheet:bound');
+      expect((await lire(vide, 'B2:B7')).flat()).toEqual(attendu);
+    });
+
+  test('MOU-05 : les lignes et colonnes figées restent les mêmes', async ({ page }) => {
+    const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: LIGNES, freeze: { rows: 2, cols: 1 } }));
+    const figees = () =>
+      frame.evaluate(() => {
+        const coin = (window as any).Asc.editor.wbModel.getActiveWs().sheetViews[0].pane?.topLeftFrozenCell;
+        return coin ? [coin.getRow0(), coin.getCol0()] : [0, 0];
+      });
+    for (const [demande, attendu] of [
+      [inserer(feuille, 'lignes', 1, 'n1', 'n2'), [4, 1]],
+      [inserer(feuille, 'colonnes', 0, 'k1'), [4, 2]],
+      [inserer(feuille, 'lignes', 4, 'n3'), [4, 2]],
+      [{ op: 'lignes.supprimer', feuille: feuille.id, ids: ['n1', 'n2', feuille.lignes[1].id, 'n3'] }, [1, 2]],
+    ] as const) {
+      expect(await appliquer(page, [demande])).toBe('sheet:applied');
+      expect(await figees()).toEqual(attendu);
+    }
+    expect(await envoyees(page)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ecarterCasesVides, ecrireCellule, lireFeuille } from '../../lib/grolot/editeur';
-import { enAnglais, memeFormule } from '../../lib/grolot/formules';
+import { enAnglais, formuleLisible, memeFormule } from '../../lib/grolot/formules';
 
 /** Contenu posé dans le modèle, tel que l'éditeur le reçoit : saisi, ou donné avec son type. */
 class CCellValue {
@@ -14,7 +14,7 @@ class UndoRedoData_CellValueData {
     public value: unknown,
   ) {}
 }
-/** Lecture d'une formule : `FOO(` est illisible, `INCONNUE` une fonction inconnue. */
+/** Lecture d'une formule : `FOO(` est illisible, `INCONNUE` une fonction inconnue, `Taux` et `Absent` des noms définis. */
 class ParseResult {
   error: unknown = null;
 }
@@ -25,8 +25,13 @@ class parserFormula {
     if (this.formule.startsWith('INCONNUE')) resultat.error = 'fonction';
     return resultat.error === null;
   }
+  get outStack() {
+    const noms = this.formule.match(/Taux|Absent/g) ?? [];
+    return [null, 1, ...noms.map((nom) => ({ type: 10, getDefName: () => (nom === 'Taux' ? { ref: 'A1' } : null) }))];
+  }
 }
-const MODELE = { CCellValue, UndoRedoData_CellValueData, ParseResult, parserFormula };
+const cElementType = { name: 10, name3D: 15 };
+const MODELE = { CCellValue, UndoRedoData_CellValueData, ParseResult, parserFormula, cElementType };
 const ERREURS = {
   c_oAscError: { ID: { FrmlWrongFunctionName: 'fonction', FrmlParenthesesCorrectCount: 'parenthese' } },
 };
@@ -49,6 +54,7 @@ function casier(ecrits: unknown[], formule = '') {
       presente = '';
       ecrits.push({ ...value });
     },
+    _foreach: (fn: (cell: any) => void) => fn({ setQuotePrefix: () => ecrits.push('apostrophe') }),
   };
 }
 
@@ -63,8 +69,11 @@ describe('ecrireCellule', () => {
 
   it('pose un nombre et un texte selon leur type, jamais comme une saisie', () => {
     expect(ecrire({ t: 'n', v: '17.5' })).toEqual([{ type: 0, number: 17.5 }]);
-    for (const v of ['01', '1-2', '02.01', '=abc', "'Métré"])
-      expect(ecrire({ t: 's', v })).toEqual([{ type: 1, text: v }]);
+    for (const v of ['01', '1-2', '02.01', "'Métré"]) expect(ecrire({ t: 's', v })).toEqual([{ type: 1, text: v }]);
+  });
+
+  it('garde du texte un texte qui se lirait comme une formule', () => {
+    expect(ecrire({ t: 's', v: '=abc' })).toEqual([{ type: 1, text: '=abc' }, 'apostrophe']);
   });
 
   it('laisse l’éditeur lire un booléen, une erreur, ou un nombre qui n’en est pas un', () => {
@@ -82,6 +91,17 @@ describe('ecrireCellule', () => {
   it('une formule illisible laisse la valeur de Grolot, jamais la formule précédente', () => {
     expect(ecrire({ t: 'n', v: '3', f: '=FOO(' }, 'A1')).toEqual([{ type: 0, number: 3 }]);
     expect(ecrire({ t: 'n', v: '', f: '=FOO(' }, 'A1')).toEqual([null]);
+  });
+});
+
+describe('nom défini que le classeur n’a pas', () => {
+  const lisible = (f: string, v?: string) => formuleLisible({ Asc: ERREURS, AscCommonExcel: MODELE }, null, { f, v });
+
+  it('garde la valeur enregistrée, sauf si c’était déjà cette erreur', () => {
+    expect(lisible('=A1*Taux', '12')).toBe(true);
+    expect(lisible('=COUNTA(Absent)', '3')).toBe(false);
+    expect(lisible('=A1*Taux*Absent', '3')).toBe(false);
+    expect(lisible('=Absent', '#NAME?')).toBe(true);
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { intervalles } from './contexte';
 import { absorberFeuilles, ecrireFeuilles, EcriturePerdue } from './controle-ecriture';
-import { poserFusions, poserNiveau, poserTaille, poserVolets, type Volets } from './disposition';
+import { poserFusions, poserNiveau, poserTaille, poserVolets, type Axe, type Volets } from './disposition';
 import {
   cle,
   ecarterCasesVides,
@@ -16,7 +16,7 @@ import {
 import { memeFormule, recalculer } from './formules';
 import { poserMatricielles } from './matrices';
 import { decritMiseEnForme, styleEgal, styleVoulu } from './mise-en-forme';
-import { type Axe, inserer, sansHistorique, supprimer } from './mouvements';
+import { inserer, sansHistorique, supprimer } from './mouvements';
 import { celluleEgale, depuisDb, feuilleVide, type CelluleDb, type FusionDb, type ValidationDb } from './ombre';
 import type { FeuilleOmbre, Ombre, Role } from './ombre';
 import { poserValidations } from './validations';

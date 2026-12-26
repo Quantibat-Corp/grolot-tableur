@@ -9,6 +9,7 @@ import {
   lire,
   ouvrir,
   ouvrirLie,
+  point,
   saisir,
   viderRecus,
   type Feuille,
@@ -292,5 +293,127 @@ test.describe('Grolot : formules', () => {
     }
     await saisir(page, frame, [1, 0], '4');
     expect(await etat()).toEqual(attendus[3]);
+  });
+
+  test('FOR-10 : l’ordre où Grolot rend les cases d’une formule ne change rien', async ({ page }) => {
+    const { frame } = await ouvrirLie(page, buildXlsx({ rows: NOMBRES }));
+    await saisir(page, frame, [1, 0], '3');
+    await saisir(page, frame, [1, 1], '=SEQUENCE(A2)');
+    await saisir(page, frame, [7, 3], '=SUM(B2:B7)');
+    const neuves = await enregistrer(page, true);
+    const vide = await ouvrir(page, FICHIER_VIDE);
+    const inverse = neuves.map((feuille) => ({ ...feuille, cellules: [...feuille.cellules].reverse() }));
+    expect((await lierA(page, inverse)).type).toBe('sheet:bound');
+    expect((await lire(vide, 'B2:B5')).flat()).toEqual(['1', '2', '3', '']);
+    expect((await lire(vide, 'D8:D8'))[0][0]).toBe('6');
+    expect(await envoyees(page)).toEqual([]);
+  });
+
+  test('FOR-11 : une formule gênée s’étend dans sa feuille, jamais dans celle où une valeur vient de changer', async ({
+    page,
+  }) => {
+    const prix: XlsxCell[][] = [['Quantité', 'Prix'], ...[100, 200, 300, 400].map((p) => [4, p])];
+    const rows: XlsxCell[][] = [
+      ['a', 'b'],
+      [1, ''],
+      [2, ''],
+      [3, ''],
+      [4, 'pris'],
+    ];
+    const { frame, feuilles } = await ouvrirLie(page, buildXlsx({ rows, sheets: [{ name: 'Chiffrage', rows: prix }] }));
+    await saisir(page, frame, [1, 1], '=SEQUENCE(Chiffrage!A2)');
+    const etat = async () => [await lire(frame, 'B2:B5', 'Frozen'), await lire(frame, 'B2:B5', 'Chiffrage')].flat(2);
+    const gardes = ['100', '200', '300', '400'];
+    expect(await etat()).toEqual(['#SPILL!', '', '', 'pris', ...gardes]);
+    // Grolot change la quantité, puis l'utilisateur, depuis l'autre feuille.
+    expect(await appliquer(page, ecrire(feuilles[1], [1, 0, { t: 'n', v: '2' }]))).toBe('sheet:applied');
+    expect(await etat()).toEqual(['1', '2', '', 'pris', ...gardes]);
+    await envoyer(page, 'sheet:activate', { feuille: feuilles[1].id });
+    await saisir(page, frame, [1, 0], '5');
+    expect(await etat()).toEqual(['#SPILL!', '', '', 'pris', ...gardes]);
+    await saisir(page, frame, [1, 0], '3');
+    expect(await etat()).toEqual(['1', '2', '3', 'pris', ...gardes]);
+    const prixEnvoyes = (await envoyees(page))
+      .filter((op) => op.feuille === feuilles[1].id)
+      .flatMap((op) => op.cellules);
+    expect(prixEnvoyes.every(({ c }) => c === feuilles[1].colonnes[0].id)).toBe(true);
+  });
+
+  test('FOR-12 : une formule dynamique le reste, saisie à une case ou après une annulation', async ({ page }) => {
+    const fichier = buildXlsx({ rows: NOMBRES });
+    const { frame } = await ouvrirLie(page, fichier);
+    await saisir(page, frame, [1, 1], '=SEQUENCE(A2)');
+    // Aucune ligne trouvée à la saisie, puis deux.
+    await saisir(page, frame, [1, 2], '=IFERROR(FILTER(A2:A4,A2:A4>2),"")');
+    await saisir(page, frame, [3, 0], '1');
+    expect(await lire(frame, 'B2:C4')).toEqual([
+      ['1', ''],
+      ['', ''],
+      ['', ''],
+    ]);
+    await saisir(page, frame, [1, 0], '3');
+    await saisir(page, frame, [2, 0], '4');
+    const attendu = [
+      ['1', '3'],
+      ['2', '4'],
+      ['3', ''],
+    ];
+    expect(await lire(frame, 'B2:C4')).toEqual(attendu);
+    await saisir(page, frame, [1, 0], '1');
+    await frame.evaluate(() => (window as any).Asc.editor.asc_Undo());
+    expect(await lire(frame, 'B2:C4')).toEqual(attendu);
+    await envoyees(page);
+    expect(await rouvrir(page, fichier, 'B2:C4')).toEqual([attendu, attendu]);
+  });
+
+  test('FOR-13 : le total d’un tableau Excel reste juste, une ligne insérée, annulée ou refaite', async ({ page }) => {
+    const total = { f: 'SUM(Table1[Total])', v: 600 };
+    const rows: XlsxCell[][] = [
+      ['Désignation', 'Total'],
+      ['Murs', 100],
+      ['Plafonds', 200],
+      ['Boiseries', 300],
+    ];
+    const recap = { name: 'Récapitulatif', rows: [[total]] };
+    const { frame } = await ouvrirLie(page, buildXlsx({ rows, table: true, sheets: [recap] }));
+    const somme = async () => (await lire(frame, 'A1:A1', 'Récapitulatif'))[0][0];
+    const geste = async (action: () => void) => {
+      await frame.evaluate(action);
+      await page.waitForTimeout(500);
+    };
+    await geste(() => {
+      const { Asc, AscCommon } = window as any;
+      Asc.editor.wb.getWorksheet().setSelection(new Asc.Range(0, 2, AscCommon.gc_nMaxCol0, 2));
+      Asc.editor.asc_insertCells(Asc.c_oAscInsertOptions.InsertRows);
+    });
+    expect(await somme()).toBe('600');
+    await geste(() => (window as any).Asc.editor.asc_Undo());
+    expect(await somme()).toBe('600');
+    await geste(() => (window as any).Asc.editor.asc_Redo());
+    expect(await somme()).toBe('600');
+  });
+
+  test('FOR-14 : sans le fichier qui définit un nom, la valeur enregistrée reste', async ({ page }) => {
+    const rows: XlsxCell[][] = [...NOMBRES, [{ f: 'COUNTA(Unites)', v: 3 }], [{ f: 'SUM(Unites)*2', v: 12 }], [6]];
+    const fichier = buildXlsx({ rows, names: { Unites: 'Frozen!$A$2:$A$4' } });
+    const { frame, feuille } = await ouvrirLie(page, fichier);
+    expect(await appliquer(page, ecrire(feuille, [1, 0, { t: 'n', v: '5' }]))).toBe('sheet:applied');
+    const attendu = [['3'], ['20'], ['6']];
+    expect(await lire(frame, 'A5:A7')).toEqual(attendu);
+    expect(await rouvrir(page, fichier, 'A5:A7')).toEqual([attendu, attendu]);
+  });
+
+  test('FOR-15 : un texte qui commence par « = » reste du texte, même retouché', async ({ page }) => {
+    const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: NOMBRES }));
+    expect(await appliquer(page, ecrire(feuille, [1, 0, { t: 's', v: '=1+1' }]))).toBe('sheet:applied');
+    expect((await lire(frame, 'A2:A2'))[0][0]).toBe('=1+1');
+    const p = await point(page, frame, 1, 0);
+    await page.mouse.click(p.x, p.y);
+    await page.keyboard.press('F2');
+    await page.keyboard.type('+1');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    expect((await lire(frame, 'A2:A2'))[0][0]).toBe('=1+1+1');
+    expect((await envoyees(page)).flatMap((op) => op.cellules)).toMatchObject([{ t: 's', v: '=1+1+1' }]);
   });
 });

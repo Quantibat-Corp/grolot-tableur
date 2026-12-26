@@ -147,6 +147,31 @@ export function ecarterCasesVides(win: any): void {
   }
 }
 
+/** Notes et liens ajoutés à leurs cellules. Une note ou un lien garde la sienne, même vide. */
+function annoter(ws: any, cellules: Map<string, CelluleLue>, seules?: Set<string>): void {
+  for (const [champ, annotations] of [['n', lireNotes(ws)] as const, ['h', lireLiens(ws)] as const])
+    for (const [position, texte] of annotations) {
+      if (seules && !seules.has(position)) continue;
+      cellules.set(position, { ...(cellules.get(position) ?? { t: 's', v: '' }), [champ]: texte });
+    }
+}
+
+/** Ces seules cases, telles que l'éditeur les montre. */
+export function lireCases(ws: any, positions: Iterable<string>): Map<string, CelluleLue> {
+  const cellules = new Map<string, CelluleLue>();
+  const defaut = policeDefaut(ws);
+  const seules = new Set(positions);
+  for (const position of seules) {
+    const [ligne, colonne] = position.split(':').map(Number);
+    ws._getCellNoEmpty(ligne, colonne, (cell: any) => {
+      const cellule = cell && lireCellule(cell, defaut);
+      if (cellule) cellules.set(position, cellule);
+    });
+  }
+  annoter(ws, cellules, seules);
+  return cellules;
+}
+
 /** Feuille telle que l'éditeur la montre ; `win`, la fenêtre de l'éditeur, donne les limites de la grille. */
 export function lireFeuille(ws: any, win: any = null): FeuilleLue {
   const lignes: number = ws.getRowsCount();
@@ -176,16 +201,7 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
       if (cellule) lue.cellules.set(cle(cell.nRow, cell.nCol), cellule);
     });
   }
-  // Une note ou un lien garde sa cellule, même vide.
-  const annoter = (annotations: Map<string, string>, champ: 'n' | 'h') => {
-    for (const [position, texte] of annotations) {
-      const cellule = lue.cellules.get(position) ?? { t: 's' as const, v: '' };
-      cellule[champ] = texte;
-      lue.cellules.set(position, cellule);
-    }
-  };
-  annoter(lireNotes(ws), 'n');
-  annoter(lireLiens(ws), 'h');
+  annoter(ws, lue.cellules);
   const hauteurDefaut = ws.getDefaultHeight?.();
   for (let r = 0; r < lignes; r++) {
     const h = ws.getRowHeight(r);
@@ -295,8 +311,11 @@ const TEXTE = 1;
 function poserValeur(win: any, range: any, { t, v }: CelluleEcrite): void {
   const { CCellValue, UndoRedoData_CellValueData: Contenu } = win.AscCommonExcel;
   const nombre = Number(v);
-  if (t === 's') range.setValueData(new Contenu(null, new CCellValue({ type: TEXTE, text: v })));
-  else if (t === 'n' && Number.isFinite(nombre))
+  if (t === 's') {
+    range.setValueData(new Contenu(null, new CCellValue({ type: TEXTE, text: v })));
+    // L'apostrophe de tête : sans elle, ce texte devient une formule dès que l'utilisateur le retouche.
+    if (v.startsWith('=')) range._foreach((cell: any) => cell.setQuotePrefix(true));
+  } else if (t === 'n' && Number.isFinite(nombre))
     range.setValueData(new Contenu(null, new CCellValue({ type: NOMBRE, number: nombre })));
   else range.setValue(v);
 }
@@ -304,10 +323,10 @@ function poserValeur(win: any, range: any, { t, v }: CelluleEcrite): void {
 /**
  * Contenu d'une case, écrit dans le modèle : l'API de construction refuserait une case verrouillée, et écrirait dans la
  * case visible à la place d'une case couverte par une fusion. Une formule que l'éditeur ne sait pas lire laisse la
- * valeur calculée par Grolot.
+ * valeur enregistrée.
  */
 function poserContenu(win: any, range: any, cellule: CelluleEcrite | null): void {
-  if (cellule?.f && poserFormule(win, range, cellule.f)) return;
+  if (cellule?.f && poserFormule(win, range, { f: cellule.f, v: cellule.v })) return;
   if (cellule && cellule.v !== '') poserValeur(win, range, cellule);
   else range.cleanText();
 }
@@ -349,11 +368,11 @@ export type Ecriture = { ligne: number; colonne: number; cellule: CelluleEcrite 
 /** Écrit des cellules d'une feuille ; rend les formules matricielles, à poser une fois toutes les valeurs écrites. */
 export function ecrireCellules(win: any, ws: any, sheet: any, ecritures: Ecriture[]): Ecriture[] {
   const aPoser = matricielles(win, ws, ecritures);
-  const tetes = new Set(aPoser);
+  const tetes = new Set(aPoser.map(({ ligne, colonne }) => cle(ligne, colonne)));
   const remplie = casesRemplies(aPoser);
   for (const ecriture of ecritures) {
     const { ligne, colonne, cellule } = ecriture;
-    ecrireCellule(win, sheet, ligne, colonne, cellule, tetes.has(ecriture) || remplie(ligne, colonne));
+    ecrireCellule(win, sheet, ligne, colonne, cellule, tetes.has(cle(ligne, colonne)) || remplie(ligne, colonne));
   }
   return aPoser;
 }

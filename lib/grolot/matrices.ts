@@ -3,20 +3,27 @@
 // case de l'étendue montre la même formule ; écrite comme une formule simple, elle donnerait partout la première
 // valeur, ou une erreur. Grolot en garde l'étendue avec la première case.
 
-import type { Plage } from './disposition';
+import type { Axe, Plage } from './disposition';
 import { enAnglais, formuleLisible, memeFormule, recalculer } from './formules';
 
 /** Étendue « lignes x colonnes », suivie de `d` si elle suit la taille du résultat : « 3x1 », « 2x1d ». */
 export type Etendue = string;
 
-type Matricielle = { ligne: number; colonne: number; cellule: { f?: string; m?: Etendue } };
+type Matricielle = { ligne: number; colonne: number; cellule: { v?: string; f?: string; m?: Etendue } };
 
 const LUE = /^(\d+)x(\d+)(d?)$/;
 
 /** Fonctions dont le résultat occupe d'office plusieurs cases, enregistrées ou écrites par un agent sans leur étendue. */
 const DYNAMIQUES =
-  /\b(FILTER|SORT|SORTBY|UNIQUE|SEQUENCE|RANDARRAY|TOCOL|TOROW|VSTACK|HSTACK|WRAPROWS|WRAPCOLS|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|EXPAND|TEXTSPLIT)\(/i;
-const sansTextes = (formule: string) => formule.replace(/"[^"]*"/g, '""');
+  'FILTER|SORT|SORTBY|UNIQUE|SEQUENCE|RANDARRAY|TOCOL|TOROW|VSTACK|HSTACK|WRAPROWS|WRAPCOLS|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|EXPAND|TEXTSPLIT';
+const APPEL = new RegExp(`\\b(${DYNAMIQUES})\\(`, 'i');
+const NOMS = new Set(DYNAMIQUES.split('|'));
+
+/** Une de ces fonctions est-elle dans cette formule, hors de ses textes ? */
+const estDynamique = (formule: string) => APPEL.test(formule.replace(/"[^"]*"/g, '""'));
+
+/** La même question, pour une formule lue par l'éditeur. */
+export const luDynamique = ({ outStack }: any): boolean => outStack?.some((element: any) => NOMS.has(element?.name));
 
 /** Étendue de la formule matricielle dont `cell` est la première case. */
 export function lireEtendue(cell: any): Etendue | undefined {
@@ -35,6 +42,16 @@ export function plageDe(etendue: Etendue | undefined, ligne: number, colonne: nu
 
 const contient = (p: Plage, ligne: number, colonne: number) =>
   p.r1 <= ligne && ligne <= p.r2 && p.c1 <= colonne && colonne <= p.c2;
+
+/** Étendue fixe réduite, depuis sa première case, à ce que `libre` lui laisse : jamais sur le contenu d'une autre case. */
+function etendueLibre({ r1, c1, r2, c2 }: Plage, libre: (ligne: number, colonne: number) => boolean): Etendue {
+  let [bas, droite] = [r2, c2];
+  for (let c = c1 + 1; c <= droite; c += 1) if (!libre(r1, c)) droite = c - 1;
+  for (let r = r1 + 1; r <= bas; r += 1) {
+    for (let c = c1; c <= droite; c += 1) if (!libre(r, c)) bas = r - 1;
+  }
+  return `${bas - r1 + 1}x${droite - c1 + 1}`;
+}
 
 /** Cases que des formules matricielles remplissent, sans leur première case. */
 export function casesRemplies(matricielles: Matricielle[]): (ligne: number, colonne: number) => boolean {
@@ -59,11 +76,38 @@ export function reserver(range: any, formule: string): void {
   if (!matricielleLa(range, formule)) range.cleanText();
 }
 
-/** Parmi des cases à écrire, celles qui portent une formule matricielle que l'éditeur sait lire. */
+/** Les cases à écrire et celles de la feuille laissent-elles `formule` remplir cette case ? */
+function placeLibre(ws: any, ecritures: Matricielle[], formule: string): (ligne: number, colonne: number) => boolean {
+  const ecrites = new Map(ecritures.map(({ ligne, colonne, cellule }) => [`${ligne}:${colonne}`, cellule]));
+  const convient = (f: string, v: string) => (f ? memeFormule(f, formule) : v === '');
+  return (ligne, colonne) => {
+    const ecrite = ecrites.get(`${ligne}:${colonne}`);
+    if (ecrite) return convient(ecrite.f ?? '', ecrite.v ?? '');
+    let libre = true;
+    ws._getCellNoEmpty(ligne, colonne, (cell: any) => {
+      if (cell) libre = convient(cell.isFormula() ? `=${cell.getFormula()}` : '', cell.getValueWithoutFormat());
+    });
+    return libre;
+  };
+}
+
+/**
+ * Parmi des cases à écrire, celles qui portent une formule matricielle que l'éditeur sait lire, dans l'ordre de la
+ * feuille : la première case d'une formule passe avant celles qu'elle remplit.
+ */
 export function matricielles<T extends Matricielle>(win: any, ws: any, ecritures: T[]): T[] {
-  return ecritures.filter(
-    ({ cellule: { f, m } }) => f && (m || DYNAMIQUES.test(sansTextes(f))) && formuleLisible(win, ws, f),
+  const lisibles = (liste: T[]) => liste.filter(({ cellule: { f, v } }) => f && formuleLisible(win, ws, { f, v }));
+  const tetes = lisibles(ecritures.filter(({ cellule }) => cellule.m)).map((tete) => {
+    const { ligne, colonne, cellule } = tete;
+    if (cellule.m!.endsWith('d')) return tete;
+    const libre = placeLibre(ws, ecritures, cellule.f!);
+    return { ...tete, cellule: { ...cellule, m: etendueLibre(plageDe(cellule.m, ligne, colonne), libre) } };
+  });
+  const remplie = casesRemplies(tetes);
+  const sansEtendue = ecritures.filter(
+    ({ ligne, colonne, cellule: { f, m } }) => f && !m && estDynamique(f) && !remplie(ligne, colonne),
   );
+  return [...tetes, ...lisibles(sansEtendue)].sort((a, b) => a.ligne - b.ligne || a.colonne - b.colonne);
 }
 
 /** Étendue que l'éditeur donnerait à cette formule à la saisie ; null si son résultat tient dans sa case. */
@@ -94,6 +138,60 @@ function poserMatricielle(win: any, ws: any, ligne: number, colonne: number, for
     const reduite = new win.Asc.Range(colonne, ligne, colonne, ligne);
     return poser(reduite, { range: reduite, beforeSpillRange: resultat });
   });
+}
+
+/** Formules matricielles qui ont une case dans `plage`, avec leur étendue. */
+function matriciellesDe(ws: any, plage: Plage): { formule: any; ref: Plage }[] {
+  const trouvees = new Map<string, { formule: any; ref: Plage }>();
+  ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2)._foreachNoEmpty((cell: any) => {
+    const formule = cell.getFormulaParsed?.();
+    const ref = formule?.getArrayFormulaRef?.();
+    if (ref) trouvees.set(`${ref.r1}:${ref.c1}`, { formule, ref: { r1: ref.r1, c1: ref.c1, r2: ref.r2, c2: ref.c2 } });
+  });
+  return [...trouvees.values()];
+}
+
+/**
+ * Formules matricielles que des lignes ou des colonnes insérées ou retirées traversent : l'éditeur refuse ce geste à
+ * l'utilisateur, et leur laisserait leur ancienne étendue, sur les cases voisines. Une étendue fixe suit ses cases
+ * restantes ; une formule qui suit la taille de son résultat se repose à sa place, et part avec sa première case.
+ * Rend la suite, à jouer après le geste, `fait` ou refusé par l'éditeur.
+ */
+export function traverser(win: any, ws: any, axe: Axe, plage: Plage, ajout: boolean): (fait: boolean) => void {
+  const [debut, fin] = axe === 'lignes' ? (['r1', 'r2'] as const) : (['c1', 'c2'] as const);
+  const [premier, dernier] = [plage[debut], plage[fin]];
+  const suites: ((fait: boolean) => void)[] = [];
+  for (const { formule, ref } of matriciellesDe(ws, ajout ? { ...plage, [fin]: premier } : plage)) {
+    if (ajout ? ref[debut] >= premier : ref[debut] >= premier && ref[fin] <= dernier) continue;
+    const teteRetiree = !ajout && ref[debut] >= premier;
+    const suit = (formule.getCm?.() ?? null) === null ? '' : 'd';
+    const texte = `=${ws.getRange3(ref.r1, ref.c1, ref.r1, ref.c1).getFormula()}`;
+    ws.getRange3(ref.r1, ref.c1, ref.r2, ref.c2).cleanText();
+    if (suit && teteRetiree) continue;
+    const seule = { ...ref, [debut]: teteRetiree ? dernier + 1 : ref[debut] };
+    const retirees = Math.min(ref[fin], dernier) - Math.max(ref[debut], premier) + 1;
+    const taille = ref[fin] - ref[debut] + 1 + (ajout ? dernier - premier + 1 : -retirees);
+    poserMatricielle(win, ws, seule.r1, seule.c1, texte, '1x1');
+    suites.push((fait) => {
+      if (!fait) {
+        ws.getRange3(seule.r1, seule.c1, seule.r1, seule.c1).cleanText();
+        poserMatricielle(win, ws, ref.r1, ref.c1, texte, `${ref.r2 - ref.r1 + 1}x${ref.c2 - ref.c1 + 1}${suit}`);
+        return;
+      }
+      const [r1, c1] = axe === 'lignes' ? [Math.min(seule.r1, premier), ref.c1] : [ref.r1, Math.min(seule.c1, premier)];
+      const autre = axe === 'lignes' ? ref.c2 - ref.c1 + 1 : ref.r2 - ref.r1 + 1;
+      const suivie = `=${ws.getRange3(r1, c1, r1, c1).getFormula()}`;
+      poserMatricielle(
+        win,
+        ws,
+        r1,
+        c1,
+        suivie,
+        `${axe === 'lignes' ? `${taille}x${autre}` : `${autre}x${taille}`}${suit}`,
+      );
+    });
+  }
+  return (fait) => suites.forEach((suite) => suite(fait));
 }
 
 /** Pose des formules matricielles une fois écrites toutes les valeurs dont leur étendue dépend. */

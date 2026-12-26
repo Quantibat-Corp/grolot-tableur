@@ -98,17 +98,24 @@ describe('cases que Grolot n’a pas écrites', () => {
     ['l2|c2', SOMME],
     ['l3|c1', { t: 's', v: '' }],
   ]);
-  const ordre = { lignes: ['n1', 'l1', 'l2', 'l3'], colonnes: ['c1', 'c2'] };
-  const lue = (sols: string) => feuille({ '1:0': MURS, '2:0': { t: 's', v: sols }, '2:1': { ...SOMME, f: '=1+3' } });
+  const copie = (sols: string) => ({
+    lignes: ['n1', 'l1', 'l2', 'l3'],
+    colonnes: ['c1', 'c2'],
+    cellules: new Map<string, CelluleLue>([
+      ['l1|c1', MURS],
+      ['l2|c1', { t: 's', v: sols }],
+      ['l2|c2', { ...SOMME, f: '=1+3' }],
+    ]),
+  });
 
   it('restent sous leur ligne, formules à part', () => {
-    expect(voisinesGardees(avant, lue('Sols'), ordre, new Set())).toBe(true);
-    expect(voisinesGardees(avant, lue('Murs'), ordre, new Set())).toBe(false);
+    expect(voisinesGardees(avant, copie('Sols'), new Set())).toBe(true);
+    expect(voisinesGardees(avant, copie('Murs'), new Set())).toBe(false);
   });
 
   it('une case écrite ou retirée peut changer', () => {
-    expect(voisinesGardees(avant, lue('Plafonds'), ordre, new Set(['l2|c1']))).toBe(true);
-    const sansL2 = { ...ordre, lignes: ['n1', 'l1', 'l3'] };
-    expect(voisinesGardees(avant, feuille({ '1:0': MURS }), sansL2, new Set())).toBe(true);
+    expect(voisinesGardees(avant, copie('Plafonds'), new Set(['l2|c1']))).toBe(true);
+    const sansL2 = { ...copie(''), lignes: ['n1', 'l1', 'l3'], cellules: new Map([['l1|c1', MURS]]) };
+    expect(voisinesGardees(avant, sansL2, new Set())).toBe(true);
   });
 });

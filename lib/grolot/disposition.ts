@@ -4,6 +4,7 @@
 
 import { lettre } from './adresses';
 
+export type Axe = 'lignes' | 'colonnes';
 export type Plage = { r1: number; c1: number; r2: number; c2: number };
 export type Volets = { l?: number; c?: number };
 export const NIVEAU_MAX = 7;
@@ -63,7 +64,15 @@ export function poserVolets(win: any, ws: any, volets: Volets): void {
   vue?._updateFreezePane?.(volets.c || 0, volets.l || 0, true);
 }
 
-export function poserNiveau(ws: any, axe: 'lignes' | 'colonnes', position: number, niveau: number): void {
+/** Volets figés après des lignes ou des colonnes insérées ou retirées : les mêmes restent figées. */
+export function voletsApres(volets: Volets, axe: Axe, position: number, nombre: number, ajout: boolean): Volets {
+  const cle = axe === 'lignes' ? 'l' : 'c';
+  const figees = volets[cle] ?? 0;
+  if (position >= figees) return volets;
+  return { ...volets, [cle]: ajout ? figees + nombre : Math.max(position, figees - nombre) };
+}
+
+export function poserNiveau(ws: any, axe: Axe, position: number, niveau: number): void {
   const voulu = Math.max(0, Math.min(NIVEAU_MAX, Math.trunc(niveau || 0)));
   if (axe === 'lignes') {
     if (niveauLigne(ws, position) !== voulu) ws.setOutlineRow(voulu, position, position);
@@ -71,13 +80,7 @@ export function poserNiveau(ws: any, axe: 'lignes' | 'colonnes', position: numbe
 }
 
 /** Taille et masquage d'une ligne ou d'une colonne ; ce qui est absent reste en place. */
-export function poserTaille(
-  sheet: any,
-  axe: 'lignes' | 'colonnes',
-  position: number,
-  taille: number | null,
-  masquee?: boolean,
-): void {
+export function poserTaille(sheet: any, axe: Axe, position: number, taille: number | null, masquee?: boolean): void {
   if (taille !== null && taille !== undefined) {
     if (axe === 'lignes') sheet.SetRowHeight(position, taille);
     else sheet.SetColumnWidth(position, taille);
