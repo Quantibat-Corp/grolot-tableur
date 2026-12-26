@@ -3,14 +3,27 @@
 // envoyées à Grolot.
 
 import { memesVolets, type Plage, type Volets } from './disposition';
-import { cle, type CelluleLue, type FeuilleLue, type Style } from './editeur';
+import { type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
+import { memeFormule } from './formules';
 import { styleEgal } from './mise-en-forme';
 import { canoniques, type ValidationLue } from './validations';
 
 export type Operation = Record<string, any> & { op: string };
 
+/** Mise en forme au format de Grolot : `mat`, l'étendue d'une formule matricielle, est gardée avec elle. */
+type StyleDb = Style & { mat?: string };
+
 /** Cellule au format de Grolot : `s`, `n` et `h` absents laissent en place, `{}` ou `''` retirent. */
-export type CelluleDb = { l: string; c: string; t: string; v: string; f?: string; s?: Style; n?: string; h?: string };
+export type CelluleDb = {
+  l: string;
+  c: string;
+  t: string;
+  v: string;
+  f?: string;
+  s?: StyleDb | null;
+  n?: string | null;
+  h?: string | null;
+};
 
 /** Rôle d'une feuille dans le classeur : cadre de l'acheteur, feuilles tenues par Grolot, feuilles ajoutées. */
 export type Role = 'acheteur' | 'metre' | 'chiffrage' | 'libre';
@@ -107,9 +120,21 @@ export function celluleEgale(a: CelluleLue | undefined, b: CelluleLue | undefine
   if (!a || !b) return !a && !b;
   if (!styleEgal(a.s, b.s)) return false;
   if ((a.n || '') !== (b.n || '') || (a.h || '') !== (b.h || '')) return false;
-  if (a.f || b.f) return (a.f || '').toUpperCase() === (b.f || '').toUpperCase();
+  if (a.f || b.f) return memeFormule(a.f || '', b.f || '') && a.m === b.m;
   if (a.t === 'n' && b.t === 'n') return Number(a.v) === Number(b.v);
   return a.t === b.t && a.v === b.v;
+}
+
+/** Cellule de Grolot au format du tableur : une clé absente le reste, `{}` ou `''` demandent un retrait. */
+export function depuisDb({ t, v, f, s, n, h }: CelluleDb): CelluleLue {
+  const cellule: CelluleLue = { t: (t as TypeCellule) || 's', v: v || '' };
+  const { mat, ...style } = s ?? {};
+  if (f) cellule.f = f;
+  if (f && mat) cellule.m = mat;
+  if (s) cellule.s = style;
+  if (n !== undefined && n !== null) cellule.n = n;
+  if (h !== undefined && h !== null) cellule.h = h;
+  return cellule;
 }
 
 /**
@@ -121,8 +146,8 @@ function versDb(ligne: string, colonne: string, cellule: CelluleLue | null, prec
     ? { l: ligne, c: colonne, t: cellule.t, v: cellule.v }
     : { l: ligne, c: colonne, t: 's', v: '' };
   if (cellule?.f) db.f = cellule.f;
-  if (cellule?.s) db.s = cellule.s;
-  else if (precedente?.s) db.s = {};
+  if (cellule?.s || cellule?.m) db.s = { ...cellule.s, ...(cellule.m ? { mat: cellule.m } : {}) };
+  else if (precedente?.s || precedente?.m) db.s = {};
   if (cellule?.n) db.n = cellule.n;
   else if (precedente?.n) db.n = '';
   if (cellule?.h) db.h = cellule.h;
@@ -185,11 +210,13 @@ export class Ombre {
         feuille.cellules.delete(id);
         continue;
       }
+      const { m, s, n, h } = depuisDb(db);
       const reprise: CelluleLue = { t: cellule.t, v: cellule.v };
       if (cellule.f) reprise.f = cellule.f;
-      if (db.s && Object.keys(db.s).length) reprise.s = db.s;
-      if (db.n) reprise.n = db.n;
-      if (db.h) reprise.h = db.h;
+      if (cellule.f && m) reprise.m = m;
+      if (s && Object.keys(s).length) reprise.s = s;
+      if (n) reprise.n = n;
+      if (h) reprise.h = h;
       feuille.cellules.set(id, reprise);
     }
     feuille.fusions = [...(enregistree.fusions ?? [])];
@@ -414,9 +441,9 @@ export class Ombre {
     };
   }
 
-  positionCellule(feuille: FeuilleOmbre, ligne: string, colonne: string): string | null {
-    const r = feuille.lignes.indexOf(ligne);
-    const c = feuille.colonnes.indexOf(colonne);
-    return r < 0 || c < 0 ? null : cle(r, c);
+  /** Position, ligne puis colonne, d'une case désignée par sa clé ; -1 pour ce que la feuille n'a plus. */
+  position(feuille: FeuilleOmbre, id: string): [number, number] {
+    const [l, c] = id.split('|');
+    return [feuille.lignes.indexOf(l), feuille.colonnes.indexOf(c)];
   }
 }

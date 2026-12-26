@@ -2,7 +2,10 @@
 // au-dessus ou en dessous de la sélection, à gauche ou à droite, autant de lignes ou de colonnes qu'elle en couvre.
 // OnlyOffice n'insère qu'au-dessus ou à gauche, et seulement depuis un en-tête ou le sous-menu des cellules.
 
-export type Selection = { r1: number; r2: number; c1: number; c2: number };
+import { adresse } from './adresses';
+import type { Plage } from './disposition';
+
+export type Selection = Plage;
 export type Portee = 'lignes' | 'colonnes' | 'cellules';
 export type Insertion = { axe: 'lignes' | 'colonnes'; position: number; nombre: number };
 export type Entree = Insertion & { sens: 'avant' | 'apres'; libelle: string };
@@ -79,24 +82,6 @@ export function selectionApres(
   }
   const pleine = portee === 'colonnes';
   return { r1: pleine ? 0 : selection.r1, r2: pleine ? max.lignes - 1 : selection.r2, c1: insertion.position, c2: fin };
-}
-
-const lettre = (index: number): string => {
-  let n = index + 1;
-  let s = '';
-  while (n > 0) {
-    const reste = (n - 1) % 26;
-    s = String.fromCharCode(65 + reste) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-};
-
-/** Adresse A1 d'une plage : lignes entières, colonnes entières ou cellules. */
-export function adresse(selection: Selection, max: { lignes: number; colonnes: number }): string {
-  if (selection.c1 === 0 && selection.c2 >= max.colonnes - 1) return `${selection.r1 + 1}:${selection.r2 + 1}`;
-  if (selection.r1 === 0 && selection.r2 >= max.lignes - 1) return `${lettre(selection.c1)}:${lettre(selection.c2)}`;
-  return `${lettre(selection.c1)}${selection.r1 + 1}:${lettre(selection.c2)}${selection.r2 + 1}`;
 }
 
 // isVisible lit l'affichage réel, faux tant que le menu est fermé : l'état voulu est dans la classe posée par setVisible.

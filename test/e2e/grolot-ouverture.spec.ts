@@ -1,7 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
-import { envoyer, ouvrir, recus, viderRecus } from './lib/grolot-hote';
+import { appliquer, envoyees, lire, ouvrirLie, viderRecus, type Feuille } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
-import { buildXlsx, toBase64 } from './lib/ooxml';
+import { buildXlsx } from './lib/ooxml';
 
 /** Ouverture du fichier d'un acheteur, aligné sur le classeur enregistré dans Grolot. */
 
@@ -11,35 +11,7 @@ const LIGNES = [
   ['Peinture des murs', 'm²', ''],
 ];
 
-type Feuille = { id: string; lignes: any[]; colonnes: any[]; cellules: any[] } & Record<string, unknown>;
-
-const reponse = async (page: Page, type: string, payload: unknown = {}) =>
-  (await envoyer(page, type, payload as never)) as { type: string; payload: any };
-
-/** Ouvre le fichier et le lie à ses feuilles telles que Grolot les a lues, puis `enregistrees`. */
-async function ouvrirLie(
-  page: Page,
-  fichier: Uint8Array,
-  enregistrees: (feuille: Feuille) => Feuille = (feuille) => feuille,
-) {
-  const frame = await ouvrir(page, { fileName: 'Classeur.xlsx', b64: toBase64(fichier) });
-  const lues = (await reponse(page, 'sheet:snapshot')).payload.feuilles as Feuille[];
-  const places = (liste: any[]) => liste.map((item, p) => ({ ...item, p, ps: p }));
-  const feuilles = lues.map((lue, position) =>
-    enregistrees({ ...lue, position, lignes: places(lue.lignes), colonnes: places(lue.colonnes) }),
-  );
-  const { type } = await reponse(page, 'sheet:bind', { instantane: { id: 'classeur', version: 1, feuilles } });
-  expect(type).toBe('sheet:bound');
-  await envoyer(page, 'sheet:flush');
-  await viderRecus(page);
-  return { frame, feuille: feuilles[0] };
-}
-
-const cases = (frame: Frame) =>
-  frame.evaluate(() => {
-    const ws = (window as any).Asc.editor.wbModel.getActiveWs();
-    return [0, 1, 2, 3].map((r) => [0, 1, 2].map((c) => ws.getCell3(r, c).getValueWithoutFormat()));
-  });
+const cases = (frame: Frame) => lire(frame, 'A1:C4');
 
 /** Une ligne de Grolot s'insère et reçoit sa valeur. */
 async function inserer(page: Page, feuille: Feuille) {
@@ -51,7 +23,7 @@ async function inserer(page: Page, feuille: Feuille) {
       cellules: [{ l: 'neuve', c: feuille.colonnes[0].id, t: 's', v: 'Lessivage' }],
     },
   ];
-  return (await reponse(page, 'sheet:apply', { operations })).type;
+  return appliquer(page, operations);
 }
 
 test.describe('Grolot : ouverture du fichier de l’acheteur', () => {
@@ -70,9 +42,8 @@ test.describe('Grolot : ouverture du fichier de l’acheteur', () => {
     const enregistre = [LIGNES[0], ['Peinture des murs', 'm²', '12.5'], ['', '', ''], ['', '', '']];
     expect(await cases(frame)).toEqual(enregistre);
     for (let i = 0; i < 4; i++) await frame.evaluate(() => (window as any).Asc.editor.asc_Undo());
-    await envoyer(page, 'sheet:flush');
+    expect(await envoyees(page)).toEqual([]);
     expect(await cases(frame)).toEqual(enregistre);
-    expect(await recus(page, 'sheet:changes')).toEqual([]);
   });
 
   test('OUV-02 : un fichier qui descend à la dernière ligne possible s’ouvre et se met à jour', async ({ page }) => {
@@ -95,5 +66,29 @@ test.describe('Grolot : ouverture du fichier de l’acheteur', () => {
     expect(feuille.lignes).toHaveLength(14);
     expect(await inserer(page, feuille)).toBe('sheet:applied');
     expect(await cases(frame)).toEqual([LIGNES[0], ['Lessivage', '', ''], LIGNES[1], LIGNES[2]]);
+  });
+
+  test('OUV-04 : une feuille mise en forme au-delà de ce que Grolot garde ne perd rien de ce qu’il a', async ({
+    page,
+  }) => {
+    const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: LIGNES }));
+    const colorer = (plage: string, couleur: number) =>
+      frame.evaluate(
+        ([adresse, teinte]) => {
+          const w = window as any;
+          const fond = new w.AscCommonExcel.RgbColor(teinte);
+          w.Asc.editor.wbModel.getActiveWs().getRange2(adresse).setFillColor(fond);
+        },
+        [plage, couleur] as const,
+      );
+    await colorer('A1:C3', 0xfff2cc);
+    const premier = (await envoyees(page)).flatMap((op) => op.cellules ?? []);
+    expect(premier.filter(({ s }) => s?.fill)).toHaveLength(9);
+    await viderRecus(page);
+    await colorer('A1:QH450', 0xfff2cc);
+    const suite = (await envoyees(page)).flatMap((op) => op.cellules ?? []);
+    const connues = new Set(feuille.lignes.map(({ id }) => id));
+    expect(suite.length).toBeGreaterThan(200_000);
+    expect(suite.filter(({ l, s }) => connues.has(l) && !s?.fill)).toEqual([]);
   });
 });

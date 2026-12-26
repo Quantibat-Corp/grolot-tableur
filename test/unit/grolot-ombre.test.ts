@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FeuilleLue } from '../../lib/grolot/editeur';
-import { celluleEgale, Ombre } from '../../lib/grolot/ombre';
+import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
 
 function feuilleLue(cellules: Record<string, any>, extra: Partial<FeuilleLue> = {}): FeuilleLue {
   let lignes = 0;
@@ -26,6 +26,7 @@ function feuilleLue(cellules: Record<string, any>, extra: Partial<FeuilleLue> = 
     fusions: [],
     volets: {},
     validations: [],
+    sourcesValidations: [],
     ...extra,
   };
 }
@@ -197,5 +198,29 @@ describe('Grolot shadow workbook', () => {
     const cellules = ops.find((op) => op.op === 'cellules.ecrire')?.cellules;
     expect(cellules).toHaveLength(2);
     expect(cellules[0].s).toEqual({ b: true, bd: { b: ['thin', '000000'] } });
+  });
+});
+
+describe('cellule de Grolot', () => {
+  it('laisse en place ce qu’elle ne décrit pas et retire ce qui est vide', () => {
+    expect(depuisDb({ l: 'l', c: 'c', t: 'n', v: '12' })).toEqual({ t: 'n', v: '12' });
+    expect(depuisDb({ l: 'l', c: 'c', t: 'n', v: '12', s: null, n: null, h: null })).toEqual({ t: 'n', v: '12' });
+    const vide = { t: 's', v: '', s: {}, n: '', h: '' };
+    expect(depuisDb({ l: 'l', c: 'c', ...vide })).toEqual(vide);
+    const decrite = { t: 's', v: 'x', s: { b: true }, n: 'note' };
+    expect(depuisDb({ l: 'l', c: 'c', ...decrite })).toEqual(decrite);
+  });
+
+  it('garde l’étendue d’une formule matricielle à l’aller, au retour, et la retire avec elle', () => {
+    const ombre = new Ombre();
+    const matrice = { t: 'n', v: '2', f: '=A2:A4*2', m: '3x1d', s: { b: true } };
+    const { feuille, ops } = ombre.creer(feuilleLue({ '0:0': matrice }), 0);
+    const [envoyee] = ops.find((op) => op.op === 'cellules.ecrire')!.cellules;
+    expect(envoyee).toMatchObject({ f: '=A2:A4*2', s: { b: true, mat: '3x1d' } });
+    expect(depuisDb(envoyee)).toEqual(matrice);
+    expect(ombre.ecarts(feuille, feuilleLue({ '0:0': { ...matrice } }))).toEqual([]);
+    const { m: _m, s: _s, ...simple } = matrice;
+    const [{ cellules }] = ombre.ecarts(feuille, feuilleLue({ '0:0': simple }));
+    expect(cellules[0]).toMatchObject({ f: '=A2:A4*2', s: {} });
   });
 });

@@ -11,6 +11,9 @@ export const ASC_RESTRICTION_VIEW = 128;
 export type SdkEditorApi = {
   asc_setRestriction?: (value: number) => void;
   asc_removeRestriction?: (value: number) => void;
+  /** Spreadsheet editor: a cell is being typed in; closing it with `true` drops what was typed. */
+  isCellEdited?: boolean;
+  asc_closeCellEditor?: (cancel?: boolean) => void;
   /** Presentation editor: show/hide the slide thumbnails panel. */
   ShowThumbnails?: (visible: boolean) => void;
   zoomFitToWidth?: () => void;

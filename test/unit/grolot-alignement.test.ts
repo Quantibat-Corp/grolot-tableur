@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aEcrire,
   cibleAlignement,
   ecritureVers,
   feuilleDecrite,
   feuilleDeDepartEnregistree,
   type InstantaneFeuille,
-} from '../../lib/grolot/application';
+} from '../../lib/grolot/alignement';
 
 const feuille = (extra: Partial<InstantaneFeuille> = {}): InstantaneFeuille => ({
   id: 'f',
@@ -17,25 +16,6 @@ const feuille = (extra: Partial<InstantaneFeuille> = {}): InstantaneFeuille => (
   colonnes: [{ id: 'c1', p: 0, ps: 0, w: null, m: false }],
   cellules: [{ l: 'l1', c: 'c1', t: 's', v: 'a', s: { b: true } }],
   ...extra,
-});
-
-describe('opérations de Grolot', () => {
-  it('laisse en place ce que la cellule ne décrit pas et retire ce qui est vide', () => {
-    expect(aEcrire({ l: 'l', c: 'c', t: 'n', v: '12' })).toEqual({ t: 'n', v: '12' });
-    expect(aEcrire({ l: 'l', c: 'c', t: 's', v: '', s: {}, n: '', h: '' })).toEqual({
-      t: 's',
-      v: '',
-      s: {},
-      n: '',
-      h: '',
-    });
-    expect(aEcrire({ l: 'l', c: 'c', t: 's', v: 'x', s: { b: true }, n: 'note' })).toEqual({
-      t: 's',
-      v: 'x',
-      s: { b: true },
-      n: 'note',
-    });
-  });
 });
 
 describe('alignement d’un fichier ouvert', () => {
@@ -53,6 +33,14 @@ describe('alignement d’un fichier ouvert', () => {
       s: { i: true },
     });
     expect(cibleAlignement(fichier, undefined, true)).toBeUndefined();
+  });
+
+  it('garde l’étendue d’une formule matricielle du fichier que Grolot n’a pas enregistrée, sur la même formule', () => {
+    const matrice = { t: 'n' as const, v: '6', f: '=MAX(A2:A4*2)', m: '1x1' };
+    const simple = { t: 'n' as const, v: '6', f: '=max(A2:A4*2)' };
+    expect(cibleAlignement(matrice, simple, true)).toEqual({ ...simple, m: '1x1' });
+    expect(cibleAlignement(matrice, { ...simple, f: '=MAX(A2:A4)' }, true)).toEqual({ ...simple, f: '=MAX(A2:A4)' });
+    expect(ecritureVers(undefined, { ...simple, m: '3x1d' })).toEqual({ ...simple, m: '3x1d' });
   });
 
   it('garde bordures, notes et liens du fichier tant que Grolot ne les connaît pas', () => {

@@ -235,12 +235,19 @@ export function ooxmlText(xml: string): string {
   );
 }
 
+/** Text, number, or formula with its cached value; `array` is the range of a classic array formula. */
+export type XlsxCell = string | number | { f: string; v: string | number; array?: string };
+
 /**
  * A hand-built .xlsx with inline strings, optional frozen panes and an
  * optional autofilter (SheetJS CE writes neither).
  */
 export function buildXlsx(opts: {
-  rows: Array<Array<string | number>>;
+  rows: XlsxCell[][];
+  /** Sheets after the first one, which is named "Frozen". */
+  sheets?: { name: string; rows: XlsxCell[][] }[];
+  /** A dropdown list on this range; its source is a range or a quoted list. */
+  list?: { ref: string; source: string };
   freeze?: { rows: number; cols: number };
   autoFilterRef?: string;
   mergeRef?: string;
@@ -268,18 +275,15 @@ export function buildXlsx(opts: {
       ? Array.from({ length: opts.blanks!.cols - from }, (_, i) => `<c r="${colName(from + i)}${row}" s="1"/>`).join('')
       : '';
   const blankOnly = [...blankRows].filter((row) => row > opts.rows.length).sort((a, b) => a - b);
+  const cellXml = (v: XlsxCell, ref: string) => {
+    if (typeof v === 'number') return `<c r="${ref}"><v>${v}</v></c>`;
+    if (typeof v === 'string') return `<c r="${ref}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+    const range = v.array ? ` t="array" ref="${v.array}"` : '';
+    return `<c r="${ref}"${typeof v.v === 'string' ? ' t="str"' : ''}><f${range}>${esc(v.f)}</f><v>${v.v}</v></c>`;
+  };
+  const rowCells = (row: XlsxCell[], r: number) => row.map((v, c) => cellXml(v, `${colName(c)}${r + 1}`)).join('');
   const sheetData = opts.rows
-    .map((row, r) => {
-      const cells = row
-        .map((v, c) => {
-          const ref = `${colName(c)}${r + 1}`;
-          return typeof v === 'number'
-            ? `<c r="${ref}"><v>${v}</v></c>`
-            : `<c r="${ref}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
-        })
-        .join('');
-      return `<row r="${r + 1}">${cells}${blankCells(r + 1, row.length)}</row>`;
-    })
+    .map((row, r) => `<row r="${r + 1}">${rowCells(row, r)}${blankCells(r + 1, row.length)}</row>`)
     .concat(blankOnly.map((row) => `<row r="${row}">${blankCells(row, 0)}</row>`))
     .join('');
   const lastRef = `${colName(Math.max(...opts.rows.map((r) => r.length)) - 1)}${opts.rows.length}`;
@@ -301,10 +305,16 @@ export function buildXlsx(opts: {
     (opts.protect === 'sheet' ? '<sheetProtection sheet="1" objects="1" scenarios="1"/>' : '') +
     (opts.autoFilterRef ? `<autoFilter ref="${opts.autoFilterRef}"/>` : '') +
     (opts.mergeRef ? `<mergeCells count="1"><mergeCell ref="${opts.mergeRef}"/></mergeCells>` : '') +
+    (opts.list
+      ? `<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="${opts.list.ref}">` +
+        `<formula1>${esc(opts.list.source)}</formula1></dataValidation></dataValidations>`
+      : '') +
     '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
     (opts.table ? '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>' : '') +
     '</worksheet>';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  // Sheet n is file sheet{n}.xml, relationship rId{n + 10} past the first one's rId1.
+  const others = (opts.sheets ?? []).map(({ name, rows }, i) => ({ name, rows, n: i + 2 }));
   return makeStoredZip([
     {
       name: '[Content_Types].xml',
@@ -314,7 +324,12 @@ export function buildXlsx(opts: {
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        [1, ...others.map(({ n }) => n)]
+          .map(
+            (n) =>
+              `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+          )
+          .join('') +
         (opts.table
           ? '<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>'
           : '') +
@@ -337,7 +352,9 @@ export function buildXlsx(opts: {
         XML_HEAD +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
         (opts.protect === 'workbook' ? '<workbookProtection lockStructure="1"/>' : '') +
-        '<sheets><sheet name="Frozen" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        '<sheets><sheet name="Frozen" sheetId="1" r:id="rId1"/>' +
+        others.map(({ name, n }) => `<sheet name="${esc(name)}" sheetId="${n}" r:id="rId${n + 10}"/>`).join('') +
+        '</sheets></workbook>',
     },
     {
       name: 'xl/_rels/workbook.xml.rels',
@@ -346,9 +363,20 @@ export function buildXlsx(opts: {
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
         (opts.blanks ? `<Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/>` : '') +
+        others
+          .map(({ n }) => `<Relationship Id="rId${n + 10}" Type="${REL}/worksheet" Target="worksheets/sheet${n}.xml"/>`)
+          .join('') +
         '</Relationships>',
     },
     { name: 'xl/worksheets/sheet1.xml', data: sheet },
+    ...others.map(({ rows, n }) => ({
+      name: `xl/worksheets/sheet${n}.xml`,
+      data:
+        XML_HEAD +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+        rows.map((row, r) => `<row r="${r + 1}">${rowCells(row, r)}</row>`).join('') +
+        '</sheetData></worksheet>',
+    })),
     ...(opts.blanks
       ? [
           {

@@ -1,8 +1,10 @@
 // Accès au tableur OnlyOffice chargé dans le cadre « frameEditor » : lecture d'une feuille, écriture
 // par l'API de construction (une écriture = un point d'historique, affiché tout de suite).
 
-import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { writeDespiteReadonly } from '../onlyoffice/readonly';
+import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
+import { poserFormule } from './formules';
+import { casesRemplies, lireEtendue, matricielles, reserver, type Etendue } from './matrices';
 import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
 import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
 import {
@@ -11,6 +13,7 @@ import {
   etendueValidations,
   limites,
   lireValidations,
+  sourcesValidations,
   type ValidationLue,
 } from './validations';
 
@@ -18,8 +21,11 @@ export type { Style } from './mise-en-forme';
 
 export type TypeCellule = 'n' | 's' | 'b' | 'e';
 
-/** Contenu d'une cellule tel que l'éditeur le montre : `n` sa note, `h` son lien. */
-export type CelluleLue = { t: TypeCellule; v: string; f?: string; s?: Style; n?: string; h?: string };
+/**
+ * Contenu d'une cellule tel que l'éditeur le montre : `n` sa note, `h` son lien, `m` l'étendue de la formule matricielle
+ * dont elle est la première case.
+ */
+export type CelluleLue = { t: TypeCellule; v: string; f?: string; m?: Etendue; s?: Style; n?: string; h?: string };
 
 /**
  * Cellule à écrire : le contenu est toujours posé ; `s`, `n` et `h` absents laissent la mise en forme, la note
@@ -45,6 +51,8 @@ export type FeuilleLue = {
   volets: Volets;
   /** Listes de validation, bornées à l'étendue de la feuille, en forme canonique. */
   validations: ValidationLue[];
+  /** Les mêmes listes telles qu'elles sont posées, sans les valeurs que leur source calcule. */
+  sourcesValidations: string[];
 };
 
 const TYPES: Record<number, TypeCellule> = { 0: 'n', 1: 's', 2: 'b', 3: 'e' };
@@ -70,7 +78,11 @@ export function lireCellule(cell: any, defaut: PoliceDefaut = POLICE_DEFAUT): Ce
   const s = cell.xfs ? lireStyle(cell.xfs, cell.getNumFormatStr?.(), defaut) : undefined;
   if (!formule && valeur === '' && !s) return null;
   const lue: CelluleLue = { t: TYPES[cell.getType?.()] ?? 's', v: String(valeur) };
-  if (formule) lue.f = `=${formule}`;
+  if (formule) {
+    lue.f = `=${formule}`;
+    const etendue = lireEtendue(cell);
+    if (etendue) lue.m = etendue;
+  }
   if (s) lue.s = s;
   return lue;
 }
@@ -83,43 +95,62 @@ export function feuilles(win: any): any[] {
 const MAX_CELLULES = 200_000;
 
 /**
- * Lignes et colonnes à lire : toutes, sauf si des cases vides mises en forme dépassent ce que Grolot garde. Un fichier
- * en a parfois sur ses 16 384 colonnes : la feuille s'arrête alors à son contenu. Quelques-unes tout en bas (dernière
- * ligne possible) sont laissées de côté.
+ * Lignes et colonnes utiles d'un fichier : toutes, sauf si ses cases dépassent ce que Grolot garde. Un fichier en met
+ * parfois en forme sur ses 16 384 colonnes, ou sur des milliers de lignes : ce qui déborde le plus du contenu s'arrête
+ * alors à lui, et l'autre sens aussi s'il le faut encore. Quelques cases vides tout en bas (dernière ligne possible)
+ * sont laissées de côté.
  */
-function etendueALire(ws: any): { lignes: number; colonnes: number } {
-  const toute = { lignes: ws.getRowsCount(), colonnes: ws.getColsCount() };
-  if (toute.lignes * toute.colonnes <= MAX_CELLULES) return toute;
-  let nombre = 0;
-  let lignes = 0;
+function etendueUtile(ws: any): { lignes: number; colonnes: number } {
+  const utile = { lignes: ws.getRowsCount() as number, colonnes: ws.getColsCount() as number };
+  if (utile.lignes * utile.colonnes <= MAX_CELLULES) return utile;
+  const comptes = { lignes: [] as number[], colonnes: [] as number[] };
   const contenu = { lignes: 0, colonnes: 0 };
-  ws.getRange3(0, 0, toute.lignes - 1, toute.colonnes - 1)._foreachNoEmpty((cell: any) => {
-    nombre += 1;
-    if (cell.nRow < MAX_CELLULES) lignes = Math.max(lignes, cell.nRow + 1);
+  ws.getRange3(0, 0, utile.lignes - 1, utile.colonnes - 1)._foreachNoEmpty((cell: any) => {
+    comptes.lignes[cell.nRow] = (comptes.lignes[cell.nRow] ?? 0) + 1;
+    comptes.colonnes[cell.nCol] = (comptes.colonnes[cell.nCol] ?? 0) + 1;
     if (cell.isEmptyTextString() && !cell.isFormula()) return;
     contenu.lignes = Math.max(contenu.lignes, cell.nRow + 1);
     contenu.colonnes = Math.max(contenu.colonnes, cell.nCol + 1);
   });
-  if (nombre > MAX_CELLULES) return contenu;
-  return toute.lignes > MAX_CELLULES ? { ...toute, lignes: Math.max(lignes, contenu.lignes) } : toute;
+  const cases = (axe: 'lignes' | 'colonnes', fin: number) =>
+    comptes[axe].slice(0, fin).reduce((total, nombre) => total + nombre, 0);
+  if (cases('lignes', utile.lignes) > MAX_CELLULES) {
+    const enColonnes = utile.colonnes * contenu.lignes >= utile.lignes * contenu.colonnes;
+    const [premier, second] = enColonnes ? (['colonnes', 'lignes'] as const) : (['lignes', 'colonnes'] as const);
+    utile[premier] = contenu[premier];
+    if (cases(premier, contenu[premier]) > MAX_CELLULES) utile[second] = contenu[second];
+  }
+  if (utile.lignes > MAX_CELLULES) {
+    const derniere = comptes.lignes.slice(0, MAX_CELLULES).reduce((_, _nombre, ligne) => ligne + 1, 0);
+    utile.lignes = Math.max(contenu.lignes, derniere);
+  }
+  return utile;
 }
 
 /**
- * Colonnes sans contenu d'une feuille démesurée écartées à l'ouverture du fichier : l'éditeur passait plusieurs secondes
- * à les reparcourir à chaque changement. Les lignes gardent leur mise en forme.
+ * Lignes et colonnes vides d'un fichier démesuré retirées du modèle, à l'ouverture seulement : l'éditeur passait
+ * plusieurs secondes à les reparcourir à chaque changement. Ensuite toute la feuille se lit, quoi que l'utilisateur y
+ * ajoute.
  */
-export function ecarterColonnesVides(win: any): void {
+export function ecarterCasesVides(win: any): void {
   for (const ws of feuilles(win)) {
-    const { colonnes } = etendueALire(ws);
-    if (colonnes >= ws.getColsCount()) continue;
-    ws.cellsByCol.splice(colonnes);
-    ws.setColsCount(colonnes);
+    const { lignes, colonnes } = etendueUtile(ws);
+    if (colonnes < ws.getColsCount()) {
+      ws.cellsByCol.splice(colonnes);
+      ws.setColsCount(colonnes);
+    }
+    const surplus = ws.getRowsCount() - lignes;
+    if (surplus <= 0) continue;
+    for (const memoire of [ws.rowsData, ...ws.cellsByCol]) memoire?.deleteRange(lignes, surplus);
+    ws.cellsByColRowsCount = Math.min(ws.cellsByColRowsCount, lignes);
+    ws.setRowsCount(lignes);
   }
 }
 
 /** Feuille telle que l'éditeur la montre ; `win`, la fenêtre de l'éditeur, donne les limites de la grille. */
 export function lireFeuille(ws: any, win: any = null): FeuilleLue {
-  const { lignes, colonnes } = etendueALire(ws);
+  const lignes: number = ws.getRowsCount();
+  const colonnes: number = ws.getColsCount();
   const lue: FeuilleLue = {
     id: String(ws.getId()),
     nom: ws.getName(),
@@ -136,6 +167,7 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
     fusions: lireFusions(ws),
     volets: lireVolets(ws),
     validations: [],
+    sourcesValidations: sourcesValidations(win, ws),
   };
   const defaut = policeDefaut(ws);
   if (lignes && colonnes) {
@@ -252,36 +284,6 @@ function sansProtections(win: any, fn: () => void): void {
   }
 }
 
-/** Culture anglaise (1033) : point décimal, virgule entre les arguments d'une formule. */
-const ANGLAIS = 1033;
-
-/**
- * Exécute ``action`` avec l'éditeur réglé pour lire une formule anglaise (noms anglais, point décimal, virgule
- * entre arguments), quelle que soit sa langue, puis rend toujours les réglages de l'utilisateur, même sur une
- * exception. Même entourage que ``ApiRange.SetValue`` dans sdkjs c3931afb6, absent des versions publiées.
- */
-export function enAnglais<T>(win: any, action: () => T): T {
-  const culture = win?.AscCommon?.g_oDefaultCultureInfo;
-  const anglais = win?.AscCommon?.g_aCultureInfos?.[ANGLAIS];
-  const formules = win?.AscCommonExcel?.oFormulaLocaleInfo;
-  if (!culture || !anglais || !formules) return action();
-  const decimal = culture.NumberDecimalSeparator;
-  const groupe = culture.NumberGroupSeparator;
-  const { Parse: parse, DigitSep: digitSep } = formules;
-  culture.NumberDecimalSeparator = anglais.NumberDecimalSeparator;
-  culture.NumberGroupSeparator = anglais.NumberGroupSeparator;
-  formules.Parse = false;
-  formules.DigitSep = false;
-  try {
-    return action();
-  } finally {
-    culture.NumberDecimalSeparator = decimal;
-    culture.NumberGroupSeparator = groupe;
-    formules.Parse = parse;
-    formules.DigitSep = digitSep;
-  }
-}
-
 /** Types de contenu du moteur (`CellValueType`). */
 const NOMBRE = 0;
 const TEXTE = 1;
@@ -297,27 +299,6 @@ function poserValeur(win: any, range: any, { t, v }: CelluleEcrite): void {
   else if (t === 'n' && Number.isFinite(nombre))
     range.setValueData(new Contenu(null, new CCellValue({ type: NOMBRE, number: nombre })));
   else range.setValue(v);
-}
-
-/** L'éditeur sait-il lire cette formule ? Sinon il l'ignore, et ouvre une fenêtre d'erreur devant l'utilisateur. */
-function formuleLisible(win: any, ws: any, formule: string): boolean {
-  const { parserFormula: Formule, ParseResult } = win.AscCommonExcel;
-  const { FrmlWrongFunctionName, FrmlParenthesesCorrectCount } = win.Asc.c_oAscError.ID;
-  const lecture = new ParseResult();
-  if (new Formule(formule.slice(1), null, ws).parse(false, false, lecture)) return true;
-  // Fonction inconnue (#NOM?) ou parenthèse manquante : il la garde.
-  return [FrmlWrongFunctionName, FrmlParenthesesCorrectCount].includes(lecture.error);
-}
-
-/** Pose une formule en anglais, même dans une case au format Texte, où une saisie resterait du texte. */
-function poserFormule(win: any, range: any, formule: string): boolean {
-  // Déjà là : un lien vers un autre classeur se garde, mais ne se relit pas.
-  if (`=${range.getFormula()}`.toUpperCase() === formule.toUpperCase()) return true;
-  return enAnglais(win, () => {
-    if (!formuleLisible(win, range.worksheet, formule)) return false;
-    range.setValue(formule, undefined, true);
-    return true;
-  });
 }
 
 /**
@@ -341,11 +322,20 @@ function rafraichir(range: any): void {
  * Écrit une cellule : son contenu (valeur ou formule), puis sa mise en forme, sa note et son lien quand la
  * cellule les décrit ; ``null`` vide le contenu et garde le reste. Le contenu est vidé sans effacer le format :
  * une bordure ou une police que Grolot ne décrit pas reste en place. Une formule, enregistrée en anglais par Grolot,
- * est posée sans dépendre de la langue de l'éditeur (``win``).
+ * est posée sans dépendre de la langue de l'éditeur (``win``). ``differee`` : son contenu viendra d'une formule
+ * matricielle.
  */
-export function ecrireCellule(win: any, sheet: any, ligne: number, colonne: number, cellule: CelluleEcrite | null) {
+export function ecrireCellule(
+  win: any,
+  sheet: any,
+  ligne: number,
+  colonne: number,
+  cellule: CelluleEcrite | null,
+  differee = false,
+) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
-  poserContenu(win, range.range, cellule);
+  if (differee && cellule?.f) reserver(range.range, cellule.f);
+  else poserContenu(win, range.range, cellule);
   rafraichir(range.range);
   if (!cellule) return;
   if (cellule.s !== undefined) poserStyle(win, range, cellule.s);
@@ -354,6 +344,16 @@ export function ecrireCellule(win: any, sheet: any, ligne: number, colonne: numb
   if (cellule.h !== undefined) poserLien(win, ws, ligne, colonne, cellule.h);
 }
 
-export function feuilleBuilder(builder: any, nom: string): any {
-  return builder.GetSheet(nom);
+export type Ecriture = { ligne: number; colonne: number; cellule: CelluleEcrite };
+
+/** Écrit des cellules d'une feuille ; rend les formules matricielles, à poser une fois toutes les valeurs écrites. */
+export function ecrireCellules(win: any, ws: any, sheet: any, ecritures: Ecriture[]): Ecriture[] {
+  const aPoser = matricielles(win, ws, ecritures);
+  const tetes = new Set(aPoser);
+  const remplie = casesRemplies(aPoser);
+  for (const ecriture of ecritures) {
+    const { ligne, colonne, cellule } = ecriture;
+    ecrireCellule(win, sheet, ligne, colonne, cellule, tetes.has(ecriture) || remplie(ligne, colonne));
+  }
+  return aPoser;
 }

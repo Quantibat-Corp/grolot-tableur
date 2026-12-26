@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test';
-import { envoyer, lier, ouvrir, point, recus, VALEURS, viderRecus } from './lib/grolot-hote';
+import { appliquer, envoyer, lier, ouvrir, recus, saisir, VALEURS, viderRecus } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
 import { buildXlsx, toBase64 } from './lib/ooxml';
 
@@ -65,9 +65,6 @@ const protections = (frame: Frame) =>
     return { feuille: Boolean(api.asc_isProtectedSheet()), classeur: Boolean(api.asc_isProtectedWorkbook()) };
   });
 
-const appliquer = async (page: Page, operations: unknown[]) =>
-  ((await envoyer(page, 'sheet:apply', { operations })) as { type: string }).type;
-
 const ecrire = (...cellules: unknown[]) => [{ op: 'cellules.ecrire', feuille: 'metre', cellules }];
 
 /** Cases que l'écran renvoie à Grolot. */
@@ -91,14 +88,6 @@ const annulerEnRefermant = (frame: Frame, quoi: string) =>
     };
     w.__retablir = () => (api.asc_endPaste = fin);
   }, quoi);
-
-async function saisir(page: Page, frame: Frame, ligne: number, colonne: number, texte: string) {
-  const p = await point(page, frame, ligne, colonne);
-  await page.mouse.click(p.x, p.y);
-  await page.keyboard.type(texte);
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(900);
-}
 
 /** Passages de la barre d'outils en lecture ou en écriture. */
 const suivreLaBarre = (frame: Frame) =>
@@ -150,12 +139,12 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     await Promise.all([appliquer(page, INSERTION), appliquer(page, INSERTION)]);
     expect(await frame.evaluate(() => (window as any).__bascules)).toBe(0);
     await viderRecus(page);
-    await saisir(page, frame, 2, 1, 'interdit');
+    await saisir(page, frame, [2, 1], 'interdit');
     expect((await contenu(frame))[0].cases[2][1]).toBe('Peinture des murs');
     expect(await recus(page, 'sheet:changes')).toEqual([]);
 
     await envoyer(page, 'document:set-readonly', { readonly: false });
-    await saisir(page, frame, 2, 3, '12');
+    await saisir(page, frame, [2, 3], '12');
     const ecrites = (await recus(page, 'sheet:changes'))
       .flatMap((m) => m.payload.operations)
       .filter((op) => op.op === 'cellules.ecrire');
@@ -197,8 +186,8 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     }
     await frame.evaluate(() => (window as any).__retablir());
     await viderRecus(page);
-    await saisir(page, frame, 1, 3, '11');
-    await saisir(page, frame, 2, 3, '12');
+    await saisir(page, frame, [1, 3], '11');
+    await saisir(page, frame, [2, 3], '12');
     expect(await ecritures(page)).toMatchObject([
       { l: 'l2', c: 'c4', v: '11' },
       { l: 'l3', c: 'c4', v: '12' },
@@ -210,8 +199,8 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
   test('ECR-05 : après une demande en erreur, une annulation ne défait que la dernière saisie', async ({ page }) => {
     const frame = await classeur(page);
     expect(await appliquer(page, [null])).toBe('sheet:error');
-    await saisir(page, frame, 1, 1, 'Première');
-    await saisir(page, frame, 2, 1, 'Seconde');
+    await saisir(page, frame, [1, 1], 'Première');
+    await saisir(page, frame, [2, 1], 'Seconde');
     await frame.evaluate(() => (window as any).Asc.editor.asc_Undo());
     const lu = (await contenu(frame)).find((f: any) => f.cases[0][0] === 'N°');
     expect([lu.cases[1][1], lu.cases[2][1]]).toEqual(['Première', 'Plafonds']);
@@ -334,5 +323,24 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     expect((await contenu(rouvert))[0].cases.slice(0, 3).map((ligne: string[]) => ligne.slice(0, 4))).toEqual(
       VALEURS.slice(1),
     );
+  });
+
+  test('ECR-11 : une opération inconnue se dit ; ce qui vise une ligne ou une feuille retirée ici est laissé de côté', async ({
+    page,
+  }) => {
+    const frame = await classeur(page);
+    const avant = await contenu(frame);
+    const neuf = ecrire({ l: 'l2', c: 'c2', t: 's', v: 'Neuf' });
+    expect(await appliquer(page, [{ op: 'feuille.colorer', feuille: 'metre', couleur: 'FF0000' }])).toBe('sheet:error');
+    expect(await contenu(frame)).toEqual(avant);
+    const retirees = [
+      ...ecrire({ l: 'partie', c: 'c2', t: 's', v: 'Perdu' }, { l: 'l3', c: 'partie', t: 's', v: 'Perdu' }),
+      { op: 'cellules.ecrire', feuille: 'partie', cellules: [{ l: 'l2', c: 'c2', t: 's', v: 'Perdu' }] },
+      { op: 'ligne.modifier', ligne: 'partie', hauteur: 40 },
+      { op: 'lignes.supprimer', feuille: 'metre', ids: ['partie'] },
+    ];
+    expect(await appliquer(page, [...retirees, ...neuf])).toBe('sheet:applied');
+    avant[0].cases[1][1] = 'Neuf';
+    expect(await contenu(frame)).toEqual(avant);
   });
 });

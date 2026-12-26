@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feuilleDecrite, type InstantaneFeuille } from '../../lib/grolot/application';
+import { feuilleDecrite, type InstantaneFeuille } from '../../lib/grolot/alignement';
 import type { FeuilleLue } from '../../lib/grolot/editeur';
 import { memesValidations, Ombre } from '../../lib/grolot/ombre';
 import {
@@ -184,6 +184,7 @@ function feuilleLue(validations: ValidationLue[]): FeuilleLue {
     fusions: [],
     volets: {},
     validations: canoniques(validations),
+    sourcesValidations: [],
   };
 }
 

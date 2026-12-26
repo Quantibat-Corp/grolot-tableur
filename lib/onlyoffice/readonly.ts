@@ -165,7 +165,12 @@ export async function writeDespiteReadonly<T>(write: () => Promise<T>): Promise<
     return await write();
   } finally {
     writes.count -= 1;
-    if (writes === hostWrites && !writes.count && isReadonlyMode) restrict(true);
+    if (writes === hostWrites && !writes.count && isReadonlyMode) {
+      restrict(true);
+      // A key pressed while the lock was off opened a cell the user may not edit: it closes unsaved.
+      const api = getSdkEditorApi();
+      if (api?.isCellEdited) api.asc_closeCellEditor?.(true);
+    }
   }
 }
 

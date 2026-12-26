@@ -5,7 +5,9 @@
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
 //     attend qu'aucune case ne soit en cours de saisie ; en lecture aussi, comme sheet:bind (`writesReadOnly`) ;
-//     sheet:error si l'éditeur en a perdu, même une case, ou sans classeur lié : à la page de rouvrir la feuille ;
+//     sheet:error si l'éditeur en a perdu, même une case, si l'une est d'un type inconnu (version plus récente de Grolot)
+//     ou sans classeur lié : à la page de rouvrir la feuille. Une ligne, une colonne ou une feuille que la copie n'a plus
+//     vient d'être retirée ici : ce qui la vise est laissé de côté, et le retrait part à Grolot ;
 //   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
 //     la case en cours de saisie refermée ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
@@ -16,9 +18,10 @@
 // Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur ;
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
-import { aligner, appliquer, type Instantane } from './application';
+import { aligner, type Instantane } from './alignement';
+import { appliquer } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
-import { cadre, ecarterColonnesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
+import { cadre, ecarterCasesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
@@ -261,7 +264,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
 
   instantane(): Record<string, any> {
     const win = this.win();
-    ecarterColonnesVides(win);
+    ecarterCasesVides(win);
     const ombre = new Ombre();
     const resultat = feuilles(win).map((ws, index) => {
       const { feuille } = ombre.creer(lireFeuille(ws, win), index);

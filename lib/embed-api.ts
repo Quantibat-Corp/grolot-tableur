@@ -15,6 +15,7 @@ import { GrilleBornee } from './grolot/grille';
 import { InsertionGrille } from './grolot/insertion';
 import { CommandesTableur } from './grolot/commandes';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
+import { installerRecalculEtendues } from './grolot/recalcul-etendues';
 import { nommerUtilisateur } from './grolot/annotations';
 import { installerPoignee } from './grolot/poignee';
 import { cadre } from './grolot/editeur';
@@ -368,6 +369,7 @@ export function initEmbedApi(): void {
     installerPoignee(cadre());
     nommerUtilisateur(cadre());
     installerFormulesPartageesDesQuePret(cadre);
+    installerRecalculEtendues(cadre());
   });
 
   window.addEventListener('load', () => {

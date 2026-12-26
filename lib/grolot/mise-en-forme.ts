@@ -138,7 +138,7 @@ export function styleEgal(a?: Style, b?: Style): boolean {
 }
 
 /** Une feuille enregistrée décrit-elle déjà la mise en forme fine (clés récentes, notes, liens) ? */
-export function decritMiseEnForme(cellules: { s?: Style | null; n?: string; h?: string }[]): boolean {
+export function decritMiseEnForme(cellules: { s?: Style | null; n?: string | null; h?: string | null }[]): boolean {
   return cellules.some((c) => c.n || c.h || (c.s && CLES_RECENTES.some((k) => k in (c.s as Style))));
 }
 

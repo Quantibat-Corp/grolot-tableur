@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ecrireCellule, enAnglais, lireFeuille } from '../../lib/grolot/editeur';
+import { ecarterCasesVides, ecrireCellule, lireFeuille } from '../../lib/grolot/editeur';
+import { enAnglais, memeFormule } from '../../lib/grolot/formules';
 
 /** Contenu posé dans le modèle, tel que l'éditeur le reçoit : saisi, ou donné avec son type. */
 class CCellValue {
@@ -81,6 +82,19 @@ describe('ecrireCellule', () => {
   it('une formule illisible laisse la valeur de Grolot, jamais la formule précédente', () => {
     expect(ecrire({ t: 'n', v: '3', f: '=FOO(' }, 'A1')).toEqual([{ type: 0, number: 3 }]);
     expect(ecrire({ t: 'n', v: '', f: '=FOO(' }, 'A1')).toEqual([null]);
+  });
+});
+
+describe('memeFormule', () => {
+  it.each([
+    ["=somme(a1;'Métré'!b2)", "=SOMME(A1;'MÉTRÉ'!B2)", true],
+    ['=IF(A1="Oui",1,0)', '=if(a1="Oui",1,0)', true],
+    ['=IF(A1="Oui",1,0)', '=IF(A1="OUI",1,0)', false],
+    [`="l'été"&'Lot 1'!A1`, `="l'Été"&'Lot 1'!A1`, false],
+    [`="l'été"&'Lot 1'!A1`, `="l'été"&'lot 1'!a1`, true],
+    ['="a""b"&A1', '="a""B"&A1', false],
+  ])('%s et %s : %s', (a, b, attendu) => {
+    expect(memeFormule(a, b)).toBe(attendu);
   });
 });
 
@@ -275,5 +289,59 @@ describe('lireFeuille', () => {
     expect(lue.cellules.get('2:2')).toEqual({ t: 's', v: '', n: 'Voir CCTP' });
     expect(lue.cellules.get('5:1')).toEqual({ t: 's', v: '', h: 'https://exemple.fr' });
     expect([lue.lignes, lue.colonnes]).toEqual([6, 3]);
+  });
+});
+
+describe('ecarterCasesVides', () => {
+  type Case = { r: number; c: number; vide: boolean };
+  /** Feuille de `lignes` x `colonnes` dont seules les cases données existent. */
+  function feuille(lignes: number, colonnes: number, cases: Case[]) {
+    const memoire = () => ({ deleteRange: (_debut: number, _nombre: number) => {} });
+    const ws = {
+      cellsByCol: Array.from({ length: colonnes }, memoire),
+      rowsData: memoire(),
+      cellsByColRowsCount: lignes,
+      retires: [] as number[][],
+      getRowsCount: () => lignes,
+      getColsCount: () => colonnes,
+      setRowsCount: (n: number) => (lignes = n),
+      setColsCount: (n: number) => (colonnes = n),
+      getRange3: () => ({
+        _foreachNoEmpty: (fn: (cell: any) => void) => {
+          for (const { r, c, vide } of cases)
+            fn({ nRow: r, nCol: c, isEmptyTextString: () => vide, isFormula: () => false });
+        },
+      }),
+    };
+    ws.rowsData.deleteRange = (debut, nombre) => void ws.retires.push([debut, nombre]);
+    return ws;
+  }
+  const colorees = (lignes: number, colonnes: number) =>
+    Array.from({ length: lignes * colonnes }, (_, i) => ({ r: Math.floor(i / colonnes), c: i % colonnes, vide: true }));
+  const contenu = (r: number, c: number) => ({ r, c, vide: false });
+  const ecarter = (ws: ReturnType<typeof feuille>) => {
+    ecarterCasesVides({ Asc: { editor: { wbModel: { aWorksheets: [ws] } } } });
+    return [ws.getRowsCount(), ws.getColsCount(), ws.cellsByCol.length];
+  };
+
+  it('ne touche pas une feuille de taille courante, même mise en forme au-delà de son contenu', () => {
+    expect(ecarter(feuille(300, 40, [...colorees(300, 40), contenu(2, 2)]))).toEqual([300, 40, 40]);
+  });
+
+  it('colorée sur toutes ses colonnes, garde ses lignes ; sur toutes ses lignes, garde ses colonnes', () => {
+    expect(ecarter(feuille(14, 16_384, [...colorees(14, 16_384), contenu(2, 2)]))).toEqual([14, 3, 3]);
+    const longue = feuille(50_000, 6, [...colorees(50_000, 6), contenu(9, 2)]);
+    expect(ecarter(longue)).toEqual([10, 6, 6]);
+    expect(longue.retires).toEqual([[10, 49_990]]);
+    expect(longue.cellsByColRowsCount).toBe(10);
+  });
+
+  it('colorée partout, s’arrête à son contenu', () => {
+    expect(ecarter(feuille(800, 800, [...colorees(800, 800), contenu(399, 299)]))).toEqual([400, 300, 300]);
+  });
+
+  it('laisse de côté quelques cases vides tout en bas, pas celles qui suivent le contenu', () => {
+    const cases = [contenu(5, 1), { r: 9, c: 1, vide: true }, { r: 1_048_575, c: 1, vide: true }];
+    expect(ecarter(feuille(1_048_576, 3, cases))).toEqual([10, 3, 3]);
   });
 });

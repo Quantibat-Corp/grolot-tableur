@@ -146,3 +146,81 @@ export async function clicDroit(page: Page, frame: Frame, ligne: number, colonne
 export async function capturer(page: Page, nom: string) {
   if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/${nom}.png` });
 }
+
+export type Feuille = { id: string; nom: string; lignes: any[]; colonnes: any[]; cellules: any[] } & Record<
+  string,
+  any
+>;
+
+export const reponse = async (page: Page, type: string, payload: unknown = {}) =>
+  (await envoyer(page, type, payload)) as { type: string; payload: any };
+
+/** Feuilles du fichier ouvert, telles que Grolot les enregistrerait ; `neuves` : absentes du fichier à rouvrir. */
+export async function enregistrer(page: Page, neuves = false): Promise<Feuille[]> {
+  const places = (liste: any[]) => liste.map((item, p) => ({ ...item, p, ps: neuves ? null : p }));
+  const feuilles = (await reponse(page, 'sheet:snapshot')).payload.feuilles as Feuille[];
+  return feuilles.map((lue, position) => ({
+    ...lue,
+    position,
+    lignes: places(lue.lignes),
+    colonnes: places(lue.colonnes),
+  }));
+}
+
+export const lierA = (page: Page, feuilles: Feuille[]) =>
+  reponse(page, 'sheet:bind', { instantane: { id: 'classeur', version: 1, feuilles } });
+
+/** Ouvre le fichier et le lie à ses feuilles telles que Grolot les a lues, puis changées par `enregistrees`. */
+export async function ouvrirLie(
+  page: Page,
+  fichier: Uint8Array,
+  enregistrees: (feuille: Feuille) => Feuille = (feuille) => feuille,
+) {
+  const frame = await ouvrir(page, { fileName: 'Classeur.xlsx', b64: toBase64(fichier) });
+  const feuilles = (await enregistrer(page)).map(enregistrees);
+  expect((await lierA(page, feuilles)).type).toBe('sheet:bound');
+  await envoyer(page, 'sheet:flush');
+  await viderRecus(page);
+  return { frame, feuille: feuilles[0], feuilles };
+}
+
+/** Réponse du tableur à des opérations de Grolot. */
+export const appliquer = async (page: Page, operations: unknown[]) =>
+  (await reponse(page, 'sheet:apply', { operations })).type;
+
+/** Opérations que l'écran envoie à Grolot, les dernières comprises. */
+export async function envoyees(page: Page): Promise<any[]> {
+  await envoyer(page, 'sheet:flush');
+  return (await recus(page, 'sheet:changes')).flatMap((m) => m.payload.operations);
+}
+
+/** Valeurs calculées d'une plage (« B1:C3 ») ; `formules`, leur formule anglaise. */
+export const lire = (frame: Frame, plage: string, nom?: string, formules = false): Promise<string[][]> =>
+  frame.evaluate(
+    ([adresse, feuille, enFormules]) => {
+      const wb = (window as any).Asc.editor.wbModel;
+      const ws = feuille ? wb.getWorksheetByName(feuille) : wb.getActiveWs();
+      const { r1, r2, c1, c2 } = ws.getRange2(adresse).bbox;
+      const suite = (de: number, a: number) => Array.from({ length: a - de + 1 }, (_, i) => de + i);
+      const cellule = (r: number, c: number) => ws.getCell3(r, c);
+      return suite(r1, r2).map((r) =>
+        suite(c1, c2).map((c) => (enFormules ? cellule(r, c).getFormula() : cellule(r, c).getValueWithoutFormat())),
+      );
+    },
+    [plage, nom, formules] as const,
+  );
+
+/** Saisie au clavier dans une case ; `matricielle` la valide par Ctrl+Maj+Entrée. */
+export async function saisir(
+  page: Page,
+  frame: Frame,
+  [ligne, colonne]: [number, number],
+  texte: string,
+  matricielle = false,
+) {
+  const p = await point(page, frame, ligne, colonne);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.type(texte);
+  await page.keyboard.press(matricielle ? 'Control+Shift+Enter' : 'Enter');
+  await page.waitForTimeout(900);
+}

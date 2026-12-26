@@ -18,6 +18,7 @@ const feuille = (cellules: Record<string, CelluleLue>, extra: Partial<FeuilleLue
   fusions: [],
   volets: {},
   validations: [],
+  sourcesValidations: [],
   ...extra,
 });
 const MURS: CelluleLue = { t: 's', v: 'Murs' };
@@ -38,6 +39,37 @@ describe('contrôle d’une écriture de Grolot', () => {
     );
   });
 
+  it('ne compte ni l’ordre des fusions, ni les choix qu’une liste lit dans d’autres cases', () => {
+    const fusions = [
+      { r1: 0, c1: 0, r2: 0, c2: 1 },
+      { r1: 2, c1: 0, r2: 2, c2: 1 },
+    ];
+    const lue = (valeurs: string[], extra: Partial<FeuilleLue>) =>
+      feuille(
+        { '0:0': MURS },
+        { validations: [{ r1: 1, c1: 1, r2: 1, c2: 1, valeurs }], sourcesValidations: ['1:1:1:1 A1:A2'], ...extra },
+      );
+    expect(memeFeuille(lue(['a'], { fusions }), lue(['b'], { fusions: [...fusions].reverse() }))).toBe(true);
+  });
+
+  it('laisse une formule remplir plus ou moins de cases, jamais une autre case changer', () => {
+    const f = '=_xlfn.SEQUENCE(A1)';
+    const suite = (nombre: number, extra: Record<string, CelluleLue> = {}) =>
+      feuille({
+        ...Object.fromEntries(
+          Array.from({ length: nombre }, (_, r): [string, CelluleLue] => [
+            `${r}:1`,
+            { t: 'n', v: String(r + 1), f, ...(r ? {} : { m: `${nombre}x1d` }) },
+          ]),
+        ),
+        ...extra,
+      });
+    expect(memeFeuille(suite(2), suite(3))).toBe(true);
+    expect(memeFeuille(suite(3), suite(1))).toBe(true);
+    expect(memeFeuille(suite(2), suite(3, { '0:2': MURS }))).toBe(false);
+    expect(memeFeuille(suite(2), feuille({ '0:1': MURS }))).toBe(false);
+  });
+
   it.each<[string, Record<string, CelluleLue>, Partial<FeuilleLue>]>([
     ['une valeur', { '0:0': { t: 's', v: 'Sols' }, '1:0': SOMME }, {}],
     ['une formule', { '0:0': MURS, '1:0': { t: 'n', v: '3' } }, {}],
@@ -53,11 +85,7 @@ describe('contrôle d’une écriture de Grolot', () => {
     ['un niveau du plan', { '0:0': MURS, '1:0': SOMME }, { niveauxLignes: new Map([[1, 1]]) }],
     ['une fusion', { '0:0': MURS, '1:0': SOMME }, { fusions: [{ r1: 0, c1: 0, r2: 0, c2: 1 }] }],
     ['des volets', { '0:0': MURS, '1:0': SOMME }, { volets: { l: 1 } }],
-    [
-      'une liste de validation',
-      { '0:0': MURS, '1:0': SOMME },
-      { validations: [{ r1: 0, c1: 0, r2: 0, c2: 0, valeurs: ['Oui'] }] },
-    ],
+    ['une liste de validation', { '0:0': MURS, '1:0': SOMME }, { sourcesValidations: ['0:0:0:0 "Oui"'] }],
   ])('voit la perte d’une seule chose : %s', (_, cellules, extra) => {
     expect(memeFeuille(feuille({ '0:0': MURS, '1:0': SOMME }), feuille(cellules, extra))).toBe(false);
   });

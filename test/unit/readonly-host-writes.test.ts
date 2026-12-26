@@ -31,6 +31,22 @@ describe('host write in a readonly document', () => {
     expect(locked()).toBe(true);
   });
 
+  it('closes unsaved a cell opened while the lock was off, never one of an editable document', async () => {
+    const closed: unknown[] = [];
+    const api = {
+      asc_setRestriction: () => {},
+      asc_removeRestriction: () => {},
+      asc_closeCellEditor: (cancel: boolean) => closed.push(cancel),
+      isCellEdited: true,
+    };
+    vi.spyOn(sdk, 'getSdkEditorApi').mockReturnValue(api as never);
+    await writeDespiteReadonly(async () => {});
+    expect(closed).toEqual([]);
+    setReadonlyMode(true);
+    await writeDespiteReadonly(async () => {});
+    expect(closed).toEqual([true]);
+  });
+
   it('a write cut short by a new editor does not leave the next one open to typing', async () => {
     const locked = editor();
     let finish = () => {};

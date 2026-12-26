@@ -2,6 +2,8 @@
 // des lignes et des colonnes). Lecture dans le modèle de l'éditeur et écriture par ses accesseurs, qui tiennent
 // l'historique.
 
+import { lettre } from './adresses';
+
 export type Plage = { r1: number; c1: number; r2: number; c2: number };
 export type Volets = { l?: number; c?: number };
 export const NIVEAU_MAX = 7;
@@ -66,4 +68,21 @@ export function poserNiveau(ws: any, axe: 'lignes' | 'colonnes', position: numbe
   if (axe === 'lignes') {
     if (niveauLigne(ws, position) !== voulu) ws.setOutlineRow(voulu, position, position);
   } else if (niveauColonne(ws, position) !== voulu) ws.setOutlineCol(voulu, position, position);
+}
+
+/** Taille et masquage d'une ligne ou d'une colonne ; ce qui est absent reste en place. */
+export function poserTaille(
+  sheet: any,
+  axe: 'lignes' | 'colonnes',
+  position: number,
+  taille: number | null,
+  masquee?: boolean,
+): void {
+  if (taille !== null && taille !== undefined) {
+    if (axe === 'lignes') sheet.SetRowHeight(position, taille);
+    else sheet.SetColumnWidth(position, taille);
+  }
+  if (masquee === undefined) return;
+  const nom = axe === 'lignes' ? String(position + 1) : lettre(position);
+  sheet.GetRange(`${nom}:${nom}`).SetHidden(masquee);
 }

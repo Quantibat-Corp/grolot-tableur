@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { adresse, entrees, possible, selectionApres } from '../../lib/grolot/insertion';
+import { adresse } from '../../lib/grolot/adresses';
+import { entrees, possible, selectionApres } from '../../lib/grolot/insertion';
 
 const MAX = { lignes: 1048576, colonnes: 16384 };
 

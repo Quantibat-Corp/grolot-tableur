@@ -146,6 +146,17 @@ export function lireValidations(win: any, ws: any): ValidationLue[] {
   return resultat;
 }
 
+/** Listes de validation telles qu'elles sont posées : plages et source. Une source calculée change seule de valeurs. */
+export function sourcesValidations(win: any, ws: any): string[] {
+  return (ws?.dataValidations?.elems ?? [])
+    .filter((dv: any) => estListe(win, dv))
+    .map((dv: any) => {
+      const plages = (dv.ranges ?? []).map((p: any) => `${p.r1}:${p.c1}:${p.r2}:${p.c2}`).sort();
+      return `${plages.join(' ')} ${dv.formula1?.text ?? ''}`;
+    })
+    .sort();
+}
+
 /**
  * Listes de validation de la feuille amenées à `voulues` : sans effet si elles ont déjà ce sens ; sinon les
  * listes présentes sont retirées et les voulues posées, une validation par liste de valeurs.
