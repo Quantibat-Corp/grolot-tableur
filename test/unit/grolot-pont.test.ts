@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AUCUNE_LIGNE, PontGrolot, SAISIE_EN_COURS } from '../../lib/grolot/pont';
+import { AUCUNE_LIGNE, NON_LIE, PontGrolot, SAISIE_EN_COURS } from '../../lib/grolot/pont';
 
 /** Pont lié dont la copie connaît une feuille de trois lignes et deux colonnes. */
 function pont(structures: unknown[] = []) {
@@ -181,5 +181,46 @@ describe('PontGrolot, saisie en cours', () => {
     p.vider.mockClear();
     await vi.advanceTimersByTimeAsync(500);
     expect(p.vider).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PontGrolot, écritures de Grolot', () => {
+  it('refuse une demande quand le classeur n’est pas lié, au lieu de la dire faite', async () => {
+    const p = pont() as any;
+    p.delier();
+    p.saisieTerminee = vi.fn();
+    await expect(p.appliquer([])).rejects.toThrow(NON_LIE);
+    expect(p.saisieTerminee).not.toHaveBeenCalled();
+  });
+
+  it('joue les écritures une par une, une erreur ne retient pas la suivante', async () => {
+    const p = pont() as any;
+    const ordre: string[] = [];
+    const ecrire = (nom: string, erreur = false) =>
+      p.aSonTour(async () => {
+        ordre.push(`${nom} commence`);
+        await Promise.resolve();
+        ordre.push(`${nom} finit`);
+        if (erreur) throw new Error(nom);
+      });
+    const premiere = ecrire('a', true);
+    const seconde = ecrire('b');
+    await expect(premiere).rejects.toThrow('a');
+    await seconde;
+    expect(ordre).toEqual(['a commence', 'a finit', 'b commence', 'b finit']);
+  });
+
+  it('ne renvoie rien tant qu’une autre demande écrit encore', async () => {
+    const p = pont() as any;
+    let finir = () => {};
+    const longue = p.sansEcho(() => new Promise<void>((fin) => (finir = fin)));
+    await p.sansEcho(async () => {});
+    p.salir('ws1');
+    expect(p.sales.size).toBe(0);
+    finir();
+    await longue;
+    p.salir('ws1');
+    expect([...p.sales]).toEqual(['ws1']);
+    clearTimeout(p.minuteur);
   });
 });

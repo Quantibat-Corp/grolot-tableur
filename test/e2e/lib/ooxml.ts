@@ -246,6 +246,10 @@ export function buildXlsx(opts: {
   mergeRef?: string;
   /** Locked without a password, as a buyer's price schedule often is: the sheet, or the workbook structure. */
   protect?: 'sheet' | 'workbook';
+  /** Turns the rows into an Excel table without filter buttons, the first one its header. */
+  table?: boolean;
+  /** Coloured cells without content, after the values, on these rows (1-based) up to this column. */
+  blanks?: { rows: number[]; cols: number };
 }): Uint8Array {
   const colName = (i: number) => {
     let n = i + 1;
@@ -258,6 +262,12 @@ export function buildXlsx(opts: {
     return out;
   };
   const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const blankRows = new Set(opts.blanks?.rows);
+  const blankCells = (row: number, from: number) =>
+    blankRows.has(row)
+      ? Array.from({ length: opts.blanks!.cols - from }, (_, i) => `<c r="${colName(from + i)}${row}" s="1"/>`).join('')
+      : '';
+  const blankOnly = [...blankRows].filter((row) => row > opts.rows.length).sort((a, b) => a - b);
   const sheetData = opts.rows
     .map((row, r) => {
       const cells = row
@@ -268,8 +278,9 @@ export function buildXlsx(opts: {
             : `<c r="${ref}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
         })
         .join('');
-      return `<row r="${r + 1}">${cells}</row>`;
+      return `<row r="${r + 1}">${cells}${blankCells(r + 1, row.length)}</row>`;
     })
+    .concat(blankOnly.map((row) => `<row r="${row}">${blankCells(row, 0)}</row>`))
     .join('');
   const lastRef = `${colName(Math.max(...opts.rows.map((r) => r.length)) - 1)}${opts.rows.length}`;
   let pane = '';
@@ -291,6 +302,7 @@ export function buildXlsx(opts: {
     (opts.autoFilterRef ? `<autoFilter ref="${opts.autoFilterRef}"/>` : '') +
     (opts.mergeRef ? `<mergeCells count="1"><mergeCell ref="${opts.mergeRef}"/></mergeCells>` : '') +
     '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
+    (opts.table ? '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>' : '') +
     '</worksheet>';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   return makeStoredZip([
@@ -303,6 +315,12 @@ export function buildXlsx(opts: {
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
         '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        (opts.table
+          ? '<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>'
+          : '') +
+        (opts.blanks
+          ? '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+          : '') +
         '</Types>',
     },
     {
@@ -327,9 +345,48 @@ export function buildXlsx(opts: {
         XML_HEAD +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
+        (opts.blanks ? `<Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/>` : '') +
         '</Relationships>',
     },
     { name: 'xl/worksheets/sheet1.xml', data: sheet },
+    ...(opts.blanks
+      ? [
+          {
+            name: 'xl/styles.xml',
+            data:
+              XML_HEAD +
+              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+              '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+              '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+              '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+              '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+              '<xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/></cellXfs></styleSheet>',
+          },
+        ]
+      : []),
+    ...(opts.table
+      ? [
+          {
+            name: 'xl/worksheets/_rels/sheet1.xml.rels',
+            data:
+              XML_HEAD +
+              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+              `<Relationship Id="rId1" Type="${REL}/table" Target="../tables/table1.xml"/>` +
+              '</Relationships>',
+          },
+          {
+            name: 'xl/tables/table1.xml',
+            data:
+              XML_HEAD +
+              `<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="Table1" displayName="Table1" ref="A1:${lastRef}">` +
+              `<tableColumns count="${opts.rows[0].length}">` +
+              opts.rows[0].map((v, i) => `<tableColumn id="${i + 1}" name="${esc(String(v))}"/>`).join('') +
+              '</tableColumns><tableStyleInfo name="TableStyleLight1" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>',
+          },
+        ]
+      : []),
   ]);
 }
 

@@ -1,40 +1,86 @@
 import { describe, expect, it } from 'vitest';
-import { perte } from '../../lib/grolot/controle-ecriture';
+import { memeFeuille, voisinesGardees } from '../../lib/grolot/controle-ecriture';
+import type { CelluleLue, FeuilleLue } from '../../lib/grolot/editeur';
 
-type Case = { t: 'n' | 's'; v: string; f?: string };
-const s = (v: string): Case => ({ t: 's', v });
-const n = (v: string, f?: string): Case => ({ t: 'n', v, ...(f ? { f } : {}) });
-const cases = (contenu: Record<string, Case>) => new Map(Object.entries(contenu));
-const AVANT = cases({ 'l1|c1': s('Murs'), 'l2|c1': s('Sols'), 'l2|c2': n('3', '=1+2') });
-const toutes = () => true;
+const feuille = (cellules: Record<string, CelluleLue>, extra: Partial<FeuilleLue> = {}): FeuilleLue => ({
+  id: '1',
+  nom: 'Métré',
+  masquee: false,
+  lignes: 3,
+  colonnes: 3,
+  hauteurs: new Map(),
+  largeurs: new Map(),
+  lignesMasquees: new Set(),
+  colonnesMasquees: new Set(),
+  cellules: new Map(Object.entries(cellules)),
+  niveauxLignes: new Map(),
+  niveauxColonnes: new Map(),
+  fusions: [],
+  volets: {},
+  validations: [],
+  ...extra,
+});
+const MURS: CelluleLue = { t: 's', v: 'Murs' };
+const SOMME: CelluleLue = { t: 'n', v: '3', f: '=1+2' };
 
 describe('contrôle d’une écriture de Grolot', () => {
-  it('accepte une écriture faite', () => {
-    const apres = cases({ 'l1|c1': s('Murs'), 'l2|c1': s('Plafonds'), 'l2|c2': n('4', '=1+2') });
-    expect(perte(AVANT, apres, cases({ 'l2|c1': s('Plafonds') }), true, toutes)).toBeNull();
+  it('accepte la même feuille, formules recalculées et hauteurs ajustées comprises', () => {
+    const ecrite = feuille({ '0:0': MURS, '1:0': SOMME });
+    const finale = feuille({ '1:0': { ...SOMME, v: '9' }, '0:0': { ...MURS } }, { hauteurs: new Map([[0, 30]]) });
+    expect(memeFeuille(ecrite, finale)).toBe(true);
   });
 
-  it('voit des valeurs qui ne sont pas arrivées', () => {
-    expect(perte(AVANT, AVANT, cases({ 'l2|c1': s('Plafonds') }), false, toutes)).toBe('valeurs');
-    expect(perte(AVANT, AVANT, cases({ 'n1|c1': s('Neuve') }), false, toutes)).toBe('valeurs');
+  it('ne prend pas pour une perte une case vide créée par l’éditeur au format de sa ligne', () => {
+    const heritee: CelluleLue = { t: 'n', v: '', s: { va: 'top' } };
+    expect(memeFeuille(feuille({ '0:0': MURS }), feuille({ '0:0': MURS, '0:1': heritee }))).toBe(true);
+    expect(memeFeuille(feuille({ '0:0': MURS }), feuille({ '0:0': MURS, '0:1': { ...heritee, n: 'Note' } }))).toBe(
+      false,
+    );
   });
 
-  it('voit des lignes qui n’ont pas bougé : le contenu d’une ligne se lit sous l’identifiant d’une autre', () => {
-    const apres = cases({ 'n1|c1': s('Murs'), 'l1|c1': s('Sols') });
-    expect(perte(AVANT, apres, cases({}), true, toutes)).toBe('ordre');
+  it.each<[string, Record<string, CelluleLue>, Partial<FeuilleLue>]>([
+    ['une valeur', { '0:0': { t: 's', v: 'Sols' }, '1:0': SOMME }, {}],
+    ['une formule', { '0:0': MURS, '1:0': { t: 'n', v: '3' } }, {}],
+    ['une case', { '0:0': MURS }, {}],
+    ['une case de plus', { '0:0': MURS, '1:0': SOMME, '2:0': MURS }, {}],
+    ['une place', { '0:0': MURS, '2:0': SOMME }, {}],
+    ['un style', { '0:0': { ...MURS, s: { b: true } }, '1:0': SOMME }, {}],
+    ['une note', { '0:0': { ...MURS, n: 'Voir CCTP' }, '1:0': SOMME }, {}],
+    ['un nom', { '0:0': MURS, '1:0': SOMME }, { nom: 'Feuil1' }],
+    ['une feuille masquée', { '0:0': MURS, '1:0': SOMME }, { masquee: true }],
+    ['une ligne masquée', { '0:0': MURS, '1:0': SOMME }, { lignesMasquees: new Set([1]) }],
+    ['une colonne masquée', { '0:0': MURS, '1:0': SOMME }, { colonnesMasquees: new Set([1]) }],
+    ['un niveau du plan', { '0:0': MURS, '1:0': SOMME }, { niveauxLignes: new Map([[1, 1]]) }],
+    ['une fusion', { '0:0': MURS, '1:0': SOMME }, { fusions: [{ r1: 0, c1: 0, r2: 0, c2: 1 }] }],
+    ['des volets', { '0:0': MURS, '1:0': SOMME }, { volets: { l: 1 } }],
+    [
+      'une liste de validation',
+      { '0:0': MURS, '1:0': SOMME },
+      { validations: [{ r1: 0, c1: 0, r2: 0, c2: 0, valeurs: ['Oui'] }] },
+    ],
+  ])('voit la perte d’une seule chose : %s', (_, cellules, extra) => {
+    expect(memeFeuille(feuille({ '0:0': MURS, '1:0': SOMME }), feuille(cellules, extra))).toBe(false);
+  });
+});
+
+describe('cases que Grolot n’a pas écrites', () => {
+  const avant = new Map<string, CelluleLue>([
+    ['l1|c1', MURS],
+    ['l2|c1', { t: 's', v: 'Sols' }],
+    ['l2|c2', SOMME],
+    ['l3|c1', { t: 's', v: '' }],
+  ]);
+  const ordre = { lignes: ['n1', 'l1', 'l2', 'l3'], colonnes: ['c1', 'c2'] };
+  const lue = (sols: string) => feuille({ '1:0': MURS, '2:0': { t: 's', v: sols }, '2:1': { ...SOMME, f: '=1+3' } });
+
+  it('restent sous leur ligne, formules à part', () => {
+    expect(voisinesGardees(avant, lue('Sols'), ordre, new Set())).toBe(true);
+    expect(voisinesGardees(avant, lue('Murs'), ordre, new Set())).toBe(false);
   });
 
-  it('ne prend pas pour une perte ce que l’éditeur réécrit à sa façon', () => {
-    const avant = cases({ 'l1|c1': n('12.5'), 'l2|c1': s('Total') });
-    // Déjà écrit, sous une autre forme.
-    expect(perte(avant, avant, cases({ 'l1|c1': n('12.50') }), false, toutes)).toBeNull();
-    // Une date devient un nombre : l'autre case écrite prouve que l'éditeur a accepté.
-    const date = cases({ 'l1|c1': n('12.5'), 'l2|c1': s('Somme') });
-    expect(perte(avant, date, cases({ 'l1|c1': s('12/05'), 'l2|c1': s('Somme') }), false, toutes)).toBeNull();
-  });
-
-  it('laisse de côté les formules recalculées et les cases supprimées', () => {
-    const apres = cases({ 'l2|c1': s('Sols'), 'l2|c2': n('9', '=1+2') });
-    expect(perte(AVANT, apres, cases({ 'l1|c1': s('Perdue') }), true, (cle) => !cle.startsWith('l1|'))).toBeNull();
+  it('une case écrite ou retirée peut changer', () => {
+    expect(voisinesGardees(avant, lue('Plafonds'), ordre, new Set(['l2|c1']))).toBe(true);
+    const sansL2 = { ...ordre, lignes: ['n1', 'l1', 'l3'] };
+    expect(voisinesGardees(avant, feuille({ '1:0': MURS }), sansL2, new Set())).toBe(true);
   });
 });

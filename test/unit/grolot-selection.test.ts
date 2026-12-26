@@ -18,9 +18,24 @@ describe('sélection suivie', () => {
     ['retrait de sa dernière ligne', [3, 5, 5, -1], [3, 4]],
     ['retrait de la seule ligne', [3, 3, 3, -1], [3, 3]],
     ['retrait après', [3, 5, 6, -1], [3, 5]],
+    ['bloc retiré avant', [6, 8, 1, -3], [3, 5]],
+    ['bloc retiré à cheval sur le début', [3, 8, 1, -4], [1, 4]],
+    ['bloc retiré à cheval sur la fin', [3, 6, 5, -4], [3, 4]],
+    ['bloc qui la contient', [3, 5, 1, -9], [1, 1]],
     ['colonne entière', [0, MAX, 2, 1], [0, MAX]],
   ])('%s', (_cas, entree, attendue) => {
     expect(suivre(...(entree as [number, number, number, number]))).toEqual(attendue);
+  });
+
+  it('suit un bloc retiré comme ses lignes retirées une à une', () => {
+    for (let debut = 0; debut < 8; debut++)
+      for (let fin = debut; fin < 8; fin++)
+        for (let position = 0; position < 8; position++)
+          for (let nombre = 1; nombre < 5; nombre++) {
+            let une = [debut, fin];
+            for (let p = position + nombre - 1; p >= position; p--) une = suivre(une[0], une[1], p, -1);
+            expect(suivre(debut, fin, position, -nombre)).toEqual(une);
+          }
   });
 
   it('déplace chaque plage selon sa place, et la case active reste dans la sienne', () => {

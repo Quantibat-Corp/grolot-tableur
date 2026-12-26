@@ -1,41 +1,98 @@
 import { describe, expect, it } from 'vitest';
-import { ecrireCellule, enAnglais, lireFeuille, separateurDecimal } from '../../lib/grolot/editeur';
+import { ecrireCellule, enAnglais, lireFeuille } from '../../lib/grolot/editeur';
 
-function feuille() {
-  const ecrits: unknown[] = [];
-  const range = { range: { cleanText() {} }, SetValue: (valeur: unknown) => ecrits.push(valeur) };
-  return { ecrits, sheet: { GetRangeByNumber: () => range } };
+/** Contenu posé dans le modèle, tel que l'éditeur le reçoit : saisi, ou donné avec son type. */
+class CCellValue {
+  constructor(valeur: object) {
+    Object.assign(this, valeur);
+  }
+}
+class UndoRedoData_CellValueData {
+  constructor(
+    public formula: unknown,
+    public value: unknown,
+  ) {}
+}
+/** Lecture d'une formule : `FOO(` est illisible, `INCONNUE` une fonction inconnue. */
+class ParseResult {
+  error: unknown = null;
+}
+class parserFormula {
+  constructor(private formule: string) {}
+  parse(_locale: boolean, _separateur: boolean, resultat: ParseResult) {
+    if (this.formule.startsWith('FOO(')) resultat.error = 'operande';
+    if (this.formule.startsWith('INCONNUE')) resultat.error = 'fonction';
+    return resultat.error === null;
+  }
+}
+const MODELE = { CCellValue, UndoRedoData_CellValueData, ParseResult, parserFormula };
+const ERREURS = {
+  c_oAscError: { ID: { FrmlWrongFunctionName: 'fonction', FrmlParenthesesCorrectCount: 'parenthese' } },
+};
+
+/** Case du modèle, sa formule de départ sans le signe égal. */
+function casier(ecrits: unknown[], formule = '') {
+  let presente = formule;
+  return {
+    worksheet: { getId: () => 'f', workbook: { handlers: { trigger: (nom: string) => ecrits.push(nom) } } },
+    getFormula: () => presente,
+    cleanText: () => {
+      presente = '';
+      ecrits.push(null);
+    },
+    setValue: (v: string) => {
+      if (v.startsWith('=')) presente = v.slice(1);
+      ecrits.push(v);
+    },
+    setValueData: ({ value }: any) => {
+      presente = '';
+      ecrits.push({ ...value });
+    },
+  };
 }
 
 describe('ecrireCellule', () => {
-  it('writes a number as the editor reads an entry in its language', () => {
-    const { ecrits, sheet } = feuille();
-    ecrireCellule({}, sheet, 0, 0, { t: 'n', v: '17.5' }, ',');
-    ecrireCellule({}, sheet, 0, 0, { t: 'n', v: '12' }, ',');
-    expect(ecrits).toEqual(['17,5', '12']);
+  function ecrire(cellule: Parameters<typeof ecrireCellule>[4], formule = '') {
+    const ecrits: unknown[] = [];
+    const range = { range: casier(ecrits, formule) };
+    ecrireCellule({ Asc: ERREURS, AscCommonExcel: MODELE }, { GetRangeByNumber: () => range }, 0, 0, cellule);
+    expect(ecrits.pop()).toBe('cleanCellCache');
+    return ecrits;
+  }
+
+  it('pose un nombre et un texte selon leur type, jamais comme une saisie', () => {
+    expect(ecrire({ t: 'n', v: '17.5' })).toEqual([{ type: 0, number: 17.5 }]);
+    for (const v of ['01', '1-2', '02.01', '=abc', "'Métré"])
+      expect(ecrire({ t: 's', v })).toEqual([{ type: 1, text: v }]);
   });
 
-  it('leaves text and formulas untouched', () => {
-    const { ecrits, sheet } = feuille();
-    ecrireCellule({}, sheet, 0, 0, { t: 's', v: '02.01' }, ',');
-    ecrireCellule({}, sheet, 0, 0, { t: 'n', v: '', f: '=SUM(E3)-SUM(F3)' }, ',');
-    expect(ecrits).toEqual(['02.01', '=SUM(E3)-SUM(F3)']);
+  it('laisse l’éditeur lire un booléen, une erreur, ou un nombre qui n’en est pas un', () => {
+    expect(ecrire({ t: 'b', v: 'TRUE' })).toEqual(['TRUE']);
+    expect(ecrire({ t: 'e', v: '#N/A' })).toEqual(['#N/A']);
+    expect(ecrire({ t: 'n', v: '12 m²' })).toEqual(['12 m²']);
   });
 
-  it('reads the decimal separator of the editor culture', () => {
-    expect(separateurDecimal({ AscCommon: { g_oDefaultCultureInfo: { NumberDecimalSeparator: ',' } } })).toBe(',');
-    expect(separateurDecimal(null)).toBe('.');
+  it('pose une formule, une fonction inconnue comprise, et garde celle qui y est déjà', () => {
+    expect(ecrire({ t: 'n', v: '3', f: '=SUM(E3)-SUM(F3)' })).toEqual(['=SUM(E3)-SUM(F3)']);
+    expect(ecrire({ t: 'e', v: '#NAME?', f: '=INCONNUE(1)' })).toEqual(['=INCONNUE(1)']);
+    expect(ecrire({ t: 'n', v: '3', f: '=[1]Menu!C7' }, '[1]MENU!C7')).toEqual([]);
+  });
+
+  it('une formule illisible laisse la valeur de Grolot, jamais la formule précédente', () => {
+    expect(ecrire({ t: 'n', v: '3', f: '=FOO(' }, 'A1')).toEqual([{ type: 0, number: 3 }]);
+    expect(ecrire({ t: 'n', v: '', f: '=FOO(' }, 'A1')).toEqual([null]);
   });
 });
 
 /** Éditeur en français : virgule décimale, point-virgule entre arguments, noms de fonctions traduits. */
 function editeurFrancais() {
   return {
+    Asc: ERREURS,
     AscCommon: {
       g_oDefaultCultureInfo: { NumberDecimalSeparator: ',', NumberGroupSeparator: '\u00a0' },
       g_aCultureInfos: { 1033: { NumberDecimalSeparator: '.', NumberGroupSeparator: ',' } },
     },
-    AscCommonExcel: { oFormulaLocaleInfo: { Parse: true, DigitSep: true } },
+    AscCommonExcel: { ...MODELE, oFormulaLocaleInfo: { Parse: true, DigitSep: true } },
   };
 }
 
@@ -52,8 +109,9 @@ describe('formule anglaise posée dans un éditeur français', () => {
   it('is read as English and gives the right value', () => {
     const win = editeurFrancais();
     const lues: (number | null)[] = [];
-    const range = { range: { cleanText() {} }, SetValue: (f: string) => lues.push(lireFormule(win, f)) };
-    ecrireCellule({}, { GetRangeByNumber: () => range }, 0, 0, { t: 'n', v: '', f: '=SUM(7.02,0)+19.28' }, ',', win);
+    const setValue = (f: string) => lues.push(lireFormule(win, f));
+    const range = { range: { ...casier([]), setValue } };
+    ecrireCellule(win, { GetRangeByNumber: () => range }, 0, 0, { t: 'n', v: '', f: '=SUM(7.02,0)+19.28' });
     expect(lues).toHaveLength(1);
     expect(lues[0]).toBeCloseTo(26.3, 10);
   });
@@ -96,7 +154,7 @@ function classeurFactice() {
       getAll: () => [{ bbox: { r1: 0, c1: 0, r2: 0, c2: 2 } }, { bbox: { r1: 4, c1: 4, r2: 4, c2: 4 } }],
     },
     sheetViews: [{ pane: { topLeftFrozenCell: { getRow0: () => 2, getCol0: () => 1 } } }],
-    workbook: { getDefaultFont: () => 'Calibri', getDefaultSize: () => 11 },
+    workbook: { getDefaultFont: () => 'Calibri', getDefaultSize: () => 11, handlers: { trigger() {} } },
     getIndex: () => 0,
     getId: () => 7,
     getName: () => 'DPGF',
@@ -126,8 +184,8 @@ function classeurFactice() {
       worksheet: ws,
       bbox: { r1: 1, c1: 0 },
       cleanText: () => appels.push('cleanText'),
+      setValueData: ({ value }: any) => appels.push(`contenu ${value.number ?? value.text}`),
     },
-    SetValue: (v: string) => appels.push(`SetValue ${v}`),
   };
   const commentateur = {
     deleteCommentsRange: () => {
@@ -172,7 +230,7 @@ function classeurFactice() {
       Range: class {},
       asc_CCommentData: Commentaire,
     },
-    AscCommonExcel: { Hyperlink },
+    AscCommonExcel: { ...MODELE, Hyperlink },
   };
   return { appels, ws, win, sheet: { GetRangeByNumber: () => range }, notes, liens };
 }
@@ -180,24 +238,24 @@ function classeurFactice() {
 describe('ecrireCellule sans effacer la mise en forme', () => {
   it('vide le contenu sans toucher au format quand la cellule voulue est vide', () => {
     const { appels, sheet, win } = classeurFactice();
-    ecrireCellule({}, sheet, 1, 0, null, '.', win);
-    ecrireCellule({}, sheet, 1, 0, { t: 's', v: '' }, '.', win);
+    ecrireCellule(win, sheet, 1, 0, null);
+    ecrireCellule(win, sheet, 1, 0, { t: 's', v: '' });
     expect(appels).toEqual(['cleanText', 'cleanText']);
   });
 
   it('réécrit le contenu seul quand Grolot ne décrit pas de style', () => {
     const { appels, sheet, win } = classeurFactice();
-    ecrireCellule({}, sheet, 1, 0, { t: 'n', v: '3' }, '.', win);
-    expect(appels).toEqual(['SetValue 3']);
+    ecrireCellule(win, sheet, 1, 0, { t: 'n', v: '3' });
+    expect(appels).toEqual(['contenu 3']);
   });
 
   it('pose et retire une note et un lien', () => {
     const { sheet, win, ws } = classeurFactice();
-    ecrireCellule({}, sheet, 1, 0, { t: 's', v: 'x', n: 'À métrer', h: 'https://exemple.fr' }, '.', win);
+    ecrireCellule(win, sheet, 1, 0, { t: 's', v: 'x', n: 'À métrer', h: 'https://exemple.fr' });
     let lue = lireFeuille(ws).cellules.get('1:0');
     expect(lue?.n).toBe('À métrer');
     expect(lue?.h).toBe('https://exemple.fr');
-    ecrireCellule({}, sheet, 1, 0, { t: 's', v: 'x', n: '', h: '#Métré!A1' }, '.', win);
+    ecrireCellule(win, sheet, 1, 0, { t: 's', v: 'x', n: '', h: '#Métré!A1' });
     lue = lireFeuille(ws).cellules.get('1:0');
     expect(lue?.n).toBeUndefined();
     expect(lue?.h).toBe('#Métré!A1');

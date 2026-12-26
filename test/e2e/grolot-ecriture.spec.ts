@@ -68,6 +68,30 @@ const protections = (frame: Frame) =>
 const appliquer = async (page: Page, operations: unknown[]) =>
   ((await envoyer(page, 'sheet:apply', { operations })) as { type: string }).type;
 
+const ecrire = (...cellules: unknown[]) => [{ op: 'cellules.ecrire', feuille: 'metre', cellules }];
+
+/** Cases que l'écran renvoie à Grolot. */
+const ecritures = async (page: Page) =>
+  (await recus(page, 'sheet:changes'))
+    .flatMap((m) => m.payload.operations)
+    .filter((op) => op.op === 'cellules.ecrire')
+    .flatMap((op) => op.cellules);
+
+/** Éditeur qui annule sans le dire en refermant son action : toute la demande, comme en lecture, ou une seule case. */
+const annulerEnRefermant = (frame: Frame, quoi: string) =>
+  frame.evaluate((cible) => {
+    const w = window as any;
+    const api = w.Asc.editor;
+    const fin = api.asc_endPaste;
+    api.asc_endPaste = function (...args: unknown[]) {
+      const resultat = fin.apply(this, args);
+      if (cible === 'demande') this.asc_Undo();
+      else this.wbModel.getActiveWs().getRange2(cible).setValue('Autre');
+      return resultat;
+    };
+    w.__retablir = () => (api.asc_endPaste = fin);
+  }, quoi);
+
 async function saisir(page: Page, frame: Frame, ligne: number, colonne: number, texte: string) {
   const p = await point(page, frame, ligne, colonne);
   await page.mouse.click(p.x, p.y);
@@ -138,37 +162,49 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     expect(ecrites).toMatchObject([{ cellules: [{ l: 'l2', c: 'c4', v: '12' }] }]);
   });
 
-  test('ECR-03 : une valeur destinée à une case couverte par une fusion n’écrase pas la case visible', async ({
+  test('ECR-03 : une valeur destinée à une case couverte par une fusion y arrive, sans toucher à la case visible', async ({
     page,
   }) => {
     const b64 = toBase64(buildXlsx({ rows: VALEURS, mergeRef: 'A3:B4' }));
     const frame = await ouvrir(page, { fileName: 'Classeur.xlsx', b64 });
     await lier(page, frame);
-    const cellules = [{ l: 'l4', c: 'c2', t: 's', v: 'Couverte' }];
-    expect(await appliquer(page, [{ op: 'cellules.ecrire', feuille: 'metre', cellules }])).toBe('sheet:applied');
-    expect((await contenu(frame))[0].cases[2][0]).toBe('2');
+    expect(await appliquer(page, ecrire({ l: 'l4', c: 'c2', t: 's', v: 'Couverte' }))).toBe('sheet:applied');
+    const { cases } = (await contenu(frame))[0];
+    expect([cases[2][0], cases[3][1]]).toEqual(['2', 'Couverte']);
   });
 
-  test('ECR-04 : un refus d’une cause inconnue se dit, et rien ne part sur une mauvaise ligne', async ({ page }) => {
+  test('ECR-04 : une demande que l’éditeur annule se dit, et la saisie qui suit part sur sa ligne', async ({
+    page,
+  }) => {
     const frame = await classeur(page);
-    // Éditeur qui annule tout à la fin d'une écriture sans le dire, comme il le fait en lecture.
-    await frame.evaluate(() => {
-      const w = window as any;
-      const fin = w.Asc.editor.asc_endPaste;
-      w.Asc.editor.asc_endPaste = function (...args: unknown[]) {
-        const resultat = fin.apply(this, args);
-        this.asc_Undo();
-        return resultat;
-      };
-      w.__retablir = () => (w.Asc.editor.asc_endPaste = fin);
-    });
-    const valeur = [{ op: 'cellules.ecrire', feuille: 'metre', cellules: [{ l: 'l2', c: 'c2', t: 's', v: 'Neuf' }] }];
-    expect(await appliquer(page, valeur)).toBe('sheet:error');
-    expect(await appliquer(page, INSERTION)).toBe('sheet:error');
+    const avant = await contenu(frame);
+    await annulerEnRefermant(frame, 'demande');
+    const demandes = [
+      ecrire({ l: 'l2', c: 'c2', t: 's', v: 'Neuf' }),
+      INSERTION,
+      // Une ligne remplacée, une colonne retirée, une feuille créée : chaque mouvement défait retrouve son identifiant.
+      [
+        { op: 'lignes.supprimer', feuille: 'metre', ids: ['l2'] },
+        { op: 'lignes.inserer', feuille: 'metre', position: 1, ids: ['n2'] },
+        { op: 'lignes.inserer', feuille: 'metre', position: 0, ids: ['n3', 'n4'] },
+        { op: 'colonnes.supprimer', feuille: 'metre', ids: ['c1', 'c3'] },
+        { op: 'feuille.creer', id: 'autre', nom: 'Autre', role: 'libre' },
+      ],
+    ];
+    for (const demande of demandes) {
+      expect(await appliquer(page, demande)).toBe('sheet:error');
+      expect(await contenu(frame)).toEqual(avant);
+    }
     await frame.evaluate(() => (window as any).__retablir());
     await viderRecus(page);
+    await saisir(page, frame, 1, 3, '11');
     await saisir(page, frame, 2, 3, '12');
-    expect(await recus(page, 'sheet:changes')).toEqual([]);
+    expect(await ecritures(page)).toMatchObject([
+      { l: 'l2', c: 'c4', v: '11' },
+      { l: 'l3', c: 'c4', v: '12' },
+    ]);
+    const operations = (await recus(page, 'sheet:changes')).flatMap((m) => m.payload.operations);
+    expect(operations.filter((op) => /inserer|supprimer|creer/.test(op.op))).toEqual([]);
   });
 
   test('ECR-05 : après une demande en erreur, une annulation ne défait que la dernière saisie', async ({ page }) => {
@@ -181,5 +217,122 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     expect([lu.cases[1][1], lu.cases[2][1]]).toEqual(['Première', 'Plafonds']);
     const cellules = [{ l: 'l2', c: 'c2', t: 's', v: 'Neuf' }];
     expect(await appliquer(page, [{ op: 'cellules.ecrire', feuille: 'metre', cellules }])).toBe('sheet:applied');
+  });
+
+  test('ECR-06 : une seule case perdue sur toute une demande se dit', async ({ page }) => {
+    const frame = await classeur(page);
+    await annulerEnRefermant(frame, 'B3');
+    const demande = ecrire(
+      { l: 'l2', c: 'c2', t: 's', v: 'Gardée' },
+      { l: 'l3', c: 'c2', t: 's', v: 'Perdue' },
+      { l: 'l4', c: 'c2', t: 's', v: 'Gardée aussi' },
+    );
+    expect(await appliquer(page, demande)).toBe('sheet:error');
+    await frame.evaluate(() => (window as any).__retablir());
+    expect(await appliquer(page, demande)).toBe('sheet:applied');
+    expect((await contenu(frame))[0].cases.slice(1, 4).map((ligne: string[]) => ligne[1])).toEqual([
+      'Gardée',
+      'Perdue',
+      'Gardée aussi',
+    ]);
+  });
+
+  test('ECR-07 : chaque contenu garde son type : numéro d’article, nombre, formule, texte à la ligne', async ({
+    page,
+  }) => {
+    const frame = await classeur(page);
+    const textes = ['01', '1-2', '1/2', '1.10', '10%', '1E5', '=abc', "'Métré", 'deux\nlignes'];
+    const position = 4;
+    const ids = textes.map((_, i) => `t${i}`);
+    const demande = [
+      { op: 'lignes.inserer', feuille: 'metre', position, ids: [...ids, 'f1', 'f2', 'f3', 'f4', 'f5'] },
+      { op: 'feuille.creer', id: 'liee', nom: 'Chiffrage d’essai', role: 'libre' },
+      { op: 'lignes.inserer', feuille: 'liee', position: 0, ids: ['x1'] },
+      { op: 'colonnes.inserer', feuille: 'liee', position: 0, ids: ['y1'] },
+      ...ecrire(
+        ...textes.map((v, i) => ({ l: `t${i}`, c: 'c2', t: 's', v, n: 'Une note', s: { b: true } })),
+        { l: 'f1', c: 'c2', t: 'n', v: '', f: '=SUM(1.5,2)' },
+        { l: 'f2', c: 'c2', t: 'n', v: '17.5' },
+        // Colonne au format Texte du fichier de l'acheteur : la formule et le nombre se calculent quand même.
+        { l: 'f4', c: 'c2', t: 'n', v: '', f: '=SUM(2,3)', s: { nf: '@' } },
+        { l: 'f5', c: 'c2', t: 'n', v: '6', s: { nf: '@' } },
+        // Illisible par l'éditeur : la valeur calculée par Grolot reste, jamais la formule précédente.
+        { l: 'f3', c: 'c2', t: 'n', v: '9', f: '=1+' },
+      ),
+      {
+        op: 'cellules.ecrire',
+        feuille: 'liee',
+        cellules: [{ l: 'x1', c: 'y1', t: 'n', v: '', f: "='Frozen'!B14*2" }],
+      },
+    ];
+    expect(await appliquer(page, demande)).toBe('sheet:applied');
+    // Rejouée sur des cases déjà remplies, formule comprise.
+    expect(await appliquer(page, ecrire({ l: 'f1', c: 'c2', t: 'n', v: '4', f: '=FOO(' }))).toBe('sheet:applied');
+    expect(await appliquer(page, demande.slice(4))).toBe('sheet:applied');
+    const lu = await frame.evaluate((debut) => {
+      const [metre, liee] = (window as any).Asc.editor.wbModel.aWorksheets;
+      const lire = (ws: any, r: number, c: number) => {
+        let lue: unknown = null;
+        ws.getCell3(r, c)._foreachNoEmpty(
+          (cell: any) => (lue = [cell.getType(), cell.getValueWithoutFormat(), cell.getFormula()]),
+        );
+        return lue;
+      };
+      return [...Array.from({ length: 14 }, (_, i) => lire(metre, debut + i, 1)), lire(liee, 0, 0)];
+    }, position);
+    expect(lu).toEqual([
+      ...textes.map((v) => [1, v, '']),
+      [0, '3.5', 'SUM(1.5,2)'],
+      [0, '17.5', ''],
+      [0, '9', ''],
+      [0, '5', 'SUM(2,3)'],
+      [0, '6', ''],
+      [0, '7', 'Frozen!B14*2'],
+    ]);
+    // Relu, rien n'en repart : l'écran et Grolot disent la même chose.
+    await viderRecus(page);
+    await envoyer(page, 'sheet:flush');
+    expect(await recus(page, 'sheet:changes')).toEqual([]);
+  });
+
+  test('ECR-08 : sans classeur lié, une demande est refusée au lieu de répondre « appliqué »', async ({ page }) => {
+    const frame = await ouvrir(page);
+    expect(await appliquer(page, INSERTION)).toBe('sheet:error');
+    await lier(page, frame);
+    expect(await appliquer(page, INSERTION)).toBe('sheet:applied');
+  });
+
+  test('ECR-09 : un alignement que l’éditeur annule se dit, le suivant réussit', async ({ page }) => {
+    const rows = VALEURS.map((ligne, r) => (r === 1 ? [...ligne.slice(0, 3), 'Ancien lot'] : ligne));
+    const frame = await ouvrir(page, { fileName: 'Classeur.xlsx', b64: toBase64(buildXlsx({ rows })) });
+    await annulerEnRefermant(frame, 'demande');
+    await lier(page, frame);
+    await frame.evaluate(() => (window as any).__retablir());
+    expect(await appliquer(page, INSERTION)).toBe('sheet:error');
+    await lier(page, frame);
+    expect((await contenu(frame))[0].cases[1][3]).toBe('Lot 1 – Peinture');
+    expect(await appliquer(page, INSERTION)).toBe('sheet:applied');
+  });
+
+  test('ECR-10 : retirer l’en-tête d’un tableau Excel n’efface pas la ligne suivante', async ({ page }) => {
+    const b64 = toBase64(buildXlsx({ rows: VALEURS, table: true }));
+    const frame = await ouvrir(page, { fileName: 'Classeur.xlsx', b64 });
+    await lier(page, frame);
+    // L'éditeur recopie les noms de colonnes sur la ligne suivante : la page relit la feuille.
+    expect(await appliquer(page, [{ op: 'lignes.supprimer', feuille: 'metre', ids: ['l1'] }])).toBe('sheet:error');
+
+    const rouvert = await ouvrir(page, { fileName: 'Classeur.xlsx', b64 });
+    const nom = (await contenu(rouvert))[0].nom;
+    const lignes = [1, 2, 3].map((ps, p) => ({ id: `l${ps + 1}`, p, ps, h: null, m: false }));
+    const colonnes = [0, 1, 2, 3].map((p) => ({ id: `c${p + 1}`, p, ps: p, w: null, m: false }));
+    const cellules = VALEURS.slice(1).flatMap((ligne, r) =>
+      ligne.map((v, c) => ({ l: `l${r + 2}`, c: `c${c + 1}`, t: c ? 's' : 'n', v })),
+    );
+    const feuille = { id: 'metre', nom, position: 0, masquee: false, role: 'metre', lignes, colonnes, cellules };
+    const instantane = { id: 'classeur', version: 2, feuilles: [feuille] };
+    expect(((await envoyer(page, 'sheet:bind', { instantane })) as { type: string }).type).toBe('sheet:bound');
+    expect((await contenu(rouvert))[0].cases.slice(0, 3).map((ligne: string[]) => ligne.slice(0, 4))).toEqual(
+      VALEURS.slice(1),
+    );
   });
 });

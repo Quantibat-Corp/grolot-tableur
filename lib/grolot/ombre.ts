@@ -100,7 +100,8 @@ export type Structure =
 
 export const nouvelId = (): string => crypto.randomUUID();
 
-const ident = (ligne: string, colonne: string) => `${ligne}|${colonne}`;
+/** Clé d'une case de la copie. */
+export const ident = (ligne: string, colonne: string) => `${ligne}|${colonne}`;
 
 export function celluleEgale(a: CelluleLue | undefined, b: CelluleLue | undefined): boolean {
   if (!a || !b) return !a && !b;

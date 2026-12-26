@@ -79,10 +79,47 @@ export function feuilles(win: any): any[] {
   return [...win.Asc.editor.wbModel.aWorksheets];
 }
 
+/** Cases, et lignes, qu'un classeur garde au plus dans Grolot. */
+const MAX_CELLULES = 200_000;
+
+/**
+ * Lignes et colonnes à lire : toutes, sauf si des cases vides mises en forme dépassent ce que Grolot garde. Un fichier
+ * en a parfois sur ses 16 384 colonnes : la feuille s'arrête alors à son contenu. Quelques-unes tout en bas (dernière
+ * ligne possible) sont laissées de côté.
+ */
+function etendueALire(ws: any): { lignes: number; colonnes: number } {
+  const toute = { lignes: ws.getRowsCount(), colonnes: ws.getColsCount() };
+  if (toute.lignes * toute.colonnes <= MAX_CELLULES) return toute;
+  let nombre = 0;
+  let lignes = 0;
+  const contenu = { lignes: 0, colonnes: 0 };
+  ws.getRange3(0, 0, toute.lignes - 1, toute.colonnes - 1)._foreachNoEmpty((cell: any) => {
+    nombre += 1;
+    if (cell.nRow < MAX_CELLULES) lignes = Math.max(lignes, cell.nRow + 1);
+    if (cell.isEmptyTextString() && !cell.isFormula()) return;
+    contenu.lignes = Math.max(contenu.lignes, cell.nRow + 1);
+    contenu.colonnes = Math.max(contenu.colonnes, cell.nCol + 1);
+  });
+  if (nombre > MAX_CELLULES) return contenu;
+  return toute.lignes > MAX_CELLULES ? { ...toute, lignes: Math.max(lignes, contenu.lignes) } : toute;
+}
+
+/**
+ * Colonnes sans contenu d'une feuille démesurée écartées à l'ouverture du fichier : l'éditeur passait plusieurs secondes
+ * à les reparcourir à chaque changement. Les lignes gardent leur mise en forme.
+ */
+export function ecarterColonnesVides(win: any): void {
+  for (const ws of feuilles(win)) {
+    const { colonnes } = etendueALire(ws);
+    if (colonnes >= ws.getColsCount()) continue;
+    ws.cellsByCol.splice(colonnes);
+    ws.setColsCount(colonnes);
+  }
+}
+
 /** Feuille telle que l'éditeur la montre ; `win`, la fenêtre de l'éditeur, donne les limites de la grille. */
 export function lireFeuille(ws: any, win: any = null): FeuilleLue {
-  const lignes = ws.getRowsCount();
-  const colonnes = ws.getColsCount();
+  const { lignes, colonnes } = etendueALire(ws);
   const lue: FeuilleLue = {
     id: String(ws.getId()),
     nom: ws.getName(),
@@ -215,11 +252,6 @@ function sansProtections(win: any, fn: () => void): void {
   }
 }
 
-/** Séparateur décimal de la langue de l'éditeur, avec lequel il lit une saisie. */
-export function separateurDecimal(win: any): string {
-  return win?.AscCommon?.g_oDefaultCultureInfo?.NumberDecimalSeparator || '.';
-}
-
 /** Culture anglaise (1033) : point décimal, virgule entre les arguments d'une formule. */
 const ANGLAIS = 1033;
 
@@ -250,31 +282,71 @@ export function enAnglais<T>(win: any, action: () => T): T {
   }
 }
 
+/** Types de contenu du moteur (`CellValueType`). */
+const NOMBRE = 0;
+const TEXTE = 1;
+
+/**
+ * Valeur écrite selon son type, jamais comme une saisie : saisi, le numéro « 1-2 » deviendrait une date, « 01 » le
+ * nombre 1, et « 17.5 » du texte en français.
+ */
+function poserValeur(win: any, range: any, { t, v }: CelluleEcrite): void {
+  const { CCellValue, UndoRedoData_CellValueData: Contenu } = win.AscCommonExcel;
+  const nombre = Number(v);
+  if (t === 's') range.setValueData(new Contenu(null, new CCellValue({ type: TEXTE, text: v })));
+  else if (t === 'n' && Number.isFinite(nombre))
+    range.setValueData(new Contenu(null, new CCellValue({ type: NOMBRE, number: nombre })));
+  else range.setValue(v);
+}
+
+/** L'éditeur sait-il lire cette formule ? Sinon il l'ignore, et ouvre une fenêtre d'erreur devant l'utilisateur. */
+function formuleLisible(win: any, ws: any, formule: string): boolean {
+  const { parserFormula: Formule, ParseResult } = win.AscCommonExcel;
+  const { FrmlWrongFunctionName, FrmlParenthesesCorrectCount } = win.Asc.c_oAscError.ID;
+  const lecture = new ParseResult();
+  if (new Formule(formule.slice(1), null, ws).parse(false, false, lecture)) return true;
+  // Fonction inconnue (#NOM?) ou parenthèse manquante : il la garde.
+  return [FrmlWrongFunctionName, FrmlParenthesesCorrectCount].includes(lecture.error);
+}
+
+/** Pose une formule en anglais, même dans une case au format Texte, où une saisie resterait du texte. */
+function poserFormule(win: any, range: any, formule: string): boolean {
+  // Déjà là : un lien vers un autre classeur se garde, mais ne se relit pas.
+  if (`=${range.getFormula()}`.toUpperCase() === formule.toUpperCase()) return true;
+  return enAnglais(win, () => {
+    if (!formuleLisible(win, range.worksheet, formule)) return false;
+    range.setValue(formule, undefined, true);
+    return true;
+  });
+}
+
+/**
+ * Contenu d'une case, écrit dans le modèle : l'API de construction refuserait une case verrouillée, et écrirait dans la
+ * case visible à la place d'une case couverte par une fusion. Une formule que l'éditeur ne sait pas lire laisse la
+ * valeur calculée par Grolot.
+ */
+function poserContenu(win: any, range: any, cellule: CelluleEcrite | null): void {
+  if (cellule?.f && poserFormule(win, range, cellule.f)) return;
+  if (cellule && cellule.v !== '') poserValeur(win, range, cellule);
+  else range.cleanText();
+}
+
+/** Texte affiché d'une case, gardé par l'éditeur, à relire après une écriture dans le modèle. */
+function rafraichir(range: any): void {
+  const ws = range.worksheet;
+  ws.workbook.handlers?.trigger('cleanCellCache', ws.getId(), [range.bbox], true);
+}
+
 /**
  * Écrit une cellule : son contenu (valeur ou formule), puis sa mise en forme, sa note et son lien quand la
  * cellule les décrit ; ``null`` vide le contenu et garde le reste. Le contenu est vidé sans effacer le format :
- * une bordure ou une police que Grolot ne décrit pas reste en place. Un nombre est écrit comme on le saisirait
- * (17,5 en français) : sinon l'éditeur garde « 17.5 » comme du texte, ignoré par les formules. Une formule,
- * enregistrée en anglais par Grolot, est posée sans dépendre de la langue de l'éditeur (``win``).
+ * une bordure ou une police que Grolot ne décrit pas reste en place. Une formule, enregistrée en anglais par Grolot,
+ * est posée sans dépendre de la langue de l'éditeur (``win``).
  */
-export function ecrireCellule(
-  _builder: any,
-  sheet: any,
-  ligne: number,
-  colonne: number,
-  cellule: CelluleEcrite | null,
-  separateur = '.',
-  win: any = null,
-) {
+export function ecrireCellule(win: any, sheet: any, ligne: number, colonne: number, cellule: CelluleEcrite | null) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
-  // Case couverte par une fusion : l'API de construction écrirait dans la case visible, à la place de son contenu.
-  const fusion = range.range.hasMerged?.();
-  const couverte = fusion && (fusion.r1 !== ligne || fusion.c1 !== colonne);
-  const poser = (texte: string) => (couverte ? range.range.setValue(texte) : range.SetValue(texte));
-  if (cellule?.f) enAnglais(win, () => poser(cellule.f!));
-  else if (cellule && cellule.v !== '')
-    poser(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
-  else range.range.cleanText();
+  poserContenu(win, range.range, cellule);
+  rafraichir(range.range);
   if (!cellule) return;
   if (cellule.s !== undefined) poserStyle(win, range, cellule.s);
   const ws = range.range.worksheet;

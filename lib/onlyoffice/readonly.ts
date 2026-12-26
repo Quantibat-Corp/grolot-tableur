@@ -126,7 +126,7 @@ function syncReadonlyChrome(readonly: boolean): void {
 
 export function setReadonlyMode(readonly: boolean): void {
   isReadonlyMode = readonly;
-  if (!hostWrites) restrict(readonly);
+  if (!hostWrites.count) restrict(readonly);
   syncReadonlyChrome(readonly);
 }
 
@@ -149,8 +149,8 @@ export function getReadonlyMode(): boolean {
   return isReadonlyMode;
 }
 
-/** Host writes in progress: the restriction comes back after the last one. */
-let hostWrites = 0;
+/** Host writes in progress in the mounted editor: the restriction comes back after the last one. */
+let hostWrites = { count: 0 };
 
 /**
  * Run a host write in a readonly document. Under the restriction the SDK drops
@@ -158,17 +158,19 @@ let hostWrites = 0;
  * stays locked, the user sees nothing move.
  */
 export async function writeDespiteReadonly<T>(write: () => Promise<T>): Promise<T> {
-  hostWrites += 1;
+  const writes = hostWrites;
+  writes.count += 1;
   if (isReadonlyMode) restrict(false);
   try {
     return await write();
   } finally {
-    hostWrites -= 1;
-    if (!hostWrites && isReadonlyMode) restrict(true);
+    writes.count -= 1;
+    if (writes === hostWrites && !writes.count && isReadonlyMode) restrict(true);
   }
 }
 
-/** Record the mode a newly created editor is being mounted in. */
+/** Record the mode a newly created editor is being mounted in; a write cut short in the previous one is over. */
 export function setReadonlyState(readonly: boolean): void {
   isReadonlyMode = readonly;
+  hostWrites = { count: 0 };
 }

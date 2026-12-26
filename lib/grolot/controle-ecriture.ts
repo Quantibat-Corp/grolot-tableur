@@ -1,47 +1,66 @@
-// Contrôle du résultat d'une écriture de Grolot. L'éditeur peut l'annuler sans le dire (lecture seule, protection,
-// règle d'une version à venir) et répondre comme si elle était faite : l'écran garderait les anciennes valeurs, et une
-// ligne refusée décalerait les saisies suivantes. Le résultat est donc comparé à la demande, quelle que soit la cause.
+// Contrôle du résultat d'une écriture de Grolot. L'éditeur peut l'annuler en refermant son action, sans le dire (lecture
+// seule, règle d'une version à venir), ou toucher à d'autres cases, et répondre comme si tout était fait. Ce contrôle
+// compare des lectures de l'éditeur entre elles, avant, juste après l'écriture et à la fin, jamais la demande, qu'il
+// peut récrire à sa façon (`='Métré'!D8` relu `=Métré!D8`).
 
-import type { CelluleLue } from './editeur';
+import { memesVolets } from './disposition';
+import { cle, type CelluleLue, type FeuilleLue } from './editeur';
+import { celluleEgale, type FeuilleOmbre } from './ombre';
 
-type Contenu = Pick<CelluleLue, 't' | 'v' | 'f'>;
-
-export type Perte = 'ordre' | 'valeurs';
-
-/** Écriture demandée par Grolot que l'éditeur n'a pas gardée ; `ordre` : ses lignes ne sont plus celles de Grolot. */
+/** Écriture demandée par Grolot que l'éditeur n'a pas gardée. */
 export class EcriturePerdue extends Error {
-  constructor(readonly perte: Perte) {
+  constructor() {
     super('L’éditeur n’a pas gardé un changement de Grolot.');
   }
 }
 
-/** Même contenu à l'écran, mise en forme à part ; une case absente est vide. */
-function memeContenu(a: Contenu | undefined, b: Contenu | undefined): boolean {
-  if (a?.f || b?.f) return (a?.f ?? '').toUpperCase() === (b?.f ?? '').toUpperCase();
-  const [va, vb] = [a?.v ?? '', b?.v ?? ''];
-  return va === vb || (a?.t === 'n' && b?.t === 'n' && Number(va) === Number(vb));
-}
+const memes = (a: Iterable<unknown>, b: Iterable<unknown>) => JSON.stringify([...a]) === JSON.stringify([...b]);
+
+const vide = (c: CelluleLue) => c.v === '' && !c.f && !c.n && !c.h;
 
 /**
- * Ce que l'éditeur a perdu d'une demande, d'après le contenu d'une feuille avant et après, par identifiants.
- * `ordre` : des lignes ou colonnes ont bougé (`deplacee`) et un contenu que la demande ne touchait pas n'est plus à sa
- * place. `valeurs` : aucune des cases à changer n'a changé ; une seule suffit à écarter un refus, car l'éditeur
- * réécrit certaines valeurs à sa façon (une date devient un nombre).
+ * Mêmes cases. Une case vide en plus n'est pas une perte : l'éditeur en crée de lui-même, au format de leur ligne ou de
+ * leur colonne.
  */
-export function perte(
-  avant: ReadonlyMap<string, Contenu>,
-  apres: ReadonlyMap<string, Contenu>,
-  demandees: ReadonlyMap<string, Contenu>,
-  deplacee: boolean,
-  presente: (cle: string) => boolean,
-): Perte | null {
-  if (deplacee) {
-    for (const [cle, cellule] of avant) {
-      if (cellule.f || demandees.has(cle) || !presente(cle)) continue;
-      if (!memeContenu(cellule, apres.get(cle))) return 'ordre';
-    }
+function memesCases(ecrites: Map<string, CelluleLue>, finales: Map<string, CelluleLue>): boolean {
+  for (const [position, cellule] of ecrites) if (!celluleEgale(cellule, finales.get(position))) return false;
+  for (const [position, cellule] of finales) if (!vide(cellule) && !ecrites.has(position)) return false;
+  return true;
+}
+
+const rangs = (ids: string[]) => new Map(ids.map((id, rang) => [id, rang]));
+
+/**
+ * Les valeurs que Grolot n'a pas écrites (`demandees`) sont restées sous leur ligne et leur colonne. L'éditeur touche
+ * parfois aux voisines : retirer l'en-tête d'un tableau Excel recopie ses noms de colonnes sur la ligne suivante.
+ */
+export function voisinesGardees(
+  avant: Map<string, CelluleLue>,
+  ecrite: FeuilleLue,
+  { lignes, colonnes }: Pick<FeuilleOmbre, 'lignes' | 'colonnes'>,
+  demandees: Set<string>,
+): boolean {
+  const [ligne, colonne] = [rangs(lignes), rangs(colonnes)];
+  for (const [id, { v, f }] of avant) {
+    if (f || v === '' || demandees.has(id)) continue;
+    const [l, c] = id.split('|');
+    const [r, k] = [ligne.get(l), colonne.get(c)];
+    if (r !== undefined && k !== undefined && ecrite.cellules.get(cle(r, k))?.v !== v) return false;
   }
-  const aChanger = [...demandees].filter(([cle, voulue]) => presente(cle) && !memeContenu(avant.get(cle), voulue));
-  const perdue = aChanger.length > 0 && aChanger.every(([cle]) => memeContenu(avant.get(cle), apres.get(cle)));
-  return perdue ? 'valeurs' : null;
+  return true;
+}
+
+/** Même feuille à l'écran. Les tailles n'en sont pas : l'éditeur ajuste les hauteurs au contenu en refermant son action. */
+export function memeFeuille(a: FeuilleLue, b: FeuilleLue): boolean {
+  if (a.nom !== b.nom || a.masquee !== b.masquee) return false;
+  return (
+    memesCases(a.cellules, b.cellules) &&
+    memes(a.lignesMasquees, b.lignesMasquees) &&
+    memes(a.colonnesMasquees, b.colonnesMasquees) &&
+    memes(a.niveauxLignes, b.niveauxLignes) &&
+    memes(a.niveauxColonnes, b.niveauxColonnes) &&
+    memes(a.fusions, b.fusions) &&
+    memes(a.validations, b.validations) &&
+    memesVolets(a.volets, b.volets)
+  );
 }

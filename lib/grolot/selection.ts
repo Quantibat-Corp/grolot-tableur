@@ -3,7 +3,7 @@
  * Sheets : la frappe suivante part dans la case choisie, pas dans celle qui a pris sa place. La vue ne défile pas.
  */
 
-/** Lignes ou colonnes insérées (`nombre` positif) ou retirée (-1) dans une feuille, à cette position. */
+/** Lignes ou colonnes insérées (`nombre` positif) ou retirées (négatif) dans une feuille, à partir de cette position. */
 export type Deplacement = { wsId: string; axe: 'lignes' | 'colonnes'; position: number; nombre: number };
 
 type Bornes = { debut: number; fin: number };
@@ -13,8 +13,9 @@ export function bornesSuivies({ debut, fin }: Bornes, { position, nombre }: Depl
   if (debut === 0 && fin >= max) return { debut, fin };
   const suivi = (rang: number) => (rang >= position ? Math.min(rang + nombre, max) : rang);
   if (nombre > 0) return { debut: suivi(debut), fin: suivi(fin) };
-  const premier = debut > position ? debut - 1 : debut;
-  return { debut: premier, fin: Math.max(premier, fin >= position ? fin - 1 : fin) };
+  const retireesAvant = (rang: number) => Math.min(Math.max(rang - position, 0), -nombre);
+  const premier = debut - retireesAvant(debut);
+  return { debut: premier, fin: Math.max(premier, fin - retireesAvant(fin + 1)) };
 }
 
 export function suivreLaSelection(win: any, deplacements: Deplacement[]): void {
