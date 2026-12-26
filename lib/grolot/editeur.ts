@@ -2,6 +2,7 @@
 // par l'API de construction (une écriture = un point d'historique, affiché tout de suite).
 
 import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
+import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
 import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
 import {
@@ -177,8 +178,9 @@ export function executer(win: any, fn: (api: any) => void): Promise<void> {
     try {
       fn(builder);
     } catch (error) {
+      // L'action ouverte dans l'historique se referme aussi : sinon les suivantes s'y ajouteraient sans fin.
       api.evalCommand = false;
-      reject(error);
+      api.onEndBuilderScript(() => reject(error));
       return;
     }
     const fin = () => {
@@ -188,6 +190,29 @@ export function executer(win: any, fn: (api: any) => void): Promise<void> {
     if (win.AscCommon.History.Is_LastPointEmpty()) fin();
     else api._afterEvalCommand(fin);
   });
+}
+
+/**
+ * Écritures venues de Grolot. La lecture seule et les protections du fichier (DPGF verrouillée par l'acheteur) visent
+ * l'utilisateur, pas elles : l'éditeur les refuserait sans erreur.
+ */
+export function executerPourGrolot(win: any, fn: (api: any) => void): Promise<void> {
+  return writeDespiteReadonly(() => executer(win, (builder) => sansProtections(win, () => fn(builder))));
+}
+
+/** `fn` sans les protections des feuilles et du classeur, remises telles quelles ensuite. */
+function sansProtections(win: any, fn: () => void): void {
+  const classeur = win.Asc.editor.wbModel;
+  const protections = feuilles(win).map((ws) => [ws, ws.sheetProtection] as const);
+  const structure = classeur.workbookProtection;
+  for (const [ws] of protections) ws.sheetProtection = null;
+  classeur.workbookProtection = null;
+  try {
+    fn();
+  } finally {
+    for (const [ws, protection] of protections) ws.sheetProtection = protection;
+    classeur.workbookProtection = structure;
+  }
 }
 
 /** Séparateur décimal de la langue de l'éditeur, avec lequel il lit une saisie. */
@@ -242,9 +267,13 @@ export function ecrireCellule(
   win: any = null,
 ) {
   const range = sheet.GetRangeByNumber(ligne, colonne);
-  if (cellule?.f) enAnglais(win, () => range.SetValue(cellule.f));
+  // Case couverte par une fusion : l'API de construction écrirait dans la case visible, à la place de son contenu.
+  const fusion = range.range.hasMerged?.();
+  const couverte = fusion && (fusion.r1 !== ligne || fusion.c1 !== colonne);
+  const poser = (texte: string) => (couverte ? range.range.setValue(texte) : range.SetValue(texte));
+  if (cellule?.f) enAnglais(win, () => poser(cellule.f!));
   else if (cellule && cellule.v !== '')
-    range.SetValue(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
+    poser(cellule.t === 'n' && separateur !== '.' ? cellule.v.replace('.', separateur) : cellule.v);
   else range.range.cleanText();
   if (!cellule) return;
   if (cellule.s !== undefined) poserStyle(win, range, cellule.s);

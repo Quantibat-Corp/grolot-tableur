@@ -1,11 +1,12 @@
 // Application dans l'éditeur des opérations venues de Grolot (synchronisation, refus, journal d'un autre
 // poste) et alignement d'un fichier fraîchement ouvert sur le classeur enregistré.
 
+import { EcriturePerdue, perte } from './controle-ecriture';
 import { poserFusions, poserNiveau, poserVolets, type Volets } from './disposition';
 import {
   cle,
   ecrireCellule,
-  executer,
+  executerPourGrolot,
   feuilles,
   lireFeuille,
   separateurDecimal,
@@ -208,7 +209,11 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
   const deplacements: Deplacement[] = [];
   const actif = win.AscBuilder.Cell.Api.GetActiveSheet?.();
   const separateur = separateurDecimal(win);
-  await executer(win, (builder) => {
+  // `absorber` remplace le contenu connu d'une feuille : celui-ci reste celui d'avant l'écriture.
+  const avant = new Map(ombre.feuilles.map((feuille) => [feuille, feuille.cellules]));
+  const demandees = new Map<FeuilleOmbre, Map<string, CelluleLue>>();
+  const supprimees: string[] = [];
+  await executerPourGrolot(win, (builder) => {
     for (const op of operations) {
       if (op.op === 'feuille.creer') {
         if (ombre.parId(op.id)) continue;
@@ -243,6 +248,8 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
         case 'feuille.supprimer':
           if (!feuille || !sheet) break;
           sheet.Delete();
+          supprimees.push(feuille.wsId);
+          touchees.delete(feuille);
           ombre.feuilles.splice(ombre.feuilles.indexOf(feuille), 1);
           break;
         case 'lignes.inserer':
@@ -299,7 +306,11 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
           for (const cellule of op.cellules as CelluleDb[]) {
             const r = feuille.lignes.indexOf(cellule.l);
             const c = feuille.colonnes.indexOf(cellule.c);
-            if (r >= 0 && c >= 0) ecrireCellule(builder, sheet, r, c, aEcrire(cellule), separateur, win);
+            if (r < 0 || c < 0) continue;
+            const ecrite = aEcrire(cellule);
+            ecrireCellule(builder, sheet, r, c, ecrite, separateur, win);
+            if (!demandees.has(feuille)) demandees.set(feuille, new Map());
+            demandees.get(feuille)!.set(`${cellule.l}|${cellule.c}`, ecrite);
           }
           touchees.add(feuille);
           break;
@@ -314,6 +325,21 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[])
   for (const feuille of touchees) {
     const ws = wsDe(win, feuille.wsId);
     if (ws) ombre.absorber(feuille, lireFeuille(ws, win));
+  }
+  if (supprimees.some((wsId) => wsDe(win, wsId))) throw new EcriturePerdue('ordre');
+  for (const feuille of touchees) {
+    const [lignes, colonnes] = [new Set(feuille.lignes), new Set(feuille.colonnes)];
+    const perdue = perte(
+      avant.get(feuille) ?? new Map(),
+      feuille.cellules,
+      demandees.get(feuille) ?? new Map(),
+      deplacements.some(({ wsId }) => wsId === feuille.wsId),
+      (cle) => {
+        const [ligne, colonne] = cle.split('|');
+        return lignes.has(ligne) && colonnes.has(colonne);
+      },
+    );
+    if (perdue) throw new EcriturePerdue(perdue);
   }
 }
 
@@ -338,7 +364,7 @@ export async function aligner(
   const depart = vide ? feuilleDeDepartEnregistree(instantane, ouvertes[0].getName()) : undefined;
   let retiree: string | null = null;
   const aCompleter = new Map<string, InstantaneFeuille>();
-  await executer(win, (builder) => {
+  await executerPourGrolot(win, (builder) => {
     for (const ws of feuilles(win)) {
       if (!nomsDb.has(ws.getName()) && feuilles(win).length > 1) builder.GetSheet(ws.getName()).Delete();
     }

@@ -243,6 +243,9 @@ export function buildXlsx(opts: {
   rows: Array<Array<string | number>>;
   freeze?: { rows: number; cols: number };
   autoFilterRef?: string;
+  mergeRef?: string;
+  /** Locked without a password, as a buyer's price schedule often is: the sheet, or the workbook structure. */
+  protect?: 'sheet' | 'workbook';
 }): Uint8Array {
   const colName = (i: number) => {
     let n = i + 1;
@@ -284,7 +287,9 @@ export function buildXlsx(opts: {
     `<sheetViews><sheetView tabSelected="1" workbookViewId="0">${pane}</sheetView></sheetViews>` +
     '<sheetFormatPr defaultRowHeight="15"/>' +
     `<sheetData>${sheetData}</sheetData>` +
+    (opts.protect === 'sheet' ? '<sheetProtection sheet="1" objects="1" scenarios="1"/>' : '') +
     (opts.autoFilterRef ? `<autoFilter ref="${opts.autoFilterRef}"/>` : '') +
+    (opts.mergeRef ? `<mergeCells count="1"><mergeCell ref="${opts.mergeRef}"/></mergeCells>` : '') +
     '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
     '</worksheet>';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -313,6 +318,7 @@ export function buildXlsx(opts: {
       data:
         XML_HEAD +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        (opts.protect === 'workbook' ? '<workbookProtection lockStructure="1"/>' : '') +
         '<sheets><sheet name="Frozen" sheetId="1" r:id="rId1"/></sheets></workbook>',
     },
     {

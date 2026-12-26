@@ -5,6 +5,7 @@
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
 //     attend qu'aucune case ne soit en cours de saisie ; en lecture aussi, comme sheet:bind (`writesReadOnly`) ;
+//     sheet:error si l'éditeur ne les a pas gardées ;
 //   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
 //     la case en cours de saisie refermée ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
@@ -16,8 +17,8 @@
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, appliquer, type Instantane } from './application';
+import { EcriturePerdue } from './controle-ecriture';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
-import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { cadre, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
@@ -275,7 +276,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     let aCompleter: string[] = [];
     this.depart = null;
     try {
-      ({ aCompleter, depart: this.depart } = await writeDespiteReadonly(() => aligner(win, this.ombre, instantane)));
+      ({ aCompleter, depart: this.depart } = await aligner(win, this.ombre, instantane));
     } finally {
       this.structures = [];
       this.sales.clear();
@@ -291,7 +292,13 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     await this.saisieTerminee();
     if (!this.lie) return;
     const win = this.win();
-    await this.sansEcho(() => writeDespiteReadonly(() => appliquer(win, this.ombre, operations)));
+    try {
+      await this.sansEcho(() => appliquer(win, this.ombre, operations));
+    } catch (erreur) {
+      // L'écran n'a plus l'ordre de Grolot : rien n'en part plus avant que la page ne le rouvre.
+      if (erreur instanceof EcriturePerdue && erreur.perte === 'ordre') this.delier();
+      throw erreur;
+    }
   }
 
   /** Affiche la feuille enregistrée `id` (sans effet si elle n'est pas dans le classeur). */
