@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { CelluleLue } from '../../lib/grolot/editeur';
 import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
 import { feuilleLue } from './feuille-lue';
 
