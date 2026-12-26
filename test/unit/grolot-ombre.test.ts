@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FeuilleLue } from '../../lib/grolot/editeur';
+import type { CelluleLue, FeuilleLue } from '../../lib/grolot/editeur';
 import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
 
 function feuilleLue(cellules: Record<string, any>, extra: Partial<FeuilleLue> = {}): FeuilleLue {
@@ -207,6 +207,7 @@ describe('cellule de Grolot', () => {
     expect(depuisDb({ l: 'l', c: 'c', t: 'n', v: '12', s: null, n: null, h: null })).toEqual({ t: 'n', v: '12' });
     const vide = { t: 's', v: '', s: {}, n: '', h: '' };
     expect(depuisDb({ l: 'l', c: 'c', ...vide })).toEqual(vide);
+    for (const v of ['VRAI', 'TRUE']) expect(depuisDb({ l: 'l', c: 'c', t: 'b', v })).toEqual({ t: 'b', v: 'VRAI' });
     const decrite = { t: 's', v: 'x', s: { b: true }, n: 'note' };
     expect(depuisDb({ l: 'l', c: 'c', ...decrite })).toEqual(decrite);
   });
@@ -222,5 +223,102 @@ describe('cellule de Grolot', () => {
     const { m: _m, s: _s, ...simple } = matrice;
     const [{ cellules }] = ombre.ecarts(feuille, feuilleLue({ '0:0': simple }));
     expect(cellules[0]).toMatchObject({ f: '=A2:A4*2', s: {} });
+  });
+});
+
+describe('résultats recalculés', () => {
+  const formule: CelluleLue = { t: 'n', v: '4', f: '=A1*2' };
+  const debordee = (...valeurs: string[]) =>
+    Object.fromEntries(
+      valeurs.map((v, r) => [`${r}:0`, { t: 'n', v, f: '=SEQUENCE(B1)', ...(r ? {} : { m: `${valeurs.length}x1d` }) }]),
+    );
+  const ouvrir = (cellules: Record<string, any>, extra: Partial<FeuilleLue> = {}) => {
+    const ombre = new Ombre();
+    const lue = feuilleLue(cellules, extra);
+    const { feuille } = ombre.creer(lue, 0);
+    const place = ({ l, c, ...contenu }: any) => [feuille.lignes.indexOf(l), feuille.colonnes.indexOf(c), contenu];
+    const envois = (suite: FeuilleLue, saisie = true) =>
+      ombre.ecarts(feuille, suite, saisie).map((op) => [op.op, ...(op.cellules ?? []).map(place)]);
+    return { ombre, feuille, envois, id: (r: number, c: number) => `${feuille.lignes[r]}|${feuille.colonnes[c]}` };
+  };
+
+  it('envoie le nouveau résultat d’une formule inchangée, une fois, hors des saisies', () => {
+    const { envois } = ouvrir({ '0:0': { t: 'n', v: '2' }, '0:1': formule });
+    const suite = feuilleLue({ '0:0': { t: 'n', v: '5' }, '0:1': { ...formule, v: '10' } });
+    expect(envois(suite)).toEqual([
+      ['cellules.ecrire', [0, 0, { t: 'n', v: '5' }]],
+      ['cellules.resultats', [0, 1, { t: 'n', v: '10' }]],
+    ]);
+    expect(envois(suite)).toEqual([]);
+    const erreur = feuilleLue({ '0:0': { t: 'n', v: '5' }, '0:1': { ...formule, t: 'e', v: '#N/A' } });
+    expect(envois(erreur, false)).toEqual([['cellules.resultats', [0, 1, { t: 'e', v: '#N/A' }]]]);
+  });
+
+  it('ne tient pas pour nouveau un arrondi de calcul', () => {
+    const { envois } = ouvrir({ '0:0': { ...formule, v: '0.3' }, '0:1': { ...formule, v: '1234567.89' } });
+    const proche = { '0:0': { ...formule, v: '0.30000000000000004' }, '0:1': { ...formule, v: '1234567.8900000001' } };
+    expect(envois(feuilleLue(proche))).toEqual([]);
+    expect(envois(feuilleLue({ ...proche, '0:0': { ...formule, v: '0.301' } }))).toHaveLength(1);
+  });
+
+  it('garde de Grolot le résultat qu’il connaît, et rend celui de l’écran', () => {
+    const { ombre, feuille, envois, id } = ouvrir({ '0:0': { t: 'n', v: '2' }, '0:1': formule });
+    const ecran = feuilleLue({ '0:0': { t: 'n', v: '5' }, '0:1': { ...formule, v: '10' } });
+    ombre.absorber(feuille, ecran, new Map([[id(0, 0), { t: 'n', v: '5' }]]));
+    expect([...ombre.recalculees]).toEqual(['ws-1']);
+    expect(envois(ecran, false)).toEqual([['cellules.resultats', [0, 1, { t: 'n', v: '10' }]]]);
+    ombre.absorber(feuille, ecran, new Map([[id(0, 1), { ...formule, v: '10' }]]));
+    expect([...ombre.recalculees]).toEqual([]);
+    expect(envois(ecran)).toEqual([]);
+  });
+
+  it('rend les cases qu’une formule gagne ou perd quand Grolot change ce qu’elle lit', () => {
+    const { ombre, feuille, envois } = ouvrir(debordee('1', '2'), { lignes: 3 });
+    const suivre = (...valeurs: string[]) => {
+      const ecran = feuilleLue(debordee(...valeurs), { lignes: 3 });
+      ombre.absorber(feuille, ecran);
+      return envois(ecran, false);
+    };
+    const f = '=SEQUENCE(B1)';
+    expect(suivre('1', '2', '3')).toEqual([
+      ['cellules.resultats', [0, 0, { t: 'n', v: '1', f, m: '3x1d' }], [2, 0, { t: 'n', v: '3', f, m: '' }]],
+    ]);
+    expect(suivre('1')).toEqual([
+      [
+        'cellules.resultats',
+        [0, 0, { t: 'n', v: '1', f, m: '1x1d' }],
+        [1, 0, { t: 's', v: '', f: '', m: '' }],
+        [2, 0, { t: 's', v: '', f: '', m: '' }],
+      ],
+    ]);
+    expect(suivre('1')).toEqual([]);
+  });
+
+  it('annonce les lignes neuves d’une formule qui déborde avec la saisie suivante', () => {
+    const { ombre, feuille, envois } = ouvrir(debordee('1'));
+    const ecran = feuilleLue(debordee('1', '2', '3'));
+    ombre.absorber(feuille, ecran);
+    expect(feuille.lignes).toHaveLength(1);
+    expect(envois(ecran, false).map(([op, ...cellules]) => [op, cellules.length])).toEqual([['cellules.resultats', 1]]);
+    expect(feuille.lignes).toHaveLength(1);
+    const [lignes, saisies] = envois(feuilleLue({ ...debordee('1', '2', '3'), '2:1': { t: 's', v: 'Dépose' } }));
+    expect([lignes[0], saisies[0], feuille.lignes.length]).toEqual(['lignes.inserer', 'colonnes.inserer', 3]);
+  });
+
+  it('partage un envoi que Grolot refuserait pour sa taille', () => {
+    const { ombre, feuille } = ouvrir({ '0:0': { t: 'n', v: '0' } }, { lignes: 100_001 });
+    const saisies = Object.fromEntries(Array.from({ length: 100_001 }, (_, r) => [`${r}:0`, { t: 'n', v: '1' }]));
+    const envois = ombre.ecarts(feuille, feuilleLue(saisies)).map(({ op, cellules }) => [op, cellules.length]);
+    expect(envois).toEqual([
+      ['cellules.ecrire', 100_000],
+      ['cellules.ecrire', 1],
+    ]);
+  }, 20_000);
+
+  it('rend toute formule sur plusieurs cases que des lignes insérées par Grolot ont pu traverser', () => {
+    const { ombre, feuille, envois } = ouvrir({ ...debordee('1', '2'), '0:1': formule });
+    const ecran = feuilleLue({ ...debordee('1', '2'), '0:1': formule });
+    ombre.absorber(feuille, ecran, new Map(), true);
+    expect(envois(ecran, false)).toMatchObject([['cellules.resultats', [0, 0, { m: '2x1d' }], [1, 0, { m: '' }]]]);
   });
 });

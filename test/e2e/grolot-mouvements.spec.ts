@@ -10,6 +10,7 @@ import {
   ouvrir,
   ouvrirLie,
   recus,
+  saisies,
   viderRecus,
   type Feuille,
 } from './lib/grolot-hote';
@@ -188,7 +189,7 @@ test.describe('Grolot : lignes et colonnes insérées ou retirées', () => {
       const { frame, feuille } = await traversee(page, dynamique);
       expect(await appliquer(page, [demande(feuille)])).toBe('sheet:applied');
       expect((await lire(frame, 'B2:B7')).flat()).toEqual(attendu);
-      expect(await envoyees(page)).toEqual([]);
+      expect(await saisies(page)).toEqual([]);
       const neuves = await enregistrer(page, true);
       const vide = await ouvrir(page, FICHIER_VIDE);
       expect((await lierA(page, neuves)).type).toBe('sheet:bound');

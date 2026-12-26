@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test';
-import { appliquer, envoyer, lier, ouvrir, recus, saisir, VALEURS, viderRecus } from './lib/grolot-hote';
+import { appliquer, envoyer, lier, ouvrir, recus, saisir, VALEURS, viderRecus, saisies } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
 import { buildXlsx, toBase64 } from './lib/ooxml';
 
@@ -226,63 +226,80 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     ]);
   });
 
-  test('ECR-07 : chaque contenu garde son type : numéro d’article, nombre, formule, texte à la ligne', async ({
-    page,
-  }) => {
-    const frame = await classeur(page);
-    const textes = ['01', '1-2', '1/2', '1.10', '10%', '1E5', '=abc', "'Métré", 'deux\nlignes'];
-    const position = 4;
-    const ids = textes.map((_, i) => `t${i}`);
-    const demande = [
-      { op: 'lignes.inserer', feuille: 'metre', position, ids: [...ids, 'f1', 'f2', 'f3', 'f4', 'f5'] },
-      { op: 'feuille.creer', id: 'liee', nom: 'Chiffrage d’essai', role: 'libre' },
-      { op: 'lignes.inserer', feuille: 'liee', position: 0, ids: ['x1'] },
-      { op: 'colonnes.inserer', feuille: 'liee', position: 0, ids: ['y1'] },
-      ...ecrire(
-        ...textes.map((v, i) => ({ l: `t${i}`, c: 'c2', t: 's', v, n: 'Une note', s: { b: true } })),
-        { l: 'f1', c: 'c2', t: 'n', v: '', f: '=SUM(1.5,2)' },
-        { l: 'f2', c: 'c2', t: 'n', v: '17.5' },
-        // Colonne au format Texte du fichier de l'acheteur : la formule et le nombre se calculent quand même.
-        { l: 'f4', c: 'c2', t: 'n', v: '', f: '=SUM(2,3)', s: { nf: '@' } },
-        { l: 'f5', c: 'c2', t: 'n', v: '6', s: { nf: '@' } },
-        // Illisible par l'éditeur : la valeur calculée par Grolot reste, jamais la formule précédente.
-        { l: 'f3', c: 'c2', t: 'n', v: '9', f: '=1+' },
-      ),
-      {
-        op: 'cellules.ecrire',
-        feuille: 'liee',
-        cellules: [{ l: 'x1', c: 'y1', t: 'n', v: '', f: "='Frozen'!B14*2" }],
-      },
-    ];
-    expect(await appliquer(page, demande)).toBe('sheet:applied');
-    // Rejouée sur des cases déjà remplies, formule comprise.
-    expect(await appliquer(page, ecrire({ l: 'f1', c: 'c2', t: 'n', v: '4', f: '=FOO(' }))).toBe('sheet:applied');
-    expect(await appliquer(page, demande.slice(4))).toBe('sheet:applied');
-    const lu = await frame.evaluate((debut) => {
-      const [metre, liee] = (window as any).Asc.editor.wbModel.aWorksheets;
-      const lire = (ws: any, r: number, c: number) => {
-        let lue: unknown = null;
-        ws.getCell3(r, c)._foreachNoEmpty(
-          (cell: any) => (lue = [cell.getType(), cell.getValueWithoutFormat(), cell.getFormula()]),
-        );
-        return lue;
-      };
-      return [...Array.from({ length: 14 }, (_, i) => lire(metre, debut + i, 1)), lire(liee, 0, 0)];
-    }, position);
-    expect(lu).toEqual([
-      ...textes.map((v) => [1, v, '']),
-      [0, '3.5', 'SUM(1.5,2)'],
-      [0, '17.5', ''],
-      [0, '9', ''],
-      [0, '5', 'SUM(2,3)'],
-      [0, '6', ''],
-      [0, '7', 'Frozen!B14*2'],
-    ]);
-    // Relu, rien n'en repart : l'écran et Grolot disent la même chose.
-    await viderRecus(page);
-    await envoyer(page, 'sheet:flush');
-    expect(await recus(page, 'sheet:changes')).toEqual([]);
-  });
+  for (const locale of ['fr-FR', 'en-US'])
+    test.describe(`éditeur en ${locale}`, () => {
+      test.use({ locale });
+      test(`ECR-07 : chaque contenu garde son type : numéro d’article, nombre, formule, texte à la ligne (${locale})`, async ({
+        page,
+      }) => {
+        const frame = await classeur(page);
+        const textes = ['01', '1-2', '1/2', '1.10', '10%', '1E5', '=abc', "'Métré", 'deux\nlignes'];
+        const position = 4;
+        const ids = textes.map((_, i) => `t${i}`);
+        const demande = [
+          {
+            op: 'lignes.inserer',
+            feuille: 'metre',
+            position,
+            ids: [...ids, 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9'],
+          },
+          { op: 'feuille.creer', id: 'liee', nom: 'Chiffrage d’essai', role: 'libre' },
+          { op: 'lignes.inserer', feuille: 'liee', position: 0, ids: ['x1'] },
+          { op: 'colonnes.inserer', feuille: 'liee', position: 0, ids: ['y1'] },
+          ...ecrire(
+            ...textes.map((v, i) => ({ l: `t${i}`, c: 'c2', t: 's', v, n: 'Une note', s: { b: true } })),
+            { l: 'f1', c: 'c2', t: 'n', v: '', f: '=SUM(1.5,2)' },
+            { l: 'f2', c: 'c2', t: 'n', v: '17.5' },
+            // Colonne au format Texte du fichier de l'acheteur : la formule et le nombre se calculent quand même.
+            { l: 'f4', c: 'c2', t: 'n', v: '', f: '=SUM(2,3)', s: { nf: '@' } },
+            { l: 'f5', c: 'c2', t: 'n', v: '6', s: { nf: '@' } },
+            // Vrai, faux et erreur écrits sans formule, par un poste d'une autre langue compris.
+            { l: 'f6', c: 'c2', t: 'b', v: 'VRAI' },
+            { l: 'f7', c: 'c2', t: 'b', v: 'FALSE' },
+            { l: 'f8', c: 'c2', t: 'e', v: '#VALUE!' },
+            { l: 'f9', c: 'c2', t: 'n', v: '', f: '=IF(ISERROR(B21),IF(B19,1,2),IF(B20,3,4))' },
+            // Illisible par l'éditeur : la valeur calculée par Grolot reste, jamais la formule précédente.
+            { l: 'f3', c: 'c2', t: 'n', v: '9', f: '=1+' },
+          ),
+          {
+            op: 'cellules.ecrire',
+            feuille: 'liee',
+            cellules: [{ l: 'x1', c: 'y1', t: 'n', v: '', f: "='Frozen'!B14*2" }],
+          },
+        ];
+        expect(await appliquer(page, demande)).toBe('sheet:applied');
+        // Rejouée sur des cases déjà remplies, formule comprise.
+        expect(await appliquer(page, ecrire({ l: 'f1', c: 'c2', t: 'n', v: '4', f: '=FOO(' }))).toBe('sheet:applied');
+        expect(await appliquer(page, demande.slice(4))).toBe('sheet:applied');
+        const lu = await frame.evaluate((debut) => {
+          const [metre, liee] = (window as any).Asc.editor.wbModel.aWorksheets;
+          const lire = (ws: any, r: number, c: number) => {
+            let lue: unknown = null;
+            ws.getCell3(r, c)._foreachNoEmpty(
+              (cell: any) => (lue = [cell.getType(), String(cell.getValueWithoutFormat()), cell.getFormula()]),
+            );
+            return lue;
+          };
+          return [...Array.from({ length: 18 }, (_, i) => lire(metre, debut + i, 1)), lire(liee, 0, 0)];
+        }, position);
+        expect(lu).toEqual([
+          ...textes.map((v) => [1, v, '']),
+          [0, '3.5', 'SUM(1.5,2)'],
+          [0, '17.5', ''],
+          [0, '9', ''],
+          [0, '5', 'SUM(2,3)'],
+          [0, '6', ''],
+          [2, locale === 'fr-FR' ? 'VRAI' : 'TRUE', ''],
+          [2, locale === 'fr-FR' ? 'FAUX' : 'FALSE', ''],
+          [3, '#VALUE!', ''],
+          [0, '1', 'IF(ISERROR(B21),IF(B19,1,2),IF(B20,3,4))'],
+          [0, '7', 'Frozen!B14*2'],
+        ]);
+        // Relu, rien n'en repart : l'écran et Grolot disent la même chose.
+        await viderRecus(page);
+        expect(await saisies(page)).toEqual([]);
+      });
+    });
 
   test('ECR-08 : sans classeur lié, une demande est refusée au lieu de répondre « appliqué »', async ({ page }) => {
     const frame = await ouvrir(page);

@@ -76,9 +76,13 @@ describe('ecrireCellule', () => {
     expect(ecrire({ t: 's', v: '=abc' })).toEqual([{ type: 1, text: '=abc' }, 'apostrophe']);
   });
 
-  it('laisse l’éditeur lire un booléen, une erreur, ou un nombre qui n’en est pas un', () => {
-    expect(ecrire({ t: 'b', v: 'TRUE' })).toEqual(['TRUE']);
-    expect(ecrire({ t: 'e', v: '#N/A' })).toEqual(['#N/A']);
+  it('écrit une valeur logique et une erreur sans passer par la langue de l’éditeur', () => {
+    for (const v of ['VRAI', 'TRUE', 'true', '1']) expect(ecrire({ t: 'b', v })).toEqual([{ type: 2, number: 1 }]);
+    for (const v of ['FAUX', 'FALSE', '0']) expect(ecrire({ t: 'b', v })).toEqual([{ type: 2, number: 0 }]);
+    expect(ecrire({ t: 'e', v: '#N/A' })).toEqual([{ type: 3, text: '#N/A' }]);
+  });
+
+  it('laisse l’éditeur lire un nombre qui n’en est pas un', () => {
     expect(ecrire({ t: 'n', v: '12 m²' })).toEqual(['12 m²']);
   });
 

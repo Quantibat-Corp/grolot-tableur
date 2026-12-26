@@ -10,7 +10,7 @@ import {
   type Ecrite,
 } from './controle-ecriture';
 import { poserFusions, poserNiveau, poserTaille, poserVolets } from './disposition';
-import { cle, ecrireCellules, feuilles, type CelluleEcrite, type Ecriture } from './editeur';
+import { cle, ecrireCellules, feuilles, type CelluleEcrite, type CelluleLue, type Ecriture } from './editeur';
 import { poserMatricielles } from './matrices';
 import { inserer, supprimer } from './mouvements';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
@@ -64,7 +64,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     touchees: new Set(),
     deplacements: [],
     supprimees: [],
-    demandees: new Set(),
+    demandees: new Map(),
     cases: new Map(),
     ecran: new OrdreEcran(ombre, signales),
   };
@@ -92,11 +92,15 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
       if (gardees) suivreLaSelection(win, deplacements);
       win.Asc.editor.wb.drawWS();
     }
-    if (!absorberFeuilles(win, ombre, touchees, ecrites, cases)) gardees = false;
+    const deplacees = new Set(deplacements.map(({ wsId }) => wsId));
+    if (!absorberFeuilles(win, ombre, touchees, ecrites, { cases, contenus: demandees, deplacees })) gardees = false;
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
   }
-  if (!gardees) throw new EcriturePerdue();
+  if (gardees) return;
+  // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.
+  ombre.recalculees.clear();
+  throw new EcriturePerdue();
 }
 
 /** Ce qu'une demande a touché, pour en contrôler le résultat. */
@@ -104,14 +108,17 @@ type Suivi = {
   touchees: Set<FeuilleOmbre>;
   deplacements: Deplacement[];
   supprimees: { feuille: FeuilleOmbre; index: number }[];
-  /** Cases écrites, par leurs identifiants. */
-  demandees: Set<string>;
+  /** Dernier contenu écrit dans chaque case, par ses identifiants. */
+  demandees: Map<string, CelluleLue>;
   /** Les mêmes, par leur place : juste tant qu'aucune ligne ni colonne ne bouge. */
   cases: Map<FeuilleOmbre, Set<string>>;
   ecran: OrdreEcran;
 };
 
-/** Formules matricielles d'une demande, posées à la fin : toutes les valeurs écrites, les lignes à leur place définitive. */
+/**
+ * Formules matricielles d'une demande, posées une fois écrites les valeurs qui les suivent : à la fin, ou avant ce qui
+ * décale ou récrit les formules de l'écran (lignes, colonnes, nom de feuille).
+ */
 class Matricielles {
   private restantes = new Map<string, { feuille: FeuilleOmbre; id: string; cellule: CelluleEcrite }>();
 
@@ -131,9 +138,13 @@ class Matricielles {
       const ws = ombre.feuilles.includes(feuille) && ligne >= 0 && colonne >= 0 && wsDe(win, feuille.wsId);
       return ws ? [{ ws, ligne, colonne, cellule }] : [];
     });
+    this.restantes.clear();
     poserMatricielles(win, aPoser);
   }
 }
+
+const recritLesFormules = ({ op, nom }: Operation) =>
+  /^(lignes|colonnes)\.|^feuille\.supprimer$/.test(op) || (op === 'feuille.modifier' && Boolean(nom));
 
 /** Écrit les opérations dans l'éditeur, action ouverte. Une opération inconnue vient d'une version plus récente de Grolot. */
 function ecrire(
@@ -145,6 +156,7 @@ function ecrire(
 ): void {
   const matricielles = new Matricielles();
   for (const op of operations) {
+    if (recritLesFormules(op)) matricielles.poser(win, ombre);
     if (op.op === 'feuille.creer') {
       if (ombre.parId(op.id)) continue;
       const nom = String(op.nom);
@@ -237,8 +249,9 @@ function ecrire(
         for (const cellule of op.cellules as CelluleDb[]) {
           const [ligne, colonne] = [feuille.lignes.indexOf(cellule.l), feuille.colonnes.indexOf(cellule.c)];
           if (ligne < 0 || colonne < 0) continue;
-          demandees.add(ident(cellule.l, cellule.c));
-          ecritures.push({ ligne, colonne, cellule: depuisDb(cellule) });
+          const contenu = depuisDb(cellule);
+          demandees.set(ident(cellule.l, cellule.c), contenu);
+          ecritures.push({ ligne, colonne, cellule: contenu });
         }
         const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
         cases.set(feuille, new Set([...(cases.get(feuille) ?? []), ...places]));

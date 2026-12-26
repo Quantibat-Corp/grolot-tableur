@@ -194,6 +194,10 @@ export async function envoyees(page: Page): Promise<any[]> {
   return (await recus(page, 'sheet:changes')).flatMap((m) => m.payload.operations);
 }
 
+/** Les mêmes, sans les résultats que l'éditeur a recalculés de lui-même. */
+export const saisies = async (page: Page): Promise<any[]> =>
+  (await envoyees(page)).filter(({ op }) => op !== 'cellules.resultats');
+
 /** Valeurs calculées d'une plage (« B1:C3 ») ; `formules`, leur formule anglaise. */
 export const lire = (frame: Frame, plage: string, nom?: string, formules = false): Promise<string[][]> =>
   frame.evaluate(

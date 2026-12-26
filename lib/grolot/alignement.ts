@@ -17,7 +17,7 @@ import { memeFormule, recalculer } from './formules';
 import { poserMatricielles } from './matrices';
 import { decritMiseEnForme, styleEgal, styleVoulu } from './mise-en-forme';
 import { inserer, sansHistorique, supprimer } from './mouvements';
-import { celluleEgale, depuisDb, feuilleVide, type CelluleDb, type FusionDb, type ValidationDb } from './ombre';
+import { celluleEgale, depuisDb, feuilleVide, ident, type CelluleDb, type FusionDb, type ValidationDb } from './ombre';
 import type { FeuilleOmbre, Ombre, Role } from './ombre';
 import { poserValidations } from './validations';
 
@@ -241,7 +241,10 @@ export async function aligner(
     if (feuilles(win).some((ws) => ws.getName() === nomActif)) actif?.SetActive?.();
   });
   win.Asc.editor.wb.drawWS();
-  if (!absorberFeuilles(win, ombre, touchees, ecrites)) throw new EcriturePerdue();
+  const contenus = new Map(
+    instantane.feuilles.flatMap(({ cellules }) => cellules.map((c) => [ident(c.l, c.c), depuisDb(c)] as const)),
+  );
+  if (!absorberFeuilles(win, ombre, touchees, ecrites, { contenus })) throw new EcriturePerdue();
   const aCompleter = liees.filter(({ decrite }) => !decrite);
   for (const { db, feuille } of aCompleter) if (touchees.has(feuille)) ombre.reprendreMiseEnForme(feuille, db);
   // L'ouverture n'est pas un geste de l'utilisateur : l'annuler rendrait à Grolot le fichier d'origine, prix compris.

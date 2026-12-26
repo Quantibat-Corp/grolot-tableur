@@ -77,10 +77,9 @@ export function reserver(range: any, formule: string): void {
 }
 
 /** Les cases à écrire et celles de la feuille laissent-elles `formule` remplir cette case ? */
-function placeLibre(ws: any, ecritures: Matricielle[], formule: string): (ligne: number, colonne: number) => boolean {
-  const ecrites = new Map(ecritures.map(({ ligne, colonne, cellule }) => [`${ligne}:${colonne}`, cellule]));
+function placeLibre(ws: any, ecrites: Map<string, Matricielle['cellule']>, formule: string) {
   const convient = (f: string, v: string) => (f ? memeFormule(f, formule) : v === '');
-  return (ligne, colonne) => {
+  return (ligne: number, colonne: number): boolean => {
     const ecrite = ecrites.get(`${ligne}:${colonne}`);
     if (ecrite) return convient(ecrite.f ?? '', ecrite.v ?? '');
     let libre = true;
@@ -97,10 +96,13 @@ function placeLibre(ws: any, ecritures: Matricielle[], formule: string): (ligne:
  */
 export function matricielles<T extends Matricielle>(win: any, ws: any, ecritures: T[]): T[] {
   const lisibles = (liste: T[]) => liste.filter(({ cellule: { f, v } }) => f && formuleLisible(win, ws, { f, v }));
+  let ecrites: Map<string, Matricielle['cellule']> | undefined;
+  const parPlace = () =>
+    (ecrites ??= new Map(ecritures.map(({ ligne, colonne, cellule }) => [`${ligne}:${colonne}`, cellule])));
   const tetes = lisibles(ecritures.filter(({ cellule }) => cellule.m)).map((tete) => {
     const { ligne, colonne, cellule } = tete;
-    if (cellule.m!.endsWith('d')) return tete;
-    const libre = placeLibre(ws, ecritures, cellule.f!);
+    if (cellule.m!.endsWith('d') || cellule.m === '1x1') return tete;
+    const libre = placeLibre(ws, parPlace(), cellule.f!);
     return { ...tete, cellule: { ...cellule, m: etendueLibre(plageDe(cellule.m, ligne, colonne), libre) } };
   });
   const remplie = casesRemplies(tetes);

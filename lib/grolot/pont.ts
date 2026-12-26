@@ -15,7 +15,9 @@
 //   sheet:select { feuille, lignes, colonne? } -> sheet:selected { lignes, colonne } ou
 //     sheet:select:error { message } : ouvre la feuille enregistrée et sélectionne ces lignes entières, ou leur case
 //     de la colonne `colonne` si la feuille la connaît (`colonne` rendue, null sinon), sans rien écrire.
-// Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur ;
+// Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur, et après une écriture de
+//   Grolot si des formules en changent de résultat. `cellules.resultats` : ce que l'éditeur a recalculé sans saisie, que
+//   Grolot enregistre sans le compter comme une saisie ni le rendre aux autres postes ;
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, type Instantane } from './alignement';
@@ -109,6 +111,23 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     }));
     accroche('_removeCols', (ws, a, b) => ({ type: 'colonnes-', ws: String(ws.getId()), debut: a, fin: b }));
 
+    // Le moteur passe ici chaque formule qu'il recalcule : la feuille où l'on tape, et celles qui la lisent.
+    const cellule = win.AscCommonExcel.Cell.prototype;
+    const recalculer = cellule._updateCellValue;
+    if (!recalculer.__grolot) {
+      const noter = (wsId: string) => {
+        if (this.ombre.recalculees.has(wsId)) return;
+        this.ombre.recalculees.add(wsId);
+        if (!this.muet()) this.envoyerPlusTard();
+      };
+      cellule._updateCellValue = function (this: any, ...args: any[]) {
+        const resultat = recalculer.apply(this, args);
+        noter(String(this.ws.getId()));
+        return resultat;
+      };
+      cellule._updateCellValue.__grolot = true;
+    }
+
     // Feuille ouverte par l'utilisateur : la page en tire l'onglet de l'étude. Une activation demandée par la
     // page passe par sansEcho et ne revient pas.
     win.Asc.editor.asc_registerCallback?.('asc_onActiveSheetChanged', () => this.feuilleOuverte());
@@ -182,8 +201,13 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     if (this.muet()) return;
     if (wsId) this.sales.add(wsId);
     else this.toutSale = true;
+    this.envoyerPlusTard();
+  }
+
+  /** Envoie ce qui reste dû après un court délai, que chaque changement repousse. */
+  private envoyerPlusTard(): void {
     if (this.minuteur) clearTimeout(this.minuteur);
-    this.minuteur = setTimeout(() => this.vider(), DELAI);
+    this.minuteur = this.enAttente() ? setTimeout(() => this.vider(), DELAI) : null;
   }
 
   /** Une case est en cours de saisie, ou l'éditeur termine une action : le modèle ne se lit ni ne s'écrit. */
@@ -231,7 +255,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         ops.push(...this.ombre.creer(lireFeuille(ws, win), index).ops);
         return;
       }
-      if (this.toutSale || this.sales.has(wsId)) ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws, win)));
+      const saisie = this.toutSale || this.sales.has(wsId);
+      if (saisie || this.ombre.recalculees.has(wsId))
+        ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws, win), saisie));
     });
     presentes.forEach((ws, index) => {
       const feuille = this.ombre.parWs(String(ws.getId()));
@@ -241,6 +267,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       ops.push({ op: 'feuille.modifier', feuille: feuille.id, position: index });
     });
     this.sales.clear();
+    this.ombre.recalculees.clear();
     this.toutSale = false;
     if (ops.length) {
       this.envoyer('sheet:changes', { operations: ops });
@@ -255,13 +282,12 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     try {
       return await this.ecritures.enSilence(fn);
     } finally {
-      if (this.minuteur) clearTimeout(this.minuteur);
-      this.minuteur = this.enAttente() ? setTimeout(() => this.vider(), DELAI) : null;
+      this.envoyerPlusTard();
     }
   }
 
   private enAttente(): boolean {
-    return this.toutSale || this.structures.length > 0 || this.sales.size > 0;
+    return this.toutSale || this.structures.length > 0 || this.sales.size > 0 || this.ombre.recalculees.size > 0;
   }
 
   instantane(): Record<string, any> {
@@ -313,6 +339,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.lie = true;
     // Mise en forme du fichier que Grolot ne connaît pas encore, feuille de départ retirée : envoyées comme un changement.
     for (const wsId of depart ? [...aCompleter, depart] : aCompleter) this.salir(wsId);
+    this.envoyerPlusTard();
   }
 
   async appliquer(operations: Operation[]): Promise<void> {

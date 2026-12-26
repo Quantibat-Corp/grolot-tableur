@@ -72,12 +72,16 @@ function policeDefaut(ws: any): PoliceDefaut {
   return { fn: fn || POLICE_DEFAUT.fn, fs: fs || POLICE_DEFAUT.fs };
 }
 
+/** Valeur logique telle que Grolot la garde, quelle que soit la langue de l'éditeur qui la lit ou l'a écrite. */
+export const logique = (valeur: string): string => (/^(VRAI|TRUE|1)$/i.test(valeur) ? 'VRAI' : 'FAUX');
+
 export function lireCellule(cell: any, defaut: PoliceDefaut = POLICE_DEFAUT): CelluleLue | null {
   const formule = cell.getFormula?.() || '';
   const valeur = cell.getValueWithoutFormat?.() ?? '';
   const s = cell.xfs ? lireStyle(cell.xfs, cell.getNumFormatStr?.(), defaut) : undefined;
   if (!formule && valeur === '' && !s) return null;
-  const lue: CelluleLue = { t: TYPES[cell.getType?.()] ?? 's', v: String(valeur) };
+  const t = TYPES[cell.getType?.()] ?? 's';
+  const lue: CelluleLue = { t, v: t === 'b' ? logique(cell.getValueWithoutFormat()) : String(valeur) };
   if (formule) {
     lue.f = `=${formule}`;
     const etendue = lireEtendue(cell);
@@ -303,21 +307,25 @@ function sansProtections(win: any, fn: () => void): void {
 /** Types de contenu du moteur (`CellValueType`). */
 const NOMBRE = 0;
 const TEXTE = 1;
+const LOGIQUE = 2;
+const ERREUR = 3;
 
 /**
  * Valeur écrite selon son type, jamais comme une saisie : saisi, le numéro « 1-2 » deviendrait une date, « 01 » le
- * nombre 1, et « 17.5 » du texte en français.
+ * nombre 1, et « 17.5 », « TRUE » ou « #VALUE! » du texte en français.
  */
 function poserValeur(win: any, range: any, { t, v }: CelluleEcrite): void {
   const { CCellValue, UndoRedoData_CellValueData: Contenu } = win.AscCommonExcel;
-  const nombre = Number(v);
-  if (t === 's') {
-    range.setValueData(new Contenu(null, new CCellValue({ type: TEXTE, text: v })));
+  const poser = (contenu: object) => range.setValueData(new Contenu(null, new CCellValue(contenu)));
+  if (t === 'n' && Number.isFinite(Number(v))) poser({ type: NOMBRE, number: Number(v) });
+  else if (t === 'b') poser({ type: LOGIQUE, number: logique(v) === 'VRAI' ? 1 : 0 });
+  else if (t === 'e') poser({ type: ERREUR, text: v });
+  else if (t === 'n') range.setValue(v);
+  else {
+    poser({ type: TEXTE, text: v });
     // L'apostrophe de tête : sans elle, ce texte devient une formule dès que l'utilisateur le retouche.
     if (v.startsWith('=')) range._foreach((cell: any) => cell.setQuotePrefix(true));
-  } else if (t === 'n' && Number.isFinite(nombre))
-    range.setValueData(new Contenu(null, new CCellValue({ type: NOMBRE, number: nombre })));
-  else range.setValue(v);
+  }
 }
 
 /**

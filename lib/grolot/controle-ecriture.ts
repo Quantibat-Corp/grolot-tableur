@@ -65,7 +65,7 @@ function memesCases(
 export function voisinesGardees(
   avant: Map<string, CelluleLue>,
   { lignes, colonnes, cellules }: Pick<FeuilleOmbre, 'lignes' | 'colonnes' | 'cellules'>,
-  demandees: Set<string>,
+  demandees: { has(id: string): boolean },
 ): boolean {
   const presentes = [new Set(lignes), new Set(colonnes)];
   for (const [id, { v, f }] of avant) {
@@ -118,6 +118,14 @@ export async function ecrireFeuilles(
   return ecrites;
 }
 
+/** Ce qu'une demande a écrit : ses cases par feuille quand elle n'écrit que des cellules, le contenu donné à chaque case
+ * (par identifiants), et les feuilles dont des lignes ou des colonnes ont bougé. */
+type Demande = {
+  cases?: Map<FeuilleOmbre, Set<string>>;
+  contenus?: ReadonlyMap<string, CelluleLue>;
+  deplacees?: ReadonlySet<string>;
+};
+
 /**
  * Copie de ces feuilles amenée à l'écran, action refermée, sans rien émettre. Rend faux si l'éditeur n'a pas gardé ce
  * qui avait été écrit (`ecrites`).
@@ -127,7 +135,7 @@ export function absorberFeuilles(
   ombre: Ombre,
   touchees: Iterable<FeuilleOmbre>,
   ecrites: Map<FeuilleOmbre, Ecrite>,
-  cases?: Map<FeuilleOmbre, Set<string>>,
+  { cases, contenus, deplacees }: Demande = {},
 ): boolean {
   let gardees = true;
   for (const feuille of touchees) {
@@ -141,7 +149,7 @@ export function absorberFeuilles(
     const ecrite = ecrites.get(feuille);
     if (ecrite instanceof Map) gardees &&= memesCases(ecrite, lue.cellules, cases?.get(feuille));
     else if (ecrite) gardees &&= memeFeuille(ecrite, lue);
-    ombre.absorber(feuille, lue);
+    ombre.absorber(feuille, lue, contenus, deplacees?.has(feuille.wsId));
   }
   return gardees;
 }

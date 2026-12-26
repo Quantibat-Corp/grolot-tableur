@@ -379,4 +379,27 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     await expect(hote.locator('#grolot-refus')).toContainText('Feuille tenue par Grolot.');
     expect(await nombre()).toBe(avant);
   });
+
+  test('CLA-40 Une erreur réparée à l’écran l’est aussi dans Grolot, sans passer pour une saisie', async ({
+    bureau,
+    banc,
+  }) => {
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    const taper = async (ref: string, texte: string) => {
+      const t0 = Date.now();
+      await e.cliquer(ref);
+      await e.taper(texte);
+      await e.touche('Enter');
+      await e.attendreEnregistrement(t0);
+    };
+    await taper('H15', '10');
+    await taper('J15', '=H15/I15');
+    expect(await enregistree(banc.etude, 14, 9)).toMatchObject({ t: 'e', v: '#DIV/0!', f: '=H15/I15' });
+    const { version } = await classeurEnregistre(banc.etude);
+    await taper('I15', '4');
+    await expect.poll(() => enregistree(banc.etude, 14, 9)).toMatchObject({ t: 'n', v: '2.5', f: '=H15/I15' });
+    // Une version pour la saisie, aucune pour le résultat.
+    expect((await classeurEnregistre(banc.etude)).version).toBe(version + 1);
+  });
 });
