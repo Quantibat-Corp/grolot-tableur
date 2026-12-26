@@ -173,6 +173,35 @@ describe('Grolot shadow workbook', () => {
   });
 });
 
+describe('tailles et styles déjà connus', () => {
+  it('une hauteur et une largeur changées partent une fois, puis leur retour à la taille d’origine', () => {
+    const ombre = new Ombre();
+    const cellules = { '0:0': { t: 's', v: 'a' } };
+    const { feuille } = ombre.creer(feuilleLue(cellules), 0);
+    const haute = feuilleLue(cellules, { hauteurs: new Map([[0, 30]]), largeurs: new Map([[0, 90]]) });
+    expect(ombre.ecarts(feuille, haute)).toMatchObject([{ hauteur: 30 }, { largeur: 90 }]);
+    expect(ombre.ecarts(feuille, haute)).toEqual([]);
+    expect(ombre.ecarts(feuille, feuilleLue(cellules))).toMatchObject([{ hauteur: null }, { largeur: null }]);
+  });
+
+  it('reprend une cellule enregistrée sans mise en forme', () => {
+    const ombre = new Ombre();
+    const lue = feuilleLue({ '0:0': { t: 's', v: 'a' } });
+    const { feuille } = ombre.creer(lue, 0);
+    const [l, c] = [feuille.lignes[0], feuille.colonnes[0]];
+    ombre.reprendreMiseEnForme(feuille, {
+      cellules: [{ l, c, t: 's', v: 'a' }],
+      lignes: [{ id: l }],
+      colonnes: [{ id: c }],
+    });
+    expect(ombre.ecarts(feuille, lue)).toEqual([]);
+  });
+
+  it('ignore une étendue sans formule', () => {
+    expect(depuisDb({ l: 'l', c: 'c', t: 'n', v: '1', s: { mat: '3x1' } })).toEqual({ t: 'n', v: '1', s: {} });
+  });
+});
+
 describe('bornes que la copie n’a pas', () => {
   const bornes = { r1: 0, c1: 0, r2: 1, c2: 1 };
   const ailleurs = (['r1', 'c1', 'r2', 'c2'] as const).map((borne) => ({ ...bornes, [borne]: 9 }));

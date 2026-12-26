@@ -232,6 +232,17 @@ describe('résultats recalculés', () => {
       expect(envois(erreur('#NAME?'))).toEqual([['cellules.resultats', [0, 0, { t: 'e', v: '#NAME?' }]]]);
     });
 
+    it('rend l’erreur quand Grolot en a une autre, ou n’a qu’une valeur', () => {
+      for (const connue of [
+        { ...inconnue, t: 'e', v: '#N/A' },
+        { t: 'n', v: '12' },
+      ] as CelluleLue[]) {
+        const { ombre, feuille, envois } = ouvrir({ '0:0': connue });
+        ombre.absorber(feuille, erreur('#NAME?'));
+        expect(envois(erreur('#NAME?'), false)).toMatchObject([['cellules.resultats', [0, 0, { v: '#NAME?' }]]]);
+      }
+    });
+
     it('laisse en place les cases que cette formule remplissait', () => {
       const { ombre, feuille, envois } = ouvrir(debordee('1', '2'));
       const ecran = feuilleLue({ '0:0': { t: 'e', v: '#NAME?', f: '=SEQUENCE(B1)', m: '1x1d' } }, { lignes: 2 });
