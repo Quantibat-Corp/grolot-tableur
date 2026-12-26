@@ -203,6 +203,7 @@ export async function aligner(
   const ouvertes = feuilles(win);
   const vide = ouvertes.length === 1 && lireFeuille(ouvertes[0], win).cellules.size === 0;
   const depart = vide ? feuilleDeDepartEnregistree(instantane, ouvertes[0].getName()) : undefined;
+  ombre.sansFichier = vide && instantane.feuilles.some(({ lignes }) => lignes.some(({ ps }) => ps !== null));
   let retiree: string | null = null;
   let liees: Liee[] = [];
   const touchees = new Set<FeuilleOmbre>();

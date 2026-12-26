@@ -117,6 +117,10 @@ describe('memeFormule', () => {
     [`="l'été"&'Lot 1'!A1`, `="l'Été"&'Lot 1'!A1`, false],
     [`="l'été"&'Lot 1'!A1`, `="l'été"&'lot 1'!a1`, true],
     ['="a""b"&A1', '="a""B"&A1', false],
+    ["='Métré'!D4", '=métré!D4', true],
+    ["='L''étage'!D4", "='L''ÉTAGE'!D4", true],
+    ["='Métré'!D4", "='Métré 2'!D4", false],
+    [`="'a'"`, '="a"', false],
   ])('%s et %s : %s', (a, b, attendu) => {
     expect(memeFormule(a, b)).toBe(attendu);
   });

@@ -149,13 +149,15 @@ test.describe('Grolot : résultats recalculés', () => {
     expect(await envoyees(page)).toMatchObject([{ op: 'cellules.resultats' }]);
     await viderRecus(page);
     await saisir(page, frame, [5, 0], 'Dépose');
-    const [lignes, ecrites] = await envoyees(page);
+    const [lignes, ecrites, remplies] = await envoyees(page);
     expect(lignes).toMatchObject({ op: 'lignes.inserer', position: 4 });
     expect(lignes.ids).toHaveLength(2);
-    expect(ecrites.cellules.map(({ l, v }: Cellule) => [lignes.ids.indexOf(l), v]).sort()).toEqual([
-      [0, '4'],
-      [1, '5'],
-      [1, 'Dépose'],
+    const places = ({ op, cellules }: any) =>
+      cellules.map(({ l, v }: Cellule) => [op, lignes.ids.indexOf(l), v]).sort();
+    expect(places(ecrites)).toEqual([['cellules.ecrire', 1, 'Dépose']]);
+    expect(places(remplies)).toEqual([
+      ['cellules.resultats', 0, '4'],
+      ['cellules.resultats', 1, '5'],
     ]);
     await viderRecus(page);
     expect(await appliquer(page, [ecrire(feuille, 1, 1, { t: 'n', v: '1' })])).toBe('sheet:applied');
@@ -183,5 +185,87 @@ test.describe('Grolot : résultats recalculés', () => {
     await viderRecus(page);
     await page.waitForTimeout(1500);
     expect(await envoyees(page)).toEqual([]);
+  });
+
+  test('RES-07 : la formule qui change de taille pendant une saisie n’en est pas une', async ({ page }) => {
+    const { frame, feuilles } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
+    await saisir(page, frame, [1, 2], '=SEQUENCE(B2)');
+    await viderRecus(page);
+    await saisir(page, frame, [1, 1], '3');
+    const f = '=_xlfn.SEQUENCE(B2)';
+    expect(await envois(page, feuilles)).toEqual(['saisie B2 n:3', `C2 n:1 ${f} 3x1d`, `C4 n:3 ${f}`]);
+    await viderRecus(page);
+    await saisir(page, frame, [1, 1], '1');
+    expect(await envois(page, feuilles)).toEqual(['saisie B2 n:1', `C2 n:1 ${f} 1x1d`, 'C3 s: vide', 'C4 s: vide']);
+    await viderRecus(page);
+    expect(await envois(page, feuilles)).toEqual([]);
+  });
+
+  test('RES-08 : une formule sur plusieurs cases que Grolot remplace laisse ses autres cases vides', async ({
+    page,
+  }) => {
+    const { frame, feuille, feuilles } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
+    for (const mat of ['3x1', '3x1d']) {
+      const posee = ecrire(feuille, 1, 2, { t: 'n', v: '4', f: '=B2:B4*2', s: { mat } });
+      expect(await appliquer(page, [posee])).toBe('sheet:applied');
+      expect((await lire(frame, 'C2:C4')).flat()).toEqual(['4', '6', '8']);
+      await envoyees(page);
+      await viderRecus(page);
+      expect(await appliquer(page, [ecrire(feuille, 1, 2, { t: 'n', v: '7', s: {} })])).toBe('sheet:applied');
+      expect((await lire(frame, 'C2:C4')).flat()).toEqual(['7', '', '']);
+      expect(await envois(page, feuilles)).toEqual(['C3 s: vide', 'C4 s: vide']);
+      await viderRecus(page);
+      expect(await envoyees(page)).toEqual([]);
+    }
+  });
+
+  test('RES-09 : sans le fichier d’origine, ce qu’il est seul à contenir garde le résultat de Grolot', async ({
+    page,
+  }) => {
+    const { feuille } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
+    const [l, c] = [feuille.lignes.map(({ id }) => id), feuille.colonnes.map(({ id }) => id)];
+    const formules: [number, string, string][] = [
+      [1, '12', '=GETPIVOTDATA("Montant",$A$1)'],
+      [2, '34', '=IFERROR(GETPIVOTDATA("Montant",$A$1),0)'],
+      [3, '56', '=INDIRECT("Menu_du_fichier")'],
+    ];
+    const connue = {
+      ...feuille,
+      cellules: [
+        ...feuille.cellules.filter((cellule) => cellule.c !== c[2]),
+        ...formules.map(([r, v, f]) => ({ l: l[r], c: c[2], t: 'n', v, f })),
+      ],
+    };
+    const frame = await ouvrir(page, FICHIER_VIDE);
+    await viderRecus(page);
+    expect((await lierA(page, [connue])).type).toBe('sheet:bound');
+    expect((await lire(frame, 'C2:C3')).flat()).toEqual(['12', '34']);
+    expect(await envois(page, [connue])).toEqual([]);
+    await saisir(page, frame, [1, 1], '9');
+    expect(await envois(page, [connue])).toEqual(['saisie B2 n:9']);
+  });
+
+  test('RES-10 : un lien vers une autre feuille, écrit avec ou sans apostrophes, ne repart pas', async ({ page }) => {
+    const { frame, feuilles } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
+    const [cadre] = feuilles;
+    const suivi = {
+      ...cadre,
+      id: 'metre',
+      nom: 'Métré',
+      position: 1,
+      lignes: [{ id: 'm0', p: 0, ps: null }],
+      colonnes: [{ id: 'k0', p: 0, ps: null }],
+      cellules: [{ l: 'm0', c: 'k0', t: 'n', v: '2', f: `='${cadre.nom}'!B2` }],
+    };
+    expect((await lierA(page, [cadre, suivi])).type).toBe('sheet:bound');
+    expect(await envoyees(page)).toEqual([]);
+    await viderRecus(page);
+    await saisir(page, frame, [1, 1], '5');
+    expect(await envois(page, [cadre, suivi])).toEqual([`saisie ${cadre.nom}!B2 n:5`, 'Métré!A1 n:5']);
+    // Un résultat nul d'une formule que Grolot n'avait pas calculée lui parvient.
+    suivi.cellules = [{ l: 'm0', c: 'k0', t: 'n', v: '', f: `='${cadre.nom}'!B2*0` }];
+    await viderRecus(page);
+    expect((await lierA(page, [cadre, suivi])).type).toBe('sheet:bound');
+    expect(await envois(page, [cadre, suivi])).toEqual(['Métré!A1 n:0']);
   });
 });

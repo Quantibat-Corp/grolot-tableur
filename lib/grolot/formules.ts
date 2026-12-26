@@ -4,12 +4,20 @@
 const ANGLAIS = 1033;
 
 /** Textes entre guillemets, noms de feuille entre apostrophes, puis tout le reste. */
-const MORCEAUX = /"[^"]*"|'[^']*'|[^"']+|["']/g;
+const MORCEAUX = /"[^"]*"|'(?:[^']|'')*'|[^"']+|["']/g;
 
+/** Même clé que Grolot (`cle_de_formule`). */
 const comparable = (formule: string) =>
-  formule.replace(MORCEAUX, (morceau) => (morceau.startsWith('"') ? morceau : morceau.toUpperCase()));
+  formule.replace(MORCEAUX, (morceau) => {
+    if (morceau.startsWith('"')) return morceau;
+    const nom = morceau.length > 1 && morceau.startsWith("'");
+    return (nom ? morceau.slice(1, -1).replace(/''/g, "'") : morceau).toUpperCase();
+  });
 
-/** Même formule : la casse ne compte que dans ses textes entre guillemets. */
+/**
+ * Même formule : la casse ne compte que dans ses textes entre guillemets, et l'éditeur retire les apostrophes d'un nom
+ * de feuille qui s'en passe (`='Métré'!D8` relue `=Métré!D8`).
+ */
 export function memeFormule(a: string, b: string): boolean {
   return comparable(a) === comparable(b);
 }
@@ -46,10 +54,16 @@ export type FormuleEnregistree = { f: string; v?: string };
 
 const NOM_INCONNU = '#NAME?';
 
+/** Lit un tableau croisé (LIREDONNEESTABCROISDYNAMIQUE) dans un classeur qui n'en a aucun. */
+function sansTableauCroise(ws: any, elements: any[]): boolean {
+  if (!elements.some((element) => element?.name === 'GETPIVOTDATA')) return false;
+  return !ws.workbook?.aWorksheets?.some((feuille: any) => feuille.pivotTables?.length);
+}
+
 /**
  * L'éditeur sait-il lire cette formule ? Sinon il l'ignore, et ouvre une fenêtre d'erreur devant l'utilisateur. Un nom
- * défini dans le fichier d'origine manque quand le classeur s'ouvre sans lui : la formule rendrait une erreur, ou un
- * nombre faux, à la place de la valeur enregistrée.
+ * défini ou un tableau croisé du fichier d'origine manque quand le classeur s'ouvre sans lui : la formule rendrait une
+ * erreur, ou un nombre faux, à la place de la valeur enregistrée.
  */
 export function formuleLisible(win: any, ws: any, { f, v }: FormuleEnregistree): boolean {
   const { parserFormula: Formule, ParseResult, cElementType } = win.AscCommonExcel;
@@ -59,7 +73,11 @@ export function formuleLisible(win: any, ws: any, { f, v }: FormuleEnregistree):
     const formule = new Formule(f.slice(1), null, ws);
     if (formule.parse(false, false, lecture)) {
       const noms = [cElementType.name, cElementType.name3D];
-      return v === NOM_INCONNU || !formule.outStack.some((e: any) => noms.includes(e?.type) && !e.getDefName());
+      if (v === NOM_INCONNU) return true;
+      return (
+        !formule.outStack.some((e: any) => noms.includes(e?.type) && !e.getDefName()) &&
+        !sansTableauCroise(ws, formule.outStack)
+      );
     }
     // Fonction inconnue (#NOM?) ou parenthèse manquante : il la garde.
     return [FrmlWrongFunctionName, FrmlParenthesesCorrectCount].includes(lecture.error);

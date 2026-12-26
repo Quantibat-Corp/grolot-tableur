@@ -2,10 +2,10 @@
 // dernier contenu connu de chaque cellule. Les écarts entre l'éditeur et cette copie deviennent les opérations
 // envoyées à Grolot.
 
+import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debordements';
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
 import { memeFormule } from './formules';
-import { casesRemplies } from './matrices';
 import { styleEgal } from './mise-en-forme';
 import { canoniques, type ValidationLue } from './validations';
 
@@ -128,14 +128,14 @@ export function celluleEgale(a: CelluleLue | undefined, b: CelluleLue | undefine
   if (!styleEgal(a.s, b.s)) return false;
   if ((a.n || '') !== (b.n || '') || (a.h || '') !== (b.h || '')) return false;
   if (a.f || b.f) return memeFormule(a.f || '', b.f || '') && a.m === b.m;
-  if (a.t === 'n' && b.t === 'n') return Number(a.v) === Number(b.v);
+  if (a.t === 'n' && b.t === 'n' && a.v && b.v) return Number(a.v) === Number(b.v);
   return a.t === b.t && a.v === b.v;
 }
 
-/** Même résultat d'une formule, à la précision du calcul près. */
+/** Même résultat d'une formule, à la précision du calcul près. Pas encore calculée (valeur vide), elle ne vaut pas 0. */
 export function memeResultat(a: CelluleLue, b: CelluleLue): boolean {
   if (a.t !== b.t) return false;
-  if (a.t !== 'n') return a.v === b.v;
+  if (a.t !== 'n' || !a.v || !b.v) return a.v === b.v;
   const [x, y] = [Number(a.v), Number(b.v)];
   return Math.abs(x - y) <= PRECISION * Math.max(1, Math.abs(x), Math.abs(y));
 }
@@ -143,7 +143,15 @@ export function memeResultat(a: CelluleLue, b: CelluleLue): boolean {
 /** Contenu d'une cellule, sans sa mise en forme. */
 const contenu = ({ t, v, f, m }: CelluleLue): CelluleLue => ({ t, v, ...(f ? { f } : {}), ...(m ? { m } : {}) });
 
-const seule = (etendue: string) => /^1x1d?$/.test(etendue);
+/** Mise en forme, note et lien d'une cellule, sans son contenu ; rien si elle n'en a pas. */
+function sansContenu({ s, n, h }: CelluleLue): CelluleLue | undefined {
+  return s || n || h ? { t: 's', v: '', ...(s ? { s } : {}), ...(n ? { n } : {}), ...(h ? { h } : {}) } : undefined;
+}
+
+const VIDE: CelluleLue = { t: 's', v: '' };
+
+const NOM_INCONNU = '#NAME?';
+const REFERENCE_PERDUE = '#REF!';
 
 /** Cellule de Grolot au format du tableur : une clé absente le reste, `{}` ou `''` demandent un retrait. */
 export function depuisDb({ t, v, f, s, n, h }: CelluleDb): CelluleLue {
@@ -180,23 +188,12 @@ type ResultatDb = Pick<CelluleDb, 'l' | 'c' | 't' | 'v' | 'f'> & { m?: string };
 
 const resultatDb = (l: string, c: string, { t, v, f = '', m = '' }: CelluleLue): ResultatDb => ({ l, c, t, v, f, m });
 
-/** Cases d'une feuille que des formules sur plusieurs cases occupent, la première comprise. */
-function matricesDe({ cellules }: FeuilleLue): (ligne: number, colonne: number) => boolean {
-  const tetes = [...cellules]
-    .filter(([, { m }]) => m && !seule(m))
-    .map(([position, cellule]) => {
-      const [ligne, colonne] = position.split(':').map(Number);
-      return { ligne, colonne, cellule };
-    });
-  const premieres = new Set(tetes.map(({ ligne, colonne }) => ident(`${ligne}`, `${colonne}`)));
-  const remplie = casesRemplies(tetes);
-  return (ligne, colonne) => premieres.has(ident(`${ligne}`, `${colonne}`)) || remplie(ligne, colonne);
-}
-
 export class Ombre {
   feuilles: FeuilleOmbre[] = [];
   /** Feuilles (identifiants de l'éditeur) dont une formule a pu changer de résultat depuis le dernier envoi. */
   recalculees = new Set<string>();
+  /** Classeur ouvert sans le fichier dont il vient : ce que Grolot n'en décrit pas (tableau croisé, lien) manque ici. */
+  sansFichier = false;
 
   parWs(wsId: string): FeuilleOmbre | undefined {
     return this.feuilles.find((f) => f.wsId === wsId);
@@ -209,8 +206,8 @@ export class Ombre {
   /**
    * Amène la copie d'une feuille à ce que l'éditeur affiche, sans rien émettre. Une formule garde pourtant le résultat
    * que Grolot en connaît : celui qu'il vient d'écrire (`ecrites`, par identifiants), sinon celui de la copie. L'écart
-   * avec l'écran part au prochain envoi. `deplacee` : des lignes ou des colonnes ont bougé, les formules sur plusieurs
-   * cases sont toutes à rendre. Ce que l'éditeur montre au-delà des lignes et des colonnes de Grolot attend la prochaine
+   * avec l'écran part au prochain envoi, sauf celui d'une formule que ce poste ne sait pas calculer (`incalculable`).
+   * `deplacee` : des lignes ou des colonnes ont bougé, les formules sur plusieurs cases sont toutes à rendre. Ce que l'éditeur montre au-delà des lignes et des colonnes de Grolot attend la prochaine
    * saisie de la feuille, qui les lui annonce.
    */
   absorber(
@@ -221,8 +218,9 @@ export class Ombre {
   ): void {
     const avant = feuille.cellules;
     const connue = (id: string) => ecrites.get(id) ?? avant.get(id);
-    const aRendre = deplacee ? matricesDe(lue) : () => false;
+    const aRendre = deplacee ? matricesDe(lue.cellules) : () => false;
     const montrees = new Set<string>();
+    const formules = new Set<string>();
     let due = false;
     feuille.nom = lue.nom;
     feuille.masquee = lue.masquee;
@@ -237,17 +235,33 @@ export class Ombre {
         feuille.cellules.set(id, cellule);
         continue;
       }
-      const { t, v, f, m } = connue(id) ?? {};
-      if (!f || aRendre(r, c)) {
-        due = true;
+      const grolot = connue(id);
+      if (grolot && this.incalculable(grolot, cellule)) {
+        feuille.cellules.set(id, cellule);
         continue;
       }
+      formules.add(id);
+      if (!grolot?.f || aRendre(r, c)) {
+        due = true;
+        const reste = sansContenu(cellule);
+        if (grolot?.f) feuille.cellules.set(id, { ...VIDE, ...reste, f: cellule.f, m: A_RENDRE });
+        else if (reste) feuille.cellules.set(id, reste);
+        continue;
+      }
+      const { t, v, m } = grolot;
       const { m: _, ...reste } = cellule;
-      const gardee: CelluleLue = { ...reste, t: t!, v: v!, ...(m ? { m } : {}) };
+      const gardee: CelluleLue = { ...reste, t, v, ...(m ? { m } : {}) };
       due ||= !celluleEgale(gardee, cellule) || !memeResultat(gardee, cellule);
       feuille.cellules.set(id, gardee);
     }
-    for (const [id, cellule] of this.casesPerdues(feuille, new Set([...avant.keys(), ...ecrites.keys()]), connue)) {
+    // Formule encore à l'écran, ou que Grolot vient de remplacer : les cases qu'elle ne remplit plus sont à vider.
+    const ids = new Set([...avant.keys(), ...ecrites.keys()]);
+    const tetes = [...ids].flatMap((id) => {
+      const [ancienne, grolot] = [avant.get(id), connue(id)];
+      const remplacee = deborde(ancienne) && !memeFormule(ancienne.f, grolot?.f ?? '');
+      return [...(formules.has(id) && deborde(grolot) ? [grolot.f] : []), ...(remplacee ? [ancienne.f] : [])];
+    });
+    for (const [id, cellule] of this.casesPerdues(feuille, ids, connue, tetes)) {
       if (montrees.has(id)) continue;
       feuille.cellules.set(id, { ...feuille.cellules.get(id), ...contenu(cellule) });
       due = true;
@@ -268,16 +282,22 @@ export class Ombre {
     feuille.validations = this.validationsDb(feuille, lue.validations);
   }
 
-  /** Cases que Grolot enregistre comme remplies par une formule que l'éditeur montre encore. */
+  /**
+   * Formule que Grolot sait calculée et que l'éditeur ne sait pas lire ici : un nom ou une fonction inconnus, ou une
+   * référence à ce que seul le fichier absent contient. L'erreur ne remplace pas le résultat enregistré.
+   */
+  private incalculable(grolot: CelluleLue, montree: CelluleLue): boolean {
+    if (montree.t !== 'e' || !grolot.f || grolot.t === 'e' || !grolot.v) return false;
+    return montree.v === NOM_INCONNU || (this.sansFichier && montree.v === REFERENCE_PERDUE);
+  }
+
+  /** Cases que Grolot enregistre comme remplies par une de ces formules. */
   private *casesPerdues(
     feuille: FeuilleOmbre,
     ids: Set<string>,
     connue: (id: string) => CelluleLue | undefined,
+    tetes: string[],
   ): Generator<[string, CelluleLue]> {
-    const tetes = [...ids].flatMap((id) => {
-      const { f, m } = connue(id) ?? {};
-      return f && m && !seule(m) && feuille.cellules.get(id)?.f ? [f] : [];
-    });
     if (!tetes.length) return;
     const presentes = [new Set(feuille.lignes), new Set(feuille.colonnes)];
     for (const id of ids) {
@@ -450,12 +470,15 @@ export class Ombre {
 
   /**
    * Cellules saisies, puis cellules recalculées (`cellules.resultats`) : le nouveau résultat d'une formule que personne
-   * n'a touchée et, sans `saisie`, l'étendue et les cases d'une formule qui a changé de taille.
+   * n'a touchée, son étendue et ses cases quand elle change de taille et, sans `saisie`, tout ce qu'une formule remplit.
    */
   private ecartsDeCellules(feuille: FeuilleOmbre, lue: FeuilleLue, saisie: boolean, ops: Operation[]): void {
     const ecritures: CelluleDb[] = [];
     const resultats: ResultatDb[] = [];
     const vues = new Set<string>();
+    const { gagnee, perdue } = saisie
+      ? debordements(this.formules(feuille), lue.cellules)
+      : { gagnee: () => true, perdue: () => true };
     for (const [position, cellule] of lue.cellules) {
       const [r, c] = position.split(':').map(Number);
       const [ligne, colonne] = [feuille.lignes[r], feuille.colonnes[c]];
@@ -467,23 +490,38 @@ export class Ombre {
         if (!cellule.f || memeResultat(precedente!, cellule)) continue;
         feuille.cellules.set(id, cellule);
         resultats.push({ l: ligne, c: colonne, t: cellule.t, v: cellule.v });
-      } else if (saisie) {
+        continue;
+      }
+      // Case qu'une formule vient de remplir, vide jusque-là ou déjà à elle, ou qu'elle a quittée.
+      const recalculee = cellule.f
+        ? gagnee(r, c) && (precedente?.f ? memeFormule(precedente.f, cellule.f) : !precedente?.v)
+        : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
+      if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
         ecritures.push(versDb(ligne, colonne, cellule, precedente));
-      } else if (cellule.f || precedente?.f) {
-        const { s, n, h } = precedente ?? {};
-        const suivie = { ...contenu(cellule), ...(s ? { s } : {}), ...(n ? { n } : {}), ...(h ? { h } : {}) };
-        feuille.cellules.set(id, suivie);
-        if (!celluleEgale(precedente, suivie) || !memeResultat(precedente!, suivie))
-          resultats.push(resultatDb(ligne, colonne, cellule));
+        continue;
       }
+      if (!cellule.f && !precedente?.f) continue;
+      const suivie = { ...sansContenu(precedente ?? VIDE), ...contenu(cellule) };
+      feuille.cellules.set(id, suivie);
+      if (!celluleEgale(precedente, suivie) || !memeResultat(precedente!, suivie))
+        resultats.push(resultatDb(ligne, colonne, cellule));
+      if (!saisie || celluleEgale(suivie, cellule)) continue;
+      // Mise en forme changée en même temps : seule, elle part comme une saisie.
+      feuille.cellules.set(id, cellule);
+      const connu = precedente?.m === A_RENDRE ? cellule : (precedente ?? VIDE);
+      const enForme = { ...sansContenu(cellule), ...contenu(connu) };
+      ecritures.push(versDb(ligne, colonne, enForme, precedente));
     }
+    const rangs = [feuille.lignes, feuille.colonnes].map((liste) => new Map(liste.map((id, rang) => [id, rang])));
     for (const [id, precedente] of feuille.cellules) {
       if (vues.has(id) || !(saisie || precedente.f)) continue;
       const [l, c] = id.split('|');
       feuille.cellules.delete(id);
-      if (saisie) ecritures.push(versDb(l, c, null, precedente));
-      else resultats.push(resultatDb(l, c, { t: 's', v: '' }));
+      const recalculee =
+        precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1);
+      if (saisie && !recalculee) ecritures.push(versDb(l, c, null, precedente));
+      else resultats.push(resultatDb(l, c, VIDE));
     }
     for (const [op, cellules] of [
       ['cellules.ecrire', ecritures],
@@ -491,6 +529,15 @@ export class Ombre {
     ] as const)
       for (let debut = 0; debut < cellules.length; debut += MAX_CELLULES)
         ops.push({ op, feuille: feuille.id, cellules: cellules.slice(debut, debut + MAX_CELLULES) });
+  }
+
+  /** Formules de la copie qui ont une étendue, à leur place. */
+  private formules(feuille: FeuilleOmbre): Tete[] {
+    return [...feuille.cellules].flatMap(([id, cellule]) => {
+      if (!cellule.f || !cellule.m) return [];
+      const [ligne, colonne] = this.position(feuille, id);
+      return ligne < 0 || colonne < 0 ? [] : [{ ligne, colonne, cellule }];
+    });
   }
 
   /** Tailles, masquages et niveaux de plan des lignes et des colonnes. */

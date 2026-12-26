@@ -4,7 +4,7 @@
 import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { poserFormule } from './formules';
-import { casesRemplies, lireEtendue, matricielles, reserver, type Etendue } from './matrices';
+import { casesRemplies, lireEtendue, matricielles, reserver, viderRemplacees, type Etendue } from './matrices';
 import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
 import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
 import {
@@ -375,6 +375,7 @@ export type Ecriture = { ligne: number; colonne: number; cellule: CelluleEcrite 
 
 /** Écrit des cellules d'une feuille ; rend les formules matricielles, à poser une fois toutes les valeurs écrites. */
 export function ecrireCellules(win: any, ws: any, sheet: any, ecritures: Ecriture[]): Ecriture[] {
+  viderRemplacees(ws, ecritures);
   const aPoser = matricielles(win, ws, ecritures);
   const tetes = new Set(aPoser.map(({ ligne, colonne }) => cle(ligne, colonne)));
   const remplie = casesRemplies(aPoser);

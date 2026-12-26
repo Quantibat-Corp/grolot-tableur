@@ -76,6 +76,25 @@ export function reserver(range: any, formule: string): void {
   if (!matricielleLa(range, formule)) range.cleanText();
 }
 
+/**
+ * Vide les autres cases d'une formule dont la première va recevoir autre chose : l'éditeur ne retirerait que celle-ci, et
+ * laisserait leurs anciennes valeurs aux autres.
+ */
+export function viderRemplacees(ws: any, ecritures: Matricielle[]): void {
+  for (const { ligne, colonne, cellule } of ecritures) {
+    let suite: Plage | null = null;
+    ws._getCellNoEmpty(ligne, colonne, (cell: any) => {
+      const ref = cell?.getFormulaParsed?.()?.getArrayFormulaRef?.();
+      if (!ref || ref.r1 !== ligne || ref.c1 !== colonne || (ref.r1 === ref.r2 && ref.c1 === ref.c2)) return;
+      if (!memeFormule(`=${cell.getFormula()}`, cellule.f ?? '')) suite = ref;
+    });
+    if (!suite) continue;
+    const range = ws.getRange3(ligne, colonne, (suite as Plage).r2, (suite as Plage).c2);
+    range.cleanText();
+    ws.workbook.handlers?.trigger('cleanCellCache', ws.getId(), [range.bbox], true);
+  }
+}
+
 /** Les cases à écrire et celles de la feuille laissent-elles `formule` remplir cette case ? */
 function placeLibre(ws: any, ecrites: Map<string, Matricielle['cellule']>, formule: string) {
   const convient = (f: string, v: string) => (f ? memeFormule(f, formule) : v === '');
