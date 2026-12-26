@@ -54,6 +54,8 @@ describe('BarreHote', () => {
     barre.recevoir('host:status', { state: 'waiting' });
     const etat = doc.getElementById('grolot-etat')!;
     expect(etat.textContent).toContain('En attente du réseau');
+    // Vrai pour une saisie à envoyer comme pour une feuille à mettre à jour.
+    expect(etat.title).toBe('Reprise automatique au retour du réseau');
     etat.querySelector('button')!.click();
     expect(envoyer).toHaveBeenCalledWith('host:action', { id: 'retry' });
   });

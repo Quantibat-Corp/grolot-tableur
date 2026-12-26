@@ -253,7 +253,7 @@ export class BarreHote {
     noeud.title = {
       saved: 'Enregistré dans Grolot',
       saving: 'Enregistrement dans Grolot',
-      waiting: 'Modifications gardées sur ce poste',
+      waiting: 'Reprise automatique au retour du réseau',
     }[etat];
     noeud.replaceChildren(icone(doc, ICONES[etat]));
     const texte = { saved: '', saving: 'Enregistrement…', waiting: 'En attente du réseau' }[etat];
