@@ -58,12 +58,16 @@ test.describe('Formats français', () => {
   });
 
   test('FMT-08 Un format # ##0,00 s’affiche avec l’espace de milliers et la virgule', async ({ banc }) => {
-    const e = await banc.ouvrir('AffichageMilliers', [{ nom: 'Feuil1', lignes: [['Prix'], [{ v: 1234.5, fmt: '#,##0.00' }]] }]);
+    const e = await banc.ouvrir('AffichageMilliers', [
+      { nom: 'Feuil1', lignes: [['Prix'], [{ v: 1234.5, fmt: '#,##0.00' }]] },
+    ]);
     expect(texte(await e.affiche('A2'))).toBe('1 234,50');
   });
 
   test('FMT-09 Une date jj/mm/aaaa d’un fichier s’affiche à la française et se garde', async ({ banc }) => {
-    const e = await banc.ouvrir('AffichageDate', [{ nom: 'Feuil1', lignes: [['Date'], [{ v: serie(2026, 3, 1), fmt: 'dd/mm/yyyy' }], ['x']] }]);
+    const e = await banc.ouvrir('AffichageDate', [
+      { nom: 'Feuil1', lignes: [['Date'], [{ v: serie(2026, 3, 1), fmt: 'dd/mm/yyyy' }], ['x']] },
+    ]);
     expect(await e.affiche('A2')).toBe('01/03/2026');
     const t0 = Date.now();
     await e.cliquer('A3');

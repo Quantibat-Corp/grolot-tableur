@@ -27,7 +27,15 @@ test.describe('Formules et recalcul', () => {
   });
 
   test('FOR-02 Modifier une source recalcule les formules qui en dépendent', async ({ banc }) => {
-    const e = await banc.ouvrir('Recalcul', [{ nom: 'Feuil1', lignes: [['Quantité', 'Prix', 'Total'], [4, 10, { f: 'A2*B2' }]] }]);
+    const e = await banc.ouvrir('Recalcul', [
+      {
+        nom: 'Feuil1',
+        lignes: [
+          ['Quantité', 'Prix', 'Total'],
+          [4, 10, { f: 'A2*B2' }],
+        ],
+      },
+    ]);
     const t0 = Date.now();
     await e.cliquer('A2');
     await e.taper('5');
@@ -103,13 +111,19 @@ test.describe('Formules et recalcul', () => {
   test('FOR-09 Une formule vers une autre feuille calcule et suit son nom', async ({ banc }) => {
     const e = await banc.ouvrir('AutreFeuille', [
       { nom: 'Métré', lignes: [['Quantité'], [12]] },
-      { nom: 'Chiffrage', lignes: [['Quantité', 'Prix', 'Total'], [null, 3]] },
+      {
+        nom: 'Chiffrage',
+        lignes: [
+          ['Quantité', 'Prix', 'Total'],
+          [null, 3],
+        ],
+      },
     ]);
     await e.touche('Escape');
     // La formule est saisie sur la feuille active (la première), vers la seconde.
     const t0 = Date.now();
     await e.cliquer('B2');
-    await e.taper("=A2*Chiffrage!B2");
+    await e.taper('=A2*Chiffrage!B2');
     await e.touche('Enter');
     expect(await e.affiche('B2')).toBe('36');
     const f = (await banc.relire(e, t0)).feuille('Métré');

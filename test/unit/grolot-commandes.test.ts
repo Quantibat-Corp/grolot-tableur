@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { commandeDe } from '../../lib/grolot/commandes';
 import { sousLePointeur } from '../../lib/grolot/poignee';
 
-const touche = (key: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
+const touche = (
+  key: string,
+  mods: Partial<{ metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }> = {},
+) => ({
   key,
   metaKey: false,
   ctrlKey: false,

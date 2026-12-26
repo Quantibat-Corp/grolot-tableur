@@ -2,7 +2,15 @@
 // Régressions couvertes : rebond de défilement après la colonne Z, ligne fantôme au bout de la grille.
 import { expect, test } from './banc';
 
-const base = [{ nom: 'Feuil1', lignes: [['Désignation', 'Quantité'], ['Enduit', 4]] }];
+const base = [
+  {
+    nom: 'Feuil1',
+    lignes: [
+      ['Désignation', 'Quantité'],
+      ['Enduit', 4],
+    ],
+  },
+];
 
 const vue = (e: any) =>
   e.frame.evaluate(() => {

@@ -65,7 +65,12 @@ export function lireModule(payload: unknown): Module | null {
     .map((i: any) =>
       i.separator === true
         ? { separator: true }
-        : { id: i.id, label: i.label, disabled: i.disabled === true, ...(texte(i.hint) && i.hint ? { hint: i.hint } : {}) },
+        : {
+            id: i.id,
+            label: i.label,
+            disabled: i.disabled === true,
+            ...(texte(i.hint) && i.hint ? { hint: i.hint } : {}),
+          },
     );
   const menu =
     brut.menu && texte(brut.menu.label) && items.some((i) => !('separator' in i))

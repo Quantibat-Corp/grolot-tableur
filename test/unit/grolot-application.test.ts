@@ -102,9 +102,17 @@ describe('feuille de départ d’un fichier vide enregistrée dans Grolot', () =
   });
 
   it('reste si une formule la cite ou si aucune autre feuille n’est affichée', () => {
-    const cite = feuille({ id: 'metre', nom: 'Métré', cellules: [{ l: 'l1', c: 'c1', t: 'n', v: '0', f: '=sheet1!A1' }] });
+    const cite = feuille({
+      id: 'metre',
+      nom: 'Métré',
+      cellules: [{ l: 'l1', c: 'c1', t: 'n', v: '0', f: '=sheet1!A1' }],
+    });
     expect(trouvee(vide, cite)).toBeUndefined();
-    const lie = feuille({ id: 'metre', nom: 'Métré', cellules: [{ l: 'l1', c: 'c1', t: 's', v: 'a', h: '#Sheet1!A1' }] });
+    const lie = feuille({
+      id: 'metre',
+      nom: 'Métré',
+      cellules: [{ l: 'l1', c: 'c1', t: 's', v: 'a', h: '#Sheet1!A1' }],
+    });
     expect(trouvee(vide, lie)).toBeUndefined();
     expect(trouvee(vide)).toBeUndefined();
     expect(trouvee(vide, { ...metre, masquee: true })).toBeUndefined();

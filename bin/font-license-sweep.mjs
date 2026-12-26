@@ -353,7 +353,9 @@ if (!toAdd.length && !proprietary.size) {
   applyCompletions(completions);
   const body = `\n${infos.map((r) => JSON.stringify(r)).join(',\n')}\n`;
   fs.writeFileSync(ALL_FONTS, source.slice(0, at.infos.bodyStart) + body + source.slice(at.infos.bodyEnd));
-  console.log(`completed ${completions.length} faces of Latin aliases: ${[...new Set(completions.map((c) => c.family))].join(', ')}`);
+  console.log(
+    `completed ${completions.length} faces of Latin aliases: ${[...new Set(completions.map((c) => c.family))].join(', ')}`,
+  );
   process.exit(0);
 }
 

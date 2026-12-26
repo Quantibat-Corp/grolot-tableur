@@ -11,7 +11,10 @@ const paquet = () => {
   return dossier;
 };
 const prouver = (d: string, statut = 'reussi') =>
-  writeFileSync(join(d, FICHIER_PREUVE), JSON.stringify({ statut, empreinte: empreintePaquet(d), bilan: { echecs: 1 } }));
+  writeFileSync(
+    join(d, FICHIER_PREUVE),
+    JSON.stringify({ statut, empreinte: empreintePaquet(d), bilan: { echecs: 1 } }),
+  );
 
 afterEach(() => rmSync(dossier, { recursive: true, force: true }));
 

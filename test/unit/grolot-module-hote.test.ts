@@ -68,8 +68,17 @@ describe('lireModule', () => {
   it('infobulle : gardée quand elle est un texte non vide', () => {
     expect(
       lireModule({
-        actions: [{ id: 'a', label: 'A', disabled: true, hint: '2 cellules en erreur' }, { id: 'b', label: 'B', hint: '' }],
-        menu: { label: 'Menu', items: [{ id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' }, { id: 'n', label: 'N', hint: 3 }] },
+        actions: [
+          { id: 'a', label: 'A', disabled: true, hint: '2 cellules en erreur' },
+          { id: 'b', label: 'B', hint: '' },
+        ],
+        menu: {
+          label: 'Menu',
+          items: [
+            { id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' },
+            { id: 'n', label: 'N', hint: 3 },
+          ],
+        },
       }),
     ).toEqual({
       selectors: [],
@@ -79,7 +88,10 @@ describe('lireModule', () => {
       ],
       menu: {
         label: 'Menu',
-        items: [{ id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' }, { id: 'n', label: 'N', disabled: false }],
+        items: [
+          { id: 'm', label: 'M', disabled: true, hint: '2 cellules en erreur' },
+          { id: 'n', label: 'N', disabled: false },
+        ],
       },
     });
   });
@@ -197,7 +209,10 @@ describe('module de l’hôte dans la rangée du titre', () => {
     new BarreHote(vi.fn()).recevoir('host:module', {
       ...MODULE,
       actions: [{ id: 'remplir', label: 'Remplir', tone: 'primary', disabled: true, hint: '2 cellules en erreur' }],
-      menu: { label: 'Autres actions', items: [{ id: 'verrouiller', label: 'Verrouiller', disabled: true, hint: '2 cellules en erreur' }] },
+      menu: {
+        label: 'Autres actions',
+        items: [{ id: 'verrouiller', label: 'Verrouiller', disabled: true, hint: '2 cellules en erreur' }],
+      },
     });
     expect(doc.querySelector<HTMLButtonElement>('.action.primary')!.title).toBe('2 cellules en erreur');
     doc.querySelector<HTMLButtonElement>('#grolot-module .autres')!.click();

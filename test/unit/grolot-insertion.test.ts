@@ -12,7 +12,9 @@ describe('entrees', () => {
   });
 
   it('propose à gauche et à droite pour un en-tête de colonne', () => {
-    expect(entrees({ r1: 0, r2: MAX.lignes - 1, c1: 2, c2: 2 }, 'colonnes').map((e) => [e.libelle, e.position])).toEqual([
+    expect(
+      entrees({ r1: 0, r2: MAX.lignes - 1, c1: 2, c2: 2 }, 'colonnes').map((e) => [e.libelle, e.position]),
+    ).toEqual([
       ['Insérer 1 colonne à gauche', 2],
       ['Insérer 1 colonne à droite', 3],
     ]);
@@ -38,7 +40,9 @@ describe('possible', () => {
 
 describe('selectionApres', () => {
   it('sélectionne les lignes créées, entières depuis un en-tête', () => {
-    expect(selectionApres({ axe: 'lignes', position: 7, nombre: 3 }, { r1: 4, r2: 6, c1: 0, c2: 0 }, 'lignes', MAX)).toEqual({
+    expect(
+      selectionApres({ axe: 'lignes', position: 7, nombre: 3 }, { r1: 4, r2: 6, c1: 0, c2: 0 }, 'lignes', MAX),
+    ).toEqual({
       r1: 7,
       r2: 9,
       c1: 0,
@@ -47,13 +51,17 @@ describe('selectionApres', () => {
   });
 
   it('garde les colonnes sélectionnées depuis des cellules', () => {
-    expect(selectionApres({ axe: 'lignes', position: 4, nombre: 1 }, { r1: 4, r2: 4, c1: 1, c2: 2 }, 'cellules', MAX)).toEqual({
+    expect(
+      selectionApres({ axe: 'lignes', position: 4, nombre: 1 }, { r1: 4, r2: 4, c1: 1, c2: 2 }, 'cellules', MAX),
+    ).toEqual({
       r1: 4,
       r2: 4,
       c1: 1,
       c2: 2,
     });
-    expect(selectionApres({ axe: 'colonnes', position: 3, nombre: 2 }, { r1: 4, r2: 5, c1: 1, c2: 2 }, 'cellules', MAX)).toEqual({
+    expect(
+      selectionApres({ axe: 'colonnes', position: 3, nombre: 2 }, { r1: 4, r2: 5, c1: 1, c2: 2 }, 'cellules', MAX),
+    ).toEqual({
       r1: 4,
       r2: 5,
       c1: 3,

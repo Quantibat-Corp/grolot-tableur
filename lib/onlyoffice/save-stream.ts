@@ -340,7 +340,11 @@ function handleFileStreamMessage(event: MessageEvent): void {
     void (async () => {
       try {
         sheetJsConverter ??= new X2TConverter();
-        const csvBytes = await sheetJsConverter.xlsxToCsvBytes(new Uint8Array(buffer), undefined, csvDialectOf(docName));
+        const csvBytes = await sheetJsConverter.xlsxToCsvBytes(
+          new Uint8Array(buffer),
+          undefined,
+          csvDialectOf(docName),
+        );
         routeSavedFile(new File([csvBytes], `${baseName}.csv`, { type: 'text/csv' }), state);
       } catch (error) {
         console.error('Failed to convert saved XLSX back to CSV, keeping XLSX:', error);

@@ -47,7 +47,10 @@ export const test = base.extend<{ banc: Banc }, { bureau: AppBureau }>({
         if (!ouverte) throw new Error('Pièce inconnue du banc.');
         const octets = await fichierEnregistre(etude, ouverte.key);
         // Le fichier enregistré accompagne le résultat du scénario, pour examiner un écart.
-        await info.attach('enregistre.xlsx', { body: Buffer.from(octets), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        await info.attach('enregistre.xlsx', {
+          body: Buffer.from(octets),
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
         return lireClasseur(octets);
       },
     };

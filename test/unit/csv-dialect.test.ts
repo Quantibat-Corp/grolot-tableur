@@ -73,7 +73,7 @@ describe('writeCsv', () => {
     expect(text(writeCsv(cells, dialect))).toBe('a,,c\n,,\nd,e,');
   });
 
-  it('writes numbers the way a spreadsheet shows them, with the file\'s decimal mark', () => {
+  it("writes numbers the way a spreadsheet shows them, with the file's decimal mark", () => {
     const dialect = { ...DEFAULT_CSV_DIALECT, delimiter: ';' as const, decimal: ',' as const, bom: false };
     expect(text(writeCsv([['total', 0.1 + 0.2, 1250]], dialect))).toBe('total;0,3;1250');
   });

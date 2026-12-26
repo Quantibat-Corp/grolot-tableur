@@ -36,7 +36,9 @@ test.describe('Sélection', () => {
     await e.page.keyboard.down('ControlOrMeta');
     await e.page.mouse.click(p.x, p.y);
     await e.page.keyboard.up('ControlOrMeta');
-    const plages = await e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.selectionRange.ranges.length);
+    const plages = await e.frame.evaluate(
+      () => (window as any).Asc.editor.wb.getWorksheet().model.selectionRange.ranges.length,
+    );
     expect(plages).toBe(2);
   });
 

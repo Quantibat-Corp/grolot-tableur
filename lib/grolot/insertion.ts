@@ -18,14 +18,38 @@ export function entrees(selection: Selection, portee: Portee): Entree[] {
   const resultat: Entree[] = [];
   if (portee !== 'colonnes') {
     resultat.push(
-      { axe: 'lignes', sens: 'avant', position: selection.r1, nombre: lignes, libelle: `Insérer ${pluriel(lignes, 'ligne')} au-dessus` },
-      { axe: 'lignes', sens: 'apres', position: selection.r2 + 1, nombre: lignes, libelle: `Insérer ${pluriel(lignes, 'ligne')} en dessous` },
+      {
+        axe: 'lignes',
+        sens: 'avant',
+        position: selection.r1,
+        nombre: lignes,
+        libelle: `Insérer ${pluriel(lignes, 'ligne')} au-dessus`,
+      },
+      {
+        axe: 'lignes',
+        sens: 'apres',
+        position: selection.r2 + 1,
+        nombre: lignes,
+        libelle: `Insérer ${pluriel(lignes, 'ligne')} en dessous`,
+      },
     );
   }
   if (portee !== 'lignes') {
     resultat.push(
-      { axe: 'colonnes', sens: 'avant', position: selection.c1, nombre: colonnes, libelle: `Insérer ${pluriel(colonnes, 'colonne')} à gauche` },
-      { axe: 'colonnes', sens: 'apres', position: selection.c2 + 1, nombre: colonnes, libelle: `Insérer ${pluriel(colonnes, 'colonne')} à droite` },
+      {
+        axe: 'colonnes',
+        sens: 'avant',
+        position: selection.c1,
+        nombre: colonnes,
+        libelle: `Insérer ${pluriel(colonnes, 'colonne')} à gauche`,
+      },
+      {
+        axe: 'colonnes',
+        sens: 'apres',
+        position: selection.c2 + 1,
+        nombre: colonnes,
+        libelle: `Insérer ${pluriel(colonnes, 'colonne')} à droite`,
+      },
     );
   }
   return resultat;
@@ -37,11 +61,21 @@ export function possible(insertion: Insertion, max: { lignes: number; colonnes: 
 }
 
 /** Ce que la sélection devient après l'insertion : les lignes ou colonnes créées, sur l'étendue sélectionnée. */
-export function selectionApres(insertion: Insertion, selection: Selection, portee: Portee, max: { lignes: number; colonnes: number }): Selection {
+export function selectionApres(
+  insertion: Insertion,
+  selection: Selection,
+  portee: Portee,
+  max: { lignes: number; colonnes: number },
+): Selection {
   const fin = insertion.position + insertion.nombre - 1;
   if (insertion.axe === 'lignes') {
     const pleine = portee === 'lignes';
-    return { r1: insertion.position, r2: fin, c1: pleine ? 0 : selection.c1, c2: pleine ? max.colonnes - 1 : selection.c2 };
+    return {
+      r1: insertion.position,
+      r2: fin,
+      c1: pleine ? 0 : selection.c1,
+      c2: pleine ? max.colonnes - 1 : selection.c2,
+    };
   }
   const pleine = portee === 'colonnes';
   return { r1: pleine ? 0 : selection.r1, r2: pleine ? max.lignes - 1 : selection.r2, c1: insertion.position, c2: fin };
@@ -139,7 +173,13 @@ export class InsertionGrille {
     if (enTete) vue.pmiInsertEntire.setVisible(false);
   }
 
-  private inserer(win: any, insertion: Insertion, selection: Selection, p: Portee, max: { lignes: number; colonnes: number }): void {
+  private inserer(
+    win: any,
+    insertion: Insertion,
+    selection: Selection,
+    p: Portee,
+    max: { lignes: number; colonnes: number },
+  ): void {
     const api = win.Asc?.editor;
     const feuille = win.AscBuilder?.Cell?.Api?.GetActiveSheet?.();
     const options = win.Asc?.c_oAscInsertOptions;

@@ -143,7 +143,8 @@ describe('bin/build-grolot.mjs', () => {
       'SimSun',
       'NanumGothic',
     ]);
-    for (const fichier of new Set(apres.__fonts_files)) expect(existsSync(join(cible, 'fonts', fichier)), fichier).toBe(true);
+    for (const fichier of new Set(apres.__fonts_files))
+      expect(existsSync(join(cible, 'fonts', fichier)), fichier).toBe(true);
   });
 
   it('refuses a dist without one of the kept editors', () => {

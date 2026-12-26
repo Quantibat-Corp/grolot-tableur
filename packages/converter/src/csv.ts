@@ -138,7 +138,9 @@ export function writeCsv(cells: CsvCell[][], dialect: CsvDialect): Uint8Array<Ar
   }
   const lines = cells
     .slice(0, height)
-    .map((row) => Array.from({ length: width }, (_, col) => formatField(row[col] ?? null, dialect)).join(dialect.delimiter));
+    .map((row) =>
+      Array.from({ length: width }, (_, col) => formatField(row[col] ?? null, dialect)).join(dialect.delimiter),
+    );
   const text = lines.join(dialect.eol) + (dialect.finalEol && lines.length ? dialect.eol : '');
   const body = new TextEncoder().encode(text);
   const out = new Uint8Array(body.length + (dialect.bom ? 3 : 0));

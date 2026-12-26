@@ -45,6 +45,17 @@ const archive = `grolot-tableur-${version}.tar.gz`;
 execFileSync('tar', ['czf', archive, '-C', paquet, '.']);
 const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
 console.log(`${archive} : sha256 ${sha256}`);
-const publication = ['release', 'create', `v${version}`, archive, '-R', 'Quantibat-Corp/grolot-tableur', '-t', `Tableur ${version}`, '-n', notes];
+const publication = [
+  'release',
+  'create',
+  `v${version}`,
+  archive,
+  '-R',
+  'Quantibat-Corp/grolot-tableur',
+  '-t',
+  `Tableur ${version}`,
+  '-n',
+  notes,
+];
 if (option('--publier')) etape('gh', publication);
 else console.log(`Pour publier : gh ${publication.map((p) => (/\s/.test(p) ? JSON.stringify(p) : p)).join(' ')}`);

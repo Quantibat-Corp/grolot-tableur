@@ -121,7 +121,11 @@ test.describe('Copier-coller', () => {
     await e.cliquer('A5');
     await e.touche('ControlOrMeta+v');
     const f = (await banc.relire(e, t0)).feuille();
-    expect([f.cellules.get('A5')?.valeur, f.cellules.get('B5')?.valeur, f.cellules.get('C5')?.valeur]).toEqual(['Lasure', 5, 8.25]);
+    expect([f.cellules.get('A5')?.valeur, f.cellules.get('B5')?.valeur, f.cellules.get('C5')?.valeur]).toEqual([
+      'Lasure',
+      5,
+      8.25,
+    ]);
     expect(f.cellules.get('A6')?.valeur).toBe('Vernis');
   });
 
@@ -129,8 +133,14 @@ test.describe('Copier-coller', () => {
     const e = await banc.ouvrir('CopierVersExcel', base);
     await e.selectionner('A2:C3');
     await e.touche('ControlOrMeta+c');
-    const texte = await bureau.app.evaluate(({ clipboard }) => clipboard.readText()) as string;
-    expect(texte.replace(/\r/g, '').trim().split('\n').map((l) => l.split('\t'))).toEqual([
+    const texte = (await bureau.app.evaluate(({ clipboard }) => clipboard.readText())) as string;
+    expect(
+      texte
+        .replace(/\r/g, '')
+        .trim()
+        .split('\n')
+        .map((l) => l.split('\t')),
+    ).toEqual([
       ['Enduit', '4', '10,50'],
       ['Peinture', '6', '20,00'],
     ]);

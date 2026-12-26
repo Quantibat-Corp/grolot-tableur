@@ -72,7 +72,7 @@ describe('X2TConverter', () => {
       return sent;
     };
 
-    it('sends the cells read with the file\'s own decimal mark and returns an XLSX File', async () => {
+    it("sends the cells read with the file's own decimal mark and returns an XLSX File", async () => {
       const sent = stubWorker({ ok: true, data: new Uint8Array([0x50, 0x4b]).buffer });
       const file = await new X2TConverter().convertCsvToXlsx(
         new TextEncoder().encode('Désignation;Prix\nPeinture;12,5'),

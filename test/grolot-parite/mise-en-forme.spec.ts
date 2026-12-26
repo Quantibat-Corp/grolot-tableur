@@ -16,7 +16,15 @@ const base = [
 
 test.describe('Fusion', () => {
   test('FUS-01 Fusionner et centrer une plage, enregistré dans le fichier', async ({ banc }) => {
-    const e = await banc.ouvrir('Fusion', [{ nom: 'Feuil1', lignes: [['Lot 1 Peinture', null, null], [1, 2, 3]] }]);
+    const e = await banc.ouvrir('Fusion', [
+      {
+        nom: 'Feuil1',
+        lignes: [
+          ['Lot 1 Peinture', null, null],
+          [1, 2, 3],
+        ],
+      },
+    ]);
     const t0 = Date.now();
     await e.selectionner('A1:C1');
     await e.frame.locator('#slot-btn-merge button').first().click();
@@ -26,7 +34,16 @@ test.describe('Fusion', () => {
   });
 
   test('FUS-02 Une fusion du fichier se garde après une modification', async ({ banc }) => {
-    const e = await banc.ouvrir('FusionGardee', [{ nom: 'Feuil1', lignes: [['Titre', null], ['a', 'b']], fusions: ['A1:B1'] }]);
+    const e = await banc.ouvrir('FusionGardee', [
+      {
+        nom: 'Feuil1',
+        lignes: [
+          ['Titre', null],
+          ['a', 'b'],
+        ],
+        fusions: ['A1:B1'],
+      },
+    ]);
     const t0 = Date.now();
     await e.cliquer('A2');
     await e.taper('c');
@@ -35,7 +52,16 @@ test.describe('Fusion', () => {
   });
 
   test('FUS-03 Défusionner retire la fusion', async ({ banc }) => {
-    const e = await banc.ouvrir('Defusion', [{ nom: 'Feuil1', lignes: [['Titre', null], ['a', 'b']], fusions: ['A1:B1'] }]);
+    const e = await banc.ouvrir('Defusion', [
+      {
+        nom: 'Feuil1',
+        lignes: [
+          ['Titre', null],
+          ['a', 'b'],
+        ],
+        fusions: ['A1:B1'],
+      },
+    ]);
     const t0 = Date.now();
     await e.cliquer('A1');
     await e.frame.locator('#slot-btn-merge button').first().click();
@@ -45,7 +71,9 @@ test.describe('Fusion', () => {
 });
 
 test.describe('Volets figés', () => {
-  test('VOL-01 Figer les volets depuis une cellule fige les lignes au-dessus et les colonnes à gauche', async ({ banc }) => {
+  test('VOL-01 Figer les volets depuis une cellule fige les lignes au-dessus et les colonnes à gauche', async ({
+    banc,
+  }) => {
     const e = await banc.ouvrir('Figer', base);
     const t0 = Date.now();
     await e.menu({ cellule: 'B2' }, 'Figer les volets');
@@ -71,7 +99,12 @@ test.describe('Tri et filtre', () => {
     const t0 = Date.now();
     await e.menuChemin({ cellule: 'A3' }, ['Trier', 'Croissant']);
     const f = (await banc.relire(e, t0)).feuille();
-    expect(['A1', 'A2', 'A3', 'A4'].map((r) => f.cellules.get(r)?.valeur)).toEqual(['Désignation', 'Enduit', 'Peinture', 'Toile']);
+    expect(['A1', 'A2', 'A3', 'A4'].map((r) => f.cellules.get(r)?.valeur)).toEqual([
+      'Désignation',
+      'Enduit',
+      'Peinture',
+      'Toile',
+    ]);
     expect(f.cellules.get('B2')?.valeur).toBe(4);
   });
 
@@ -154,7 +187,9 @@ test.describe('Redimensionnement', () => {
   });
 
   test('DIM-03 Double-clic sur la bordure ajuste la colonne à son contenu', async ({ banc }) => {
-    const e = await banc.ouvrir('Ajuster', [{ nom: 'Feuil1', lignes: [['Fourniture et pose de plaques de plâtre hydrofuges']] }]);
+    const e = await banc.ouvrir('Ajuster', [
+      { nom: 'Feuil1', lignes: [['Fourniture et pose de plaques de plâtre hydrofuges']] },
+    ]);
     const avant = await e.largeur('A');
     const bord = await e.pointEntete('A', 'bord');
     await e.page.mouse.dblclick(bord.x, bord.y);
@@ -190,7 +225,13 @@ test.describe('Redimensionnement', () => {
     banc,
   }) => {
     const e = await banc.ouvrir('LargeurVoisine', [
-      { nom: 'Feuil1', lignes: [['Enduit de lissage sur murs', null], ['x'.repeat(70), null]] },
+      {
+        nom: 'Feuil1',
+        lignes: [
+          ['Enduit de lissage sur murs', null],
+          ['x'.repeat(70), null],
+        ],
+      },
     ]);
     const avant = await e.largeur('A');
     const t0 = Date.now();

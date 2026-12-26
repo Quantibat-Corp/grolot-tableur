@@ -8,7 +8,14 @@ import { expect, test } from './lib/l0';
  * the package itself with E2E_BASE_URL pointing at a server for dist-grolot.
  */
 const DOCX_B64 = toBase64(buildDocx('Pièce Grolot'));
-const XLSX_B64 = toBase64(buildXlsx({ rows: [['Désignation', 'Prix'], ['Peinture', 12.5]] }));
+const XLSX_B64 = toBase64(
+  buildXlsx({
+    rows: [
+      ['Désignation', 'Prix'],
+      ['Peinture', 12.5],
+    ],
+  }),
+);
 
 test.describe('Grolot package: Word, workbook and PDF', () => {
   test.describe.configure({ timeout: 240_000 });
@@ -34,7 +41,12 @@ test.describe('Grolot package: Word, workbook and PDF', () => {
           await post('document:open-buffer', { fileName, buffer: bytes.buffer, readonly: false });
           const own = await post('document:save', {});
           const printed = await post('document:save', { targetExt: 'PDF' });
-          return { own: own.file.name as string, ownMagic: await magic(own.file), pdf: await magic(printed.file), printed };
+          return {
+            own: own.file.name as string,
+            ownMagic: await magic(own.file),
+            pdf: await magic(printed.file),
+            printed,
+          };
         };
         const word = await roundTrip('piece.docx', decode(docxB64));
         const workbook = await roundTrip('piece.xlsx', decode(xlsxB64));

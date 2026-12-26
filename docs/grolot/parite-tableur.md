@@ -112,16 +112,16 @@ cellule vide de la feuille active à l’ouverture, que le scénario remplit au 
 sous licence Apache 2.0 ; ils sont repris sans modification, seul le nom change. L'attribution exigée est
 dans `test/grolot-parite/references/NOTICE`. Aucun ne contient de donnée réelle.
 
-| Fichier du banc | Fichier source | Application (docProps/app.xml) | Contenu |
-|---|---|---|---|
-| `excel-Formatting.xlsx` | `Formatting.xlsx` | Microsoft Excel 12 | formats de nombres et de dates, largeurs, trois feuilles |
-| `excel-WidthsAndHeights.xlsx` | `WidthsAndHeights.xlsx` | Microsoft Excel Online 16 | largeurs, hauteurs, ligne et colonne masquées |
-| `excel-DateFormatTests.xlsx` | `DateFormatTests.xlsx` | Microsoft Macintosh Excel 16 | formats de date, volets figés, deux feuilles |
-| `excel-NumberFormatTests.xlsx` | `NumberFormatTests.xlsx` | Microsoft Macintosh Excel 16 | formats de nombre, volets figés, deux feuilles |
-| `excel-shared_formulas.xlsx` | `shared_formulas.xlsx` | Microsoft Excel 12 | formules partagées |
-| `excel-simple-monthly-budget.xlsx` | `simple-monthly-budget.xlsx` | Microsoft Excel 16 | budget : fusions, formules, mise en forme conditionnelle, graphique, image |
-| `sheets-64750.xlsx` | `64750.xlsx` | Google Sheets (pas de docProps/app.xml, espaces de noms `mx` et `mv` de l'export Sheets) | validations de données, deux feuilles |
-| `sheets-66365.xlsx` | `66365.xlsx` | Google Sheets (même signature) | formule matricielle et textes |
+| Fichier du banc                    | Fichier source               | Application (docProps/app.xml)                                                           | Contenu                                                                    |
+| ---------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `excel-Formatting.xlsx`            | `Formatting.xlsx`            | Microsoft Excel 12                                                                       | formats de nombres et de dates, largeurs, trois feuilles                   |
+| `excel-WidthsAndHeights.xlsx`      | `WidthsAndHeights.xlsx`      | Microsoft Excel Online 16                                                                | largeurs, hauteurs, ligne et colonne masquées                              |
+| `excel-DateFormatTests.xlsx`       | `DateFormatTests.xlsx`       | Microsoft Macintosh Excel 16                                                             | formats de date, volets figés, deux feuilles                               |
+| `excel-NumberFormatTests.xlsx`     | `NumberFormatTests.xlsx`     | Microsoft Macintosh Excel 16                                                             | formats de nombre, volets figés, deux feuilles                             |
+| `excel-shared_formulas.xlsx`       | `shared_formulas.xlsx`       | Microsoft Excel 12                                                                       | formules partagées                                                         |
+| `excel-simple-monthly-budget.xlsx` | `simple-monthly-budget.xlsx` | Microsoft Excel 16                                                                       | budget : fusions, formules, mise en forme conditionnelle, graphique, image |
+| `sheets-64750.xlsx`                | `64750.xlsx`                 | Google Sheets (pas de docProps/app.xml, espaces de noms `mx` et `mv` de l'export Sheets) | validations de données, deux feuilles                                      |
+| `sheets-66365.xlsx`                | `66365.xlsx`                 | Google Sheets (même signature)                                                           | formule matricielle et textes                                              |
 
 Pour ajouter un fichier : le télécharger depuis un dépôt officiel dans un dossier neuf, sans l'exécuter,
 vérifier `docProps/app.xml` et le contenu, puis l'ajouter au tableau ci-dessus, à `references.json` et,
@@ -129,242 +129,242 @@ si sa licence l'exige, au `NOTICE`.
 
 ## Saisie et clavier (SAI)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| SAI-01 | Entrée valide et descend, Tab valide et va à droite ; Entrée après des Tab revient à la colonne de départ | Excel, Sheets | natif | SAI-01 |
-| SAI-02 | Les flèches déplacent la cellule active, Maj+flèche étend la sélection | Excel, Sheets | natif | SAI-02 |
-| SAI-03 | Échap abandonne la saisie et garde l'ancienne valeur | Excel, Sheets | natif | SAI-03 |
-| SAI-04 | Taper sur une cellule remplie remplace son contenu | Excel, Sheets | natif | SAI-04 |
-| SAI-05 | F2 édite la cellule, le curseur en fin de texte | Excel, Sheets | natif | SAI-05 |
-| SAI-06 | Double-clic entre en édition dans la cellule | Excel, Sheets | natif | SAI-06 |
-| SAI-07 | Suppr efface le contenu de toute la sélection | Excel, Sheets | natif | SAI-07 |
-| SAI-08 | Retour arrière vide la cellule et ouvre la saisie | Excel, Sheets | natif | SAI-08 |
-| SAI-09 | Cmd+flèche va au bout des données, Cmd+Maj+flèche sélectionne jusqu'au bout | Excel, Sheets | natif | SAI-09 |
-| SAI-10 | Cmd+Entrée remplit toute la sélection avec la saisie | Excel (Ctrl+Entrée), Sheets | natif | SAI-10 |
-| SAI-11 | Option+Entrée insère un saut de ligne dans la cellule | Excel, Sheets | natif | SAI-11 |
-| SAI-12 | Maj+Entrée et Maj+Tab valident vers le haut et vers la gauche | Excel, Sheets | natif | SAI-12 |
-| SAI-13 | Cmd+A sélectionne la plage de données autour de la cellule | Excel, Sheets | natif | SAI-13 |
-| SAI-14 | La saisie semi-automatique propose une valeur de la colonne, Entrée l'accepte | Excel | natif | SAI-14 |
-| SAI-15 | Une frappe qui diverge de la proposition l'emporte (« ml » sous des « m² ») | Excel | natif | SAI-15 |
+| ID     | Comportement attendu                                                                                      | Référence                   | État  | Test   |
+| ------ | --------------------------------------------------------------------------------------------------------- | --------------------------- | ----- | ------ |
+| SAI-01 | Entrée valide et descend, Tab valide et va à droite ; Entrée après des Tab revient à la colonne de départ | Excel, Sheets               | natif | SAI-01 |
+| SAI-02 | Les flèches déplacent la cellule active, Maj+flèche étend la sélection                                    | Excel, Sheets               | natif | SAI-02 |
+| SAI-03 | Échap abandonne la saisie et garde l'ancienne valeur                                                      | Excel, Sheets               | natif | SAI-03 |
+| SAI-04 | Taper sur une cellule remplie remplace son contenu                                                        | Excel, Sheets               | natif | SAI-04 |
+| SAI-05 | F2 édite la cellule, le curseur en fin de texte                                                           | Excel, Sheets               | natif | SAI-05 |
+| SAI-06 | Double-clic entre en édition dans la cellule                                                              | Excel, Sheets               | natif | SAI-06 |
+| SAI-07 | Suppr efface le contenu de toute la sélection                                                             | Excel, Sheets               | natif | SAI-07 |
+| SAI-08 | Retour arrière vide la cellule et ouvre la saisie                                                         | Excel, Sheets               | natif | SAI-08 |
+| SAI-09 | Cmd+flèche va au bout des données, Cmd+Maj+flèche sélectionne jusqu'au bout                               | Excel, Sheets               | natif | SAI-09 |
+| SAI-10 | Cmd+Entrée remplit toute la sélection avec la saisie                                                      | Excel (Ctrl+Entrée), Sheets | natif | SAI-10 |
+| SAI-11 | Option+Entrée insère un saut de ligne dans la cellule                                                     | Excel, Sheets               | natif | SAI-11 |
+| SAI-12 | Maj+Entrée et Maj+Tab valident vers le haut et vers la gauche                                             | Excel, Sheets               | natif | SAI-12 |
+| SAI-13 | Cmd+A sélectionne la plage de données autour de la cellule                                                | Excel, Sheets               | natif | SAI-13 |
+| SAI-14 | La saisie semi-automatique propose une valeur de la colonne, Entrée l'accepte                             | Excel                       | natif | SAI-14 |
+| SAI-15 | Une frappe qui diverge de la proposition l'emporte (« ml » sous des « m² »)                               | Excel                       | natif | SAI-15 |
 
 ## Sélection (SEL)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| SEL-01 | Un clic sur l'en-tête sélectionne la colonne entière | Excel, Sheets | natif | SEL-01 |
+| ID     | Comportement attendu                                                   | Référence     | État  | Test   |
+| ------ | ---------------------------------------------------------------------- | ------------- | ----- | ------ |
+| SEL-01 | Un clic sur l'en-tête sélectionne la colonne entière                   | Excel, Sheets | natif | SEL-01 |
 | SEL-02 | Maj+clic étend la sélection depuis la cellule active, qui reste active | Excel, Sheets | natif | SEL-02 |
-| SEL-03 | Cmd+clic ajoute une seconde plage à la sélection | Excel, Sheets | natif | SEL-03 |
-| SEL-04 | Maj+Espace sélectionne la ligne, Ctrl+Espace la colonne | Excel, Sheets | natif | SEL-04 |
-| SEL-05 | Glisser à la souris sélectionne une plage | Excel, Sheets | natif | SEL-05 |
+| SEL-03 | Cmd+clic ajoute une seconde plage à la sélection                       | Excel, Sheets | natif | SEL-03 |
+| SEL-04 | Maj+Espace sélectionne la ligne, Ctrl+Espace la colonne                | Excel, Sheets | natif | SEL-04 |
+| SEL-05 | Glisser à la souris sélectionne une plage                              | Excel, Sheets | natif | SEL-05 |
 
 ## Copier-coller (CC)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| CC-01 | Copier puis coller une plage reprend valeurs et formats | Excel, Sheets | natif | CC-01 |
-| CC-02 | Une formule collée ailleurs décale ses références relatives | Excel, Sheets | natif | CC-02 |
-| CC-03 | Couper puis coller déplace, les formules qui pointaient la cellule suivent | Excel, Sheets | natif | CC-03 |
-| CC-04 | Une plage copiée depuis Excel se colle en cellules, nombres français (`12,5`, `1 250,75`) reconnus | Excel | natif | CC-04 |
-| CC-05 | Une plage copiée depuis Google Sheets se colle en cellules | Sheets | natif | CC-05 |
-| CC-06 | Du texte tabulé (mail, bloc-notes) se répartit en colonnes et lignes | Excel, Sheets | natif | CC-06 |
-| CC-07 | Copier depuis Grolot dépose un texte tabulé que Excel et Sheets relisent | Excel, Sheets | natif | CC-07 |
-| CC-08 | Une cellule collée sur une sélection plus grande la remplit | Excel, Sheets | natif | CC-08 |
-| CC-09 | Collage des valeurs seules au clavier | Sheets (Cmd+Maj+V), Excel (Cmd+Ctrl+V) | Grolot | CC-09 |
+| ID    | Comportement attendu                                                                               | Référence                              | État   | Test  |
+| ----- | -------------------------------------------------------------------------------------------------- | -------------------------------------- | ------ | ----- |
+| CC-01 | Copier puis coller une plage reprend valeurs et formats                                            | Excel, Sheets                          | natif  | CC-01 |
+| CC-02 | Une formule collée ailleurs décale ses références relatives                                        | Excel, Sheets                          | natif  | CC-02 |
+| CC-03 | Couper puis coller déplace, les formules qui pointaient la cellule suivent                         | Excel, Sheets                          | natif  | CC-03 |
+| CC-04 | Une plage copiée depuis Excel se colle en cellules, nombres français (`12,5`, `1 250,75`) reconnus | Excel                                  | natif  | CC-04 |
+| CC-05 | Une plage copiée depuis Google Sheets se colle en cellules                                         | Sheets                                 | natif  | CC-05 |
+| CC-06 | Du texte tabulé (mail, bloc-notes) se répartit en colonnes et lignes                               | Excel, Sheets                          | natif  | CC-06 |
+| CC-07 | Copier depuis Grolot dépose un texte tabulé que Excel et Sheets relisent                           | Excel, Sheets                          | natif  | CC-07 |
+| CC-08 | Une cellule collée sur une sélection plus grande la remplit                                        | Excel, Sheets                          | natif  | CC-08 |
+| CC-09 | Collage des valeurs seules au clavier                                                              | Sheets (Cmd+Maj+V), Excel (Cmd+Ctrl+V) | Grolot | CC-09 |
 
 ## Insertion et suppression (INS)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| INS-01 | Menu d'une cellule : insérer 1 ligne au-dessus, formules ajustées | Excel, Sheets | Grolot | INS-01 |
-| INS-02 | Menu d'une cellule : insérer 1 ligne en dessous | Sheets | Grolot | INS-02 |
-| INS-03 | Menu d'une cellule : insérer 1 colonne à gauche | Excel, Sheets | Grolot | INS-03 |
-| INS-04 | Menu d'une cellule : insérer 1 colonne à droite | Sheets | Grolot | INS-04 |
-| INS-05 | En-tête de ligne : insérer 1 ligne en dessous, la ligne créée est sélectionnée | Sheets | Grolot | INS-05 |
-| INS-06 | En-tête de colonne : insérer 1 colonne à droite | Sheets | Grolot | INS-06 |
-| INS-07 | Plusieurs lignes sélectionnées : en insérer autant | Excel, Sheets | Grolot | INS-07 |
-| INS-08 | Supprimer une ligne depuis son en-tête, les sommes se resserrent | Excel, Sheets | natif | INS-08 |
-| INS-09 | Supprimer une colonne depuis son en-tête | Excel, Sheets | natif | INS-09 |
-| INS-10 | Supprimer une ligne depuis une cellule (Supprimer > Ligne entière) | Excel | natif | INS-10 |
-| INS-11 | Une formule qui pointe une colonne supprimée affiche `#REF!` | Excel, Sheets | natif | INS-11 |
+| ID     | Comportement attendu                                                           | Référence     | État   | Test   |
+| ------ | ------------------------------------------------------------------------------ | ------------- | ------ | ------ |
+| INS-01 | Menu d'une cellule : insérer 1 ligne au-dessus, formules ajustées              | Excel, Sheets | Grolot | INS-01 |
+| INS-02 | Menu d'une cellule : insérer 1 ligne en dessous                                | Sheets        | Grolot | INS-02 |
+| INS-03 | Menu d'une cellule : insérer 1 colonne à gauche                                | Excel, Sheets | Grolot | INS-03 |
+| INS-04 | Menu d'une cellule : insérer 1 colonne à droite                                | Sheets        | Grolot | INS-04 |
+| INS-05 | En-tête de ligne : insérer 1 ligne en dessous, la ligne créée est sélectionnée | Sheets        | Grolot | INS-05 |
+| INS-06 | En-tête de colonne : insérer 1 colonne à droite                                | Sheets        | Grolot | INS-06 |
+| INS-07 | Plusieurs lignes sélectionnées : en insérer autant                             | Excel, Sheets | Grolot | INS-07 |
+| INS-08 | Supprimer une ligne depuis son en-tête, les sommes se resserrent               | Excel, Sheets | natif  | INS-08 |
+| INS-09 | Supprimer une colonne depuis son en-tête                                       | Excel, Sheets | natif  | INS-09 |
+| INS-10 | Supprimer une ligne depuis une cellule (Supprimer > Ligne entière)             | Excel         | natif  | INS-10 |
+| INS-11 | Une formule qui pointe une colonne supprimée affiche `#REF!`                   | Excel, Sheets | natif  | INS-11 |
 
 ## Poignée de recopie (REC)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| REC-01 | Deux nombres glissés à la poignée prolongent la série | Excel, Sheets | natif | REC-01 |
-| REC-02 | Une formule glissée à la poignée décale ses références | Excel, Sheets | natif | REC-02 |
-| REC-03 | Double-clic sur la poignée remplit jusqu'au bout des données voisines | Excel, Sheets | natif | REC-03 |
-| REC-04 | Cmd+D recopie vers le bas | Excel (Ctrl+D), Sheets | Grolot | REC-04 |
-| REC-05 | Cmd+R recopie vers la droite | Excel (Ctrl+R), Sheets | Grolot | REC-05 |
-| REC-06 | Un texte terminé par un nombre s'incrémente (Lot 1, Lot 2) | Excel, Sheets | natif | REC-06 |
-| REC-07 | Un nombre seul glissé est recopié tel quel | Excel | natif | REC-07 |
-| REC-08 | La poignée lâchée au milieu d'une cellule la remplit | Excel, Sheets | Grolot | REC-08 |
+| ID     | Comportement attendu                                                  | Référence              | État   | Test   |
+| ------ | --------------------------------------------------------------------- | ---------------------- | ------ | ------ |
+| REC-01 | Deux nombres glissés à la poignée prolongent la série                 | Excel, Sheets          | natif  | REC-01 |
+| REC-02 | Une formule glissée à la poignée décale ses références                | Excel, Sheets          | natif  | REC-02 |
+| REC-03 | Double-clic sur la poignée remplit jusqu'au bout des données voisines | Excel, Sheets          | natif  | REC-03 |
+| REC-04 | Cmd+D recopie vers le bas                                             | Excel (Ctrl+D), Sheets | Grolot | REC-04 |
+| REC-05 | Cmd+R recopie vers la droite                                          | Excel (Ctrl+R), Sheets | Grolot | REC-05 |
+| REC-06 | Un texte terminé par un nombre s'incrémente (Lot 1, Lot 2)            | Excel, Sheets          | natif  | REC-06 |
+| REC-07 | Un nombre seul glissé est recopié tel quel                            | Excel                  | natif  | REC-07 |
+| REC-08 | La poignée lâchée au milieu d'une cellule la remplit                  | Excel, Sheets          | Grolot | REC-08 |
 
 ## Formules et recalcul (FOR)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| FOR-01 | Une formule saisie calcule et s'enregistre | Excel, Sheets | natif | FOR-01 |
-| FOR-02 | Modifier une source recalcule les formules dépendantes, dans le fichier aussi | Excel, Sheets | natif | FOR-02 |
-| FOR-03 | Fonctions en français (`=SOMME`), enregistrées en anglais dans le fichier | Excel FR, Sheets FR | natif | FOR-03 |
-| FOR-04 | Séparateur d'arguments `;` | Excel FR, Sheets FR | natif | FOR-04 |
-| FOR-05 | Virgule décimale dans une formule (`=B2*1,2`) | Excel FR, Sheets FR | natif | FOR-05 |
-| FOR-06 | F4 rend une référence absolue pendant la saisie | Excel, Sheets | natif | FOR-06 |
-| FOR-07 | Un clic sur une cellule pendant la saisie insère sa référence | Excel, Sheets | natif | FOR-07 |
-| FOR-08 | Division par zéro : `#DIV/0!` | Excel, Sheets | natif | FOR-08 |
-| FOR-09 | Formule vers une autre feuille (`=A2*Chiffrage!B2`) | Excel, Sheets | natif | FOR-09 |
-| FOR-10 | Somme automatique : la plage au-dessus est proposée | Excel, Sheets | natif | FOR-10 |
-| FOR-11 | `ARRONDI` et `MOYENNE` en français | Excel FR, Sheets FR | natif | FOR-11 |
-| FOR-12 | Une formule tapée très vite est validée par Entrée : la liste des fonctions devenue sans objet ne s'ouvre pas | Excel, Sheets | Grolot | FOR-12 (LIS-01 et LIS-02 dans l'éditeur seul) |
+| ID     | Comportement attendu                                                                                          | Référence           | État   | Test                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------- | ------------------- | ------ | --------------------------------------------- |
+| FOR-01 | Une formule saisie calcule et s'enregistre                                                                    | Excel, Sheets       | natif  | FOR-01                                        |
+| FOR-02 | Modifier une source recalcule les formules dépendantes, dans le fichier aussi                                 | Excel, Sheets       | natif  | FOR-02                                        |
+| FOR-03 | Fonctions en français (`=SOMME`), enregistrées en anglais dans le fichier                                     | Excel FR, Sheets FR | natif  | FOR-03                                        |
+| FOR-04 | Séparateur d'arguments `;`                                                                                    | Excel FR, Sheets FR | natif  | FOR-04                                        |
+| FOR-05 | Virgule décimale dans une formule (`=B2*1,2`)                                                                 | Excel FR, Sheets FR | natif  | FOR-05                                        |
+| FOR-06 | F4 rend une référence absolue pendant la saisie                                                               | Excel, Sheets       | natif  | FOR-06                                        |
+| FOR-07 | Un clic sur une cellule pendant la saisie insère sa référence                                                 | Excel, Sheets       | natif  | FOR-07                                        |
+| FOR-08 | Division par zéro : `#DIV/0!`                                                                                 | Excel, Sheets       | natif  | FOR-08                                        |
+| FOR-09 | Formule vers une autre feuille (`=A2*Chiffrage!B2`)                                                           | Excel, Sheets       | natif  | FOR-09                                        |
+| FOR-10 | Somme automatique : la plage au-dessus est proposée                                                           | Excel, Sheets       | natif  | FOR-10                                        |
+| FOR-11 | `ARRONDI` et `MOYENNE` en français                                                                            | Excel FR, Sheets FR | natif  | FOR-11                                        |
+| FOR-12 | Une formule tapée très vite est validée par Entrée : la liste des fonctions devenue sans objet ne s'ouvre pas | Excel, Sheets       | Grolot | FOR-12 (LIS-01 et LIS-02 dans l'éditeur seul) |
 
 ## Formats français (FMT)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| FMT-01 | `12,5` saisi est le nombre 12,5 | Excel FR, Sheets FR | natif | FMT-01 |
-| FMT-02 | `1 234,56` avec espace de milliers est un nombre | Excel FR, Sheets FR | natif | FMT-02 |
-| FMT-03 | `05/12/2026` est une date jour/mois/année, au format date dans le fichier | Excel FR, Sheets FR | natif | FMT-03 |
-| FMT-04 | `5/12` est le 5 décembre de l'année en cours | Excel FR, Sheets FR | natif | FMT-04 |
-| FMT-05 | `12,50 €` est un montant au format euro | Excel FR, Sheets FR | natif | FMT-05 |
-| FMT-06 | `15%` est 0,15 au format pourcentage | Excel FR, Sheets FR | natif | FMT-06 |
-| FMT-07 | `-3,5` est un nombre négatif | Excel FR, Sheets FR | natif | FMT-07 |
-| FMT-08 | `#,##0.00` s'affiche `1 234,50` | Excel FR, Sheets FR | natif | FMT-08 |
-| FMT-09 | Une date `jj/mm/aaaa` d'un fichier s'affiche à la française et garde son format | Excel FR | natif | FMT-09 |
-| FMT-10 | Le bouton pourcentage formate la sélection | Excel, Sheets | natif | FMT-10 |
-| FMT-11 | `'0123` garde son zéro comme texte | Excel, Sheets | natif | FMT-11 |
+| ID     | Comportement attendu                                                            | Référence           | État  | Test   |
+| ------ | ------------------------------------------------------------------------------- | ------------------- | ----- | ------ |
+| FMT-01 | `12,5` saisi est le nombre 12,5                                                 | Excel FR, Sheets FR | natif | FMT-01 |
+| FMT-02 | `1 234,56` avec espace de milliers est un nombre                                | Excel FR, Sheets FR | natif | FMT-02 |
+| FMT-03 | `05/12/2026` est une date jour/mois/année, au format date dans le fichier       | Excel FR, Sheets FR | natif | FMT-03 |
+| FMT-04 | `5/12` est le 5 décembre de l'année en cours                                    | Excel FR, Sheets FR | natif | FMT-04 |
+| FMT-05 | `12,50 €` est un montant au format euro                                         | Excel FR, Sheets FR | natif | FMT-05 |
+| FMT-06 | `15%` est 0,15 au format pourcentage                                            | Excel FR, Sheets FR | natif | FMT-06 |
+| FMT-07 | `-3,5` est un nombre négatif                                                    | Excel FR, Sheets FR | natif | FMT-07 |
+| FMT-08 | `#,##0.00` s'affiche `1 234,50`                                                 | Excel FR, Sheets FR | natif | FMT-08 |
+| FMT-09 | Une date `jj/mm/aaaa` d'un fichier s'affiche à la française et garde son format | Excel FR            | natif | FMT-09 |
+| FMT-10 | Le bouton pourcentage formate la sélection                                      | Excel, Sheets       | natif | FMT-10 |
+| FMT-11 | `'0123` garde son zéro comme texte                                              | Excel, Sheets       | natif | FMT-11 |
 
 ## Fusion (FUS)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
+| ID     | Comportement attendu                                       | Référence     | État  | Test   |
+| ------ | ---------------------------------------------------------- | ------------- | ----- | ------ |
 | FUS-01 | Fusionner et centrer une plage, enregistré dans le fichier | Excel, Sheets | natif | FUS-01 |
-| FUS-02 | Une fusion du fichier se garde | Excel, Sheets | natif | FUS-02 |
-| FUS-03 | Le même bouton défusionne | Excel | natif | FUS-03 |
+| FUS-02 | Une fusion du fichier se garde                             | Excel, Sheets | natif | FUS-02 |
+| FUS-03 | Le même bouton défusionne                                  | Excel         | natif | FUS-03 |
 
 ## Volets figés (VOL)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| VOL-01 | Figer les volets depuis une cellule fige lignes au-dessus et colonnes à gauche | Excel | natif | VOL-01 |
-| VOL-02 | Les volets figés d'un fichier se gardent | Excel, Sheets | natif | VOL-02 |
+| ID     | Comportement attendu                                                           | Référence     | État  | Test   |
+| ------ | ------------------------------------------------------------------------------ | ------------- | ----- | ------ |
+| VOL-01 | Figer les volets depuis une cellule fige lignes au-dessus et colonnes à gauche | Excel         | natif | VOL-01 |
+| VOL-02 | Les volets figés d'un fichier se gardent                                       | Excel, Sheets | natif | VOL-02 |
 
 ## Tri et filtre (TRI)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| TRI-01 | Trier par ordre croissant depuis une cellule : la plage est étendue, l'en-tête reste en place | Excel | natif | TRI-01 |
-| TRI-02 | Le bouton Filtre pose un filtre automatique sur la plage de données | Excel, Sheets | natif | TRI-02 |
-| TRI-03 | Trier par ordre décroissant une colonne de nombres, les lignes suivent | Excel, Sheets | natif | TRI-03 |
+| ID     | Comportement attendu                                                                          | Référence     | État  | Test   |
+| ------ | --------------------------------------------------------------------------------------------- | ------------- | ----- | ------ |
+| TRI-01 | Trier par ordre croissant depuis une cellule : la plage est étendue, l'en-tête reste en place | Excel         | natif | TRI-01 |
+| TRI-02 | Le bouton Filtre pose un filtre automatique sur la plage de données                           | Excel, Sheets | natif | TRI-02 |
+| TRI-03 | Trier par ordre décroissant une colonne de nombres, les lignes suivent                        | Excel, Sheets | natif | TRI-03 |
 
 Dans le classeur Métré et Chiffrage, le tri reste permis dans les feuilles ajoutées et refusé dans les feuilles
 tenues par Grolot et le cadre de l'acheteur (CLA-14).
 
 ## Annuler et rétablir (ANN)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| ANN-01 | Cmd+Z annule la dernière saisie, le fichier enregistré aussi | Excel, Sheets | natif | ANN-01 |
-| ANN-02 | Cmd+Maj+Z reçu par la page rétablit | Excel, Sheets | Grolot | ANN-02 |
-| ANN-03 | Cmd+Y rétablit | Excel, Sheets | natif | ANN-03 |
-| ANN-04 | Plusieurs Cmd+Z remontent les saisies dans l'ordre | Excel, Sheets | natif | ANN-04 |
-| ANN-05 | Cmd+Z annule une insertion de ligne | Excel, Sheets | Grolot | ANN-05 |
-| ANN-06 | Cmd+Z annule une suppression de colonne | Excel, Sheets | natif | ANN-06 |
-| ANN-07 | Cmd+Z annule un collage | Excel, Sheets | natif | ANN-07 |
-| ANN-08 | Pendant une saisie, Cmd+Z annule la frappe dans la cellule | Excel, Sheets | natif | ANN-08 |
+| ID     | Comportement attendu                                         | Référence     | État   | Test   |
+| ------ | ------------------------------------------------------------ | ------------- | ------ | ------ |
+| ANN-01 | Cmd+Z annule la dernière saisie, le fichier enregistré aussi | Excel, Sheets | natif  | ANN-01 |
+| ANN-02 | Cmd+Maj+Z reçu par la page rétablit                          | Excel, Sheets | Grolot | ANN-02 |
+| ANN-03 | Cmd+Y rétablit                                               | Excel, Sheets | natif  | ANN-03 |
+| ANN-04 | Plusieurs Cmd+Z remontent les saisies dans l'ordre           | Excel, Sheets | natif  | ANN-04 |
+| ANN-05 | Cmd+Z annule une insertion de ligne                          | Excel, Sheets | Grolot | ANN-05 |
+| ANN-06 | Cmd+Z annule une suppression de colonne                      | Excel, Sheets | natif  | ANN-06 |
+| ANN-07 | Cmd+Z annule un collage                                      | Excel, Sheets | natif  | ANN-07 |
+| ANN-08 | Pendant une saisie, Cmd+Z annule la frappe dans la cellule   | Excel, Sheets | natif  | ANN-08 |
 
 ## Raccourcis du menu de l'app (APP)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| APP-01 | Cmd+Z (menu Édition) annule la dernière saisie | Excel, Sheets | Grolot | APP-01 |
-| APP-02 | Cmd+Maj+Z (menu Édition) rétablit | Excel, Sheets | Grolot | APP-02 |
-| APP-03 | Cmd+C puis Cmd+V (menu Édition) copient une plage | Excel, Sheets | natif | APP-03 |
-| APP-04 | Cmd+X puis Cmd+V (menu Édition) déplacent | Excel, Sheets | natif | APP-04 |
-| APP-05 | Cmd+A (menu Édition) sélectionne les données | Excel, Sheets | Grolot | APP-05 |
+| ID     | Comportement attendu                                     | Référence     | État   | Test   |
+| ------ | -------------------------------------------------------- | ------------- | ------ | ------ |
+| APP-01 | Cmd+Z (menu Édition) annule la dernière saisie           | Excel, Sheets | Grolot | APP-01 |
+| APP-02 | Cmd+Maj+Z (menu Édition) rétablit                        | Excel, Sheets | Grolot | APP-02 |
+| APP-03 | Cmd+C puis Cmd+V (menu Édition) copient une plage        | Excel, Sheets | natif  | APP-03 |
+| APP-04 | Cmd+X puis Cmd+V (menu Édition) déplacent                | Excel, Sheets | natif  | APP-04 |
+| APP-05 | Cmd+A (menu Édition) sélectionne les données             | Excel, Sheets | Grolot | APP-05 |
 | APP-06 | Cmd+Z (menu Édition) pendant une saisie annule la frappe | Excel, Sheets | Grolot | APP-06 |
 
 ## Rechercher et remplacer (RCH)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| RCH-01 | Cmd+F trouve un texte et sélectionne sa cellule | Excel, Sheets | natif | RCH-01 |
+| ID     | Comportement attendu                                                  | Référence                          | État  | Test   |
+| ------ | --------------------------------------------------------------------- | ---------------------------------- | ----- | ------ |
+| RCH-01 | Cmd+F trouve un texte et sélectionne sa cellule                       | Excel, Sheets                      | natif | RCH-01 |
 | RCH-02 | Ctrl+H ouvre le remplacement, Remplacer tout change chaque occurrence | Excel (Ctrl+H), Sheets (Cmd+Maj+H) | natif | RCH-02 |
 
 ## Redimensionnement (DIM)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| DIM-01 | Glisser la bordure d'en-tête élargit la colonne, largeur enregistrée | Excel, Sheets | natif | DIM-01 |
-| DIM-02 | Glisser la bordure d'une ligne change sa hauteur, enregistrée | Excel, Sheets | natif | DIM-02 |
-| DIM-03 | Double-clic sur la bordure ajuste la colonne au contenu | Excel, Sheets | natif | DIM-03 |
-| DIM-04 | Largeurs et hauteurs d'un fichier se gardent | Excel, Sheets | natif | DIM-04 |
-| DIM-05 | Un texte saisi coupé par sa voisine de droite élargit sa colonne ; sans voisine il déborde, un nombre élargit toujours | Sheets (ajustement), Grolot | Grolot | DIM-05 |
-| DIM-06 | Remplir la voisine élargit la colonne de gauche ; la largeur s'arrête à 48 caractères, comme les colonnes à la ligne du métreur (jeu d'or), puis le texte revient à la ligne | Grolot | Grolot | DIM-06 |
+| ID     | Comportement attendu                                                                                                                                                         | Référence                   | État   | Test   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ------ | ------ |
+| DIM-01 | Glisser la bordure d'en-tête élargit la colonne, largeur enregistrée                                                                                                         | Excel, Sheets               | natif  | DIM-01 |
+| DIM-02 | Glisser la bordure d'une ligne change sa hauteur, enregistrée                                                                                                                | Excel, Sheets               | natif  | DIM-02 |
+| DIM-03 | Double-clic sur la bordure ajuste la colonne au contenu                                                                                                                      | Excel, Sheets               | natif  | DIM-03 |
+| DIM-04 | Largeurs et hauteurs d'un fichier se gardent                                                                                                                                 | Excel, Sheets               | natif  | DIM-04 |
+| DIM-05 | Un texte saisi coupé par sa voisine de droite élargit sa colonne ; sans voisine il déborde, un nombre élargit toujours                                                       | Sheets (ajustement), Grolot | Grolot | DIM-05 |
+| DIM-06 | Remplir la voisine élargit la colonne de gauche ; la largeur s'arrête à 48 caractères, comme les colonnes à la ligne du métreur (jeu d'or), puis le texte revient à la ligne | Grolot                      | Grolot | DIM-06 |
 
 ## Masquage (MAS)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| MAS-01 | Masquer une colonne depuis son en-tête | Excel, Sheets | natif | MAS-01 |
-| MAS-02 | Masquer une ligne depuis son en-tête | Excel, Sheets | natif | MAS-02 |
-| MAS-03 | Afficher une colonne masquée en sélectionnant ses voisines | Excel | natif | MAS-03 |
-| MAS-04 | Colonnes et lignes masquées d'un fichier se gardent | Excel, Sheets | natif | MAS-04 |
+| ID     | Comportement attendu                                       | Référence     | État  | Test   |
+| ------ | ---------------------------------------------------------- | ------------- | ----- | ------ |
+| MAS-01 | Masquer une colonne depuis son en-tête                     | Excel, Sheets | natif | MAS-01 |
+| MAS-02 | Masquer une ligne depuis son en-tête                       | Excel, Sheets | natif | MAS-02 |
+| MAS-03 | Afficher une colonne masquée en sélectionnant ses voisines | Excel         | natif | MAS-03 |
+| MAS-04 | Colonnes et lignes masquées d'un fichier se gardent        | Excel, Sheets | natif | MAS-04 |
 
 ## Grille bornée et défilement (GRI)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| GRI-01 | Une feuille courte montre 100 lignes et 26 colonnes | Sheets | Grolot | GRI-01 |
-| GRI-02 | Défiler à droite s'arrête sur Z, sans rebond | Sheets | Grolot | GRI-02 |
-| GRI-03 | Défiler vers le bas s'arrête au bout ; « Ajouter 10 lignes » agrandit la grille | Sheets | Grolot | GRI-03 |
-| GRI-04 | Cmd+↓ dans une colonne vide va à la dernière ligne de la grille | Sheets | Grolot | GRI-04 |
-| GRI-05 | La borne n'est pas écrite dans le fichier | Excel, Sheets | Grolot | GRI-05 |
-| GRI-06 | Une feuille plus longue que la borne montre toutes ses données | Sheets | Grolot | GRI-06 |
-| GRI-07 | Insérer une colonne agrandit la grille, Z n'est pas perdue | Sheets | Grolot | GRI-07 |
+| ID     | Comportement attendu                                                            | Référence     | État   | Test   |
+| ------ | ------------------------------------------------------------------------------- | ------------- | ------ | ------ |
+| GRI-01 | Une feuille courte montre 100 lignes et 26 colonnes                             | Sheets        | Grolot | GRI-01 |
+| GRI-02 | Défiler à droite s'arrête sur Z, sans rebond                                    | Sheets        | Grolot | GRI-02 |
+| GRI-03 | Défiler vers le bas s'arrête au bout ; « Ajouter 10 lignes » agrandit la grille | Sheets        | Grolot | GRI-03 |
+| GRI-04 | Cmd+↓ dans une colonne vide va à la dernière ligne de la grille                 | Sheets        | Grolot | GRI-04 |
+| GRI-05 | La borne n'est pas écrite dans le fichier                                       | Excel, Sheets | Grolot | GRI-05 |
+| GRI-06 | Une feuille plus longue que la borne montre toutes ses données                  | Sheets        | Grolot | GRI-06 |
+| GRI-07 | Insérer une colonne agrandit la grille, Z n'est pas perdue                      | Sheets        | Grolot | GRI-07 |
 
 ## Aller-retour xlsx (ART)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| ART-01 | Un classeur complet (formats, formules, fusion, volets, masquage, dimensions, deux feuilles) revient identique après une modification | Excel, Sheets | natif | ART-01 |
-| ART-02 | Un fichier produit par Excel (Excel 12 et 16, Excel pour Mac, Excel Online) revient identique après une saisie | Excel | natif | ART-02, un scénario par fichier de référence |
-| ART-03 | Un fichier exporté par Google Sheets revient identique après une saisie | Sheets | natif | ART-03, un scénario par fichier de référence |
-| ART-04 | Les formules gardent leur écriture (espaces compris) après l'enregistrement | Excel, Sheets | Grolot | ART-02 (`excel-NumberFormatTests.xlsx`, formules comparées à l'identique) |
+| ID     | Comportement attendu                                                                                                                  | Référence     | État   | Test                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | ------------------------------------------------------------------------- |
+| ART-01 | Un classeur complet (formats, formules, fusion, volets, masquage, dimensions, deux feuilles) revient identique après une modification | Excel, Sheets | natif  | ART-01                                                                    |
+| ART-02 | Un fichier produit par Excel (Excel 12 et 16, Excel pour Mac, Excel Online) revient identique après une saisie                        | Excel         | natif  | ART-02, un scénario par fichier de référence                              |
+| ART-03 | Un fichier exporté par Google Sheets revient identique après une saisie                                                               | Sheets        | natif  | ART-03, un scénario par fichier de référence                              |
+| ART-04 | Les formules gardent leur écriture (espaces compris) après l'enregistrement                                                           | Excel, Sheets | Grolot | ART-02 (`excel-NumberFormatTests.xlsx`, formules comparées à l'identique) |
 
 ## Synchronisation du classeur Métré et Chiffrage (CLA)
 
-| ID | Comportement attendu | Référence | État | Test |
-|---|---|---|---|---|
-| CLA-01 | Étude avec une ligne de métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur | Grolot | Grolot | CLA-01 |
-| CLA-02 | Une saisie dans la feuille libre du classeur est enregistrée dans Grolot | Sheets (enregistrement continu) | Grolot | CLA-02 |
-| CLA-03 | Le classeur reste ouvert du Métré au Chiffrage | Grolot | Grolot | CLA-03 |
-| CLA-04 | Une ligne insérée est enregistrée | Sheets | Grolot | CLA-04 |
-| CLA-05 | Rouvert, le classeur montre la saisie enregistrée | Sheets | Grolot | CLA-05 |
-| CLA-06 | Ajouter, insérer ou copier une feuille demande d'abord son nom ; Annuler ne crée rien, un nom pris (sans casse) ou interdit est refusé, la feuille est rangée dans l'onglet ouvert | Excel (règles du nom), Grolot | Grolot | CLA-06 |
-| CLA-07 | Le nom des feuilles de l'autre onglet de l'étude est grisé | Grolot | Grolot | CLA-07 |
-| CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet | Grolot | Grolot | CLA-08 |
-| CLA-09 | Une colonne élargie à la saisie dans le classeur est enregistrée dans Grolot ; la feuille Métré naît avec une désignation de 48 caractères | Grolot | Grolot | CLA-09 |
-| CLA-10 | Une formule anglaise posée par Grolot ou un agent (point décimal, virgule entre arguments) est lue telle quelle dans l'éditeur français, puis une saisie française se lit toujours en français | Grolot | Grolot | CLA-10 |
-| CLA-11 | Bordures, police, taille, soulignement, barré, alignement vertical et retrait posés dans le classeur sont enregistrés dans Grolot et rendus à la réouverture ; une écriture de Grolot sans style laisse la mise en forme de la case | Excel, Sheets | Grolot | CLA-11 |
-| CLA-12 | Une note et un lien posés dans le classeur sont enregistrés et rendus ; les retirer les retire de Grolot | Excel, Sheets | Grolot | CLA-12 |
-| CLA-13 | Fusions, volets figés et lignes ou colonnes groupées du classeur sont enregistrés et rendus | Excel, Sheets | Grolot | CLA-13 |
-| CLA-14 | Trier, glisser des cellules vers d'autres lignes, couper des lignes entières ou décaler des cellules vers le haut ou le bas est refusé dans le Métré, le Chiffrage et le cadre de l'acheteur, avec son motif ; les feuilles ajoutées gardent tous ces gestes | Grolot | Grolot | CLA-14 |
-| CLA-15 | Supprimer le Métré, le Chiffrage ou le cadre de l'acheteur, ou une ligne du Chiffrage liée au métré, est refusé avec le motif de Grolot | Grolot | Grolot | CLA-15 |
-| CLA-16 | Choix et actions du module (sélecteurs, action principale, menu « … ») dans la rangée du titre ; flèches, Entrée et Échap dans leurs menus ; toujours cliquables en lecture seule | Grolot | Grolot | CLS-MOD (`test/e2e/grolot-classeur-seul.spec.ts`) |
-| CLA-17 | Le clic droit sur une case, une plage ou un onglet montre en tête les entrées de Grolot (sous-menus compris), puis le menu de l'éditeur ; sans réponse en 300 ms, le menu de l'éditeur seul | Excel, Sheets (menu contextuel) | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) |
-| CLA-18 | Les listes de Grolot s'ouvrent par la flèche de la case, valeurs intactes (accents, apostrophes, virgules) ; une liste posée ou changée dans le classeur est enregistrée, une liste reposée à l'identique n'envoie rien | Excel, Sheets | Grolot | CLS-VAL (`test/e2e/grolot-classeur-seul.spec.ts`), en français et en anglais |
-| CLA-19 | Les fils de commentaires de Grolot s'affichent sur leur case avec auteur et date ; répondre ou résoudre part vers Grolot et s'affiche tout de suite ; modifier ou supprimer un texte de Grolot est remis ; un fil retiré disparaît ; les notes de case et le fichier enregistré n'en gardent rien | Excel, Sheets (commentaires en fil) | Grolot | CLS-COM et CLS-COM-2 (`test/e2e/grolot-commentaires.spec.ts`), en français et en anglais |
-| CLA-20 | Les feuilles d'un fichier du poste (xlsx, ods) s'ajoutent après celles du classeur avec valeurs, formules, styles, largeurs, hauteurs et fusions ; un nom pris reçoit « (2) » et les formules entre feuilles importées suivent ; Grolot reçoit l'ajout comme un collage ; une annulation les retire ; fichier illisible et lecture seule refusés sans rien ajouter | Excel (Déplacer ou copier vers ce classeur), Sheets (Importer, insérer des feuilles) | Grolot | CLS-IMP et CLS-IMP-2 (`test/e2e/grolot-import.spec.ts`), en français et en anglais |
-| CLA-21 | Grolot sélectionne des lignes entières d'une feuille enregistrée (une plage par suite de lignes), l'ouvre et fait défiler jusqu'à la première, sans rien écrire ; aucune ligne connue : rien ne bouge | Excel, Sheets (Atteindre une plage nommée de plusieurs zones) | Grolot | CLS-SEL (`test/e2e/grolot-selection.spec.ts`), en français et en anglais |
-| CLA-22 | Avec une colonne connue de la feuille, Grolot sélectionne seulement la case de cette colonne sur chaque suite de lignes, la première active et à l'écran ; colonne inconnue : lignes entières | Excel, Sheets (Atteindre une plage nommée de plusieurs zones) | Grolot | CLS-SEL (`test/e2e/grolot-selection.spec.ts`), en français et en anglais ; `PontGrolot.selectionner` (`test/unit/grolot-pont.test.ts`) |
-| CLA-23 | Une entrée de Grolot cochée porte dans le clic droit la coche de l'éditeur devant son libellé ; les entrées non cochées du même menu ou sous-menu gardent le même retrait | Excel, Sheets (option cochée d'un menu) | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) ; entrée cochée (`test/unit/grolot-contexte.test.ts`) |
-| CLA-24 | Un changement venu de Grolot pendant une saisie attend que la case soit refermée : la valeur validée juste avant et la case ouverte sont enregistrées, chacune sur sa ligne ; elle n'est jamais refermée de force ; la sélection suit ses lignes et ses colonnes | Sheets (saisie à plusieurs) | Grolot | SAI-01 à SAI-08 (`test/e2e/grolot-saisie-en-cours.spec.ts`) |
-| CLA-25 | Rouvert, un classeur sans cadre de l'acheteur ne montre et n'enregistre que ses feuilles : la feuille du fichier vide de départ n'y entre jamais, et celle qu'une ancienne version a enregistrée est retirée si rien n'y est écrit | Grolot | Grolot | CLA-25 (REO-01 à REO-05 dans l'éditeur seul) |
-| CLA-26 | Une note de case du Métré ou du Chiffrage s'ouvre au survol et figure dans le panneau des commentaires, sous l'auteur « Note » ; ce que l'utilisateur écrit porte « Vous » | Excel, Sheets (note au survol) | Grolot | CLS-NOTE (`test/e2e/grolot-commentaires.spec.ts`) |
-| CLA-27 | Sans réseau, la barre montre « En attente du réseau » et « Réessayer » ; son infobulle annonce la reprise automatique, pour une saisie à envoyer comme pour une feuille à mettre à jour | Sheets (hors connexion) | Grolot | État de l'hôte (`test/unit/grolot-barre-hote.test.ts`) |
-| CLA-28 | Un changement venu de Grolot s'écrit dans des feuilles en lecture (lecteur, traitement en cours) ou verrouillées par l'acheteur (feuille, structure du classeur) comme dans des feuilles libres ; les protections restent, la barre d'outils ne bouge pas et la saisie reste refusée | Sheets (lecture seule, document modifié par un autre) | Grolot | ECR-01, ECR-02 (`test/e2e/grolot-ecriture.spec.ts`) |
-| CLA-29 | Une valeur de Grolot destinée à une case couverte par une fusion n'écrase pas la case visible | Excel | Grolot | ECR-03 |
-| CLA-30 | Un changement de Grolot que l'éditeur n'a pas gardé, quelle qu'en soit la cause, est signalé à la page hôte (`sheet:error`), qui rouvre la feuille ; rien ne part sur une autre ligne, et l'annulation reste geste par geste | Grolot | Grolot | ECR-04, ECR-05, `test/unit/grolot-controle-ecriture.test.ts` |
+| ID     | Comportement attendu                                                                                                                                                                                                                                                                                                                                               | Référence                                                                            | État   | Test                                                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| CLA-01 | Étude avec une ligne de métré : après « Commencer », le classeur s'ouvre sur le Métré en moins d'une minute, sans boucle ni erreur                                                                                                                                                                                                                                 | Grolot                                                                               | Grolot | CLA-01                                                                                                                                 |
+| CLA-02 | Une saisie dans la feuille libre du classeur est enregistrée dans Grolot                                                                                                                                                                                                                                                                                           | Sheets (enregistrement continu)                                                      | Grolot | CLA-02                                                                                                                                 |
+| CLA-03 | Le classeur reste ouvert du Métré au Chiffrage                                                                                                                                                                                                                                                                                                                     | Grolot                                                                               | Grolot | CLA-03                                                                                                                                 |
+| CLA-04 | Une ligne insérée est enregistrée                                                                                                                                                                                                                                                                                                                                  | Sheets                                                                               | Grolot | CLA-04                                                                                                                                 |
+| CLA-05 | Rouvert, le classeur montre la saisie enregistrée                                                                                                                                                                                                                                                                                                                  | Sheets                                                                               | Grolot | CLA-05                                                                                                                                 |
+| CLA-06 | Ajouter, insérer ou copier une feuille demande d'abord son nom ; Annuler ne crée rien, un nom pris (sans casse) ou interdit est refusé, la feuille est rangée dans l'onglet ouvert                                                                                                                                                                                 | Excel (règles du nom), Grolot                                                        | Grolot | CLA-06                                                                                                                                 |
+| CLA-07 | Le nom des feuilles de l'autre onglet de l'étude est grisé                                                                                                                                                                                                                                                                                                         | Grolot                                                                               | Grolot | CLA-07                                                                                                                                 |
+| CLA-08 | Ouvrir une feuille de l'autre onglet fait suivre l'onglet de l'étude ; revenir rouvre la dernière feuille de l'onglet                                                                                                                                                                                                                                              | Grolot                                                                               | Grolot | CLA-08                                                                                                                                 |
+| CLA-09 | Une colonne élargie à la saisie dans le classeur est enregistrée dans Grolot ; la feuille Métré naît avec une désignation de 48 caractères                                                                                                                                                                                                                         | Grolot                                                                               | Grolot | CLA-09                                                                                                                                 |
+| CLA-10 | Une formule anglaise posée par Grolot ou un agent (point décimal, virgule entre arguments) est lue telle quelle dans l'éditeur français, puis une saisie française se lit toujours en français                                                                                                                                                                     | Grolot                                                                               | Grolot | CLA-10                                                                                                                                 |
+| CLA-11 | Bordures, police, taille, soulignement, barré, alignement vertical et retrait posés dans le classeur sont enregistrés dans Grolot et rendus à la réouverture ; une écriture de Grolot sans style laisse la mise en forme de la case                                                                                                                                | Excel, Sheets                                                                        | Grolot | CLA-11                                                                                                                                 |
+| CLA-12 | Une note et un lien posés dans le classeur sont enregistrés et rendus ; les retirer les retire de Grolot                                                                                                                                                                                                                                                           | Excel, Sheets                                                                        | Grolot | CLA-12                                                                                                                                 |
+| CLA-13 | Fusions, volets figés et lignes ou colonnes groupées du classeur sont enregistrés et rendus                                                                                                                                                                                                                                                                        | Excel, Sheets                                                                        | Grolot | CLA-13                                                                                                                                 |
+| CLA-14 | Trier, glisser des cellules vers d'autres lignes, couper des lignes entières ou décaler des cellules vers le haut ou le bas est refusé dans le Métré, le Chiffrage et le cadre de l'acheteur, avec son motif ; les feuilles ajoutées gardent tous ces gestes                                                                                                       | Grolot                                                                               | Grolot | CLA-14                                                                                                                                 |
+| CLA-15 | Supprimer le Métré, le Chiffrage ou le cadre de l'acheteur, ou une ligne du Chiffrage liée au métré, est refusé avec le motif de Grolot                                                                                                                                                                                                                            | Grolot                                                                               | Grolot | CLA-15                                                                                                                                 |
+| CLA-16 | Choix et actions du module (sélecteurs, action principale, menu « … ») dans la rangée du titre ; flèches, Entrée et Échap dans leurs menus ; toujours cliquables en lecture seule                                                                                                                                                                                  | Grolot                                                                               | Grolot | CLS-MOD (`test/e2e/grolot-classeur-seul.spec.ts`)                                                                                      |
+| CLA-17 | Le clic droit sur une case, une plage ou un onglet montre en tête les entrées de Grolot (sous-menus compris), puis le menu de l'éditeur ; sans réponse en 300 ms, le menu de l'éditeur seul                                                                                                                                                                        | Excel, Sheets (menu contextuel)                                                      | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`)                                                                                      |
+| CLA-18 | Les listes de Grolot s'ouvrent par la flèche de la case, valeurs intactes (accents, apostrophes, virgules) ; une liste posée ou changée dans le classeur est enregistrée, une liste reposée à l'identique n'envoie rien                                                                                                                                            | Excel, Sheets                                                                        | Grolot | CLS-VAL (`test/e2e/grolot-classeur-seul.spec.ts`), en français et en anglais                                                           |
+| CLA-19 | Les fils de commentaires de Grolot s'affichent sur leur case avec auteur et date ; répondre ou résoudre part vers Grolot et s'affiche tout de suite ; modifier ou supprimer un texte de Grolot est remis ; un fil retiré disparaît ; les notes de case et le fichier enregistré n'en gardent rien                                                                  | Excel, Sheets (commentaires en fil)                                                  | Grolot | CLS-COM et CLS-COM-2 (`test/e2e/grolot-commentaires.spec.ts`), en français et en anglais                                               |
+| CLA-20 | Les feuilles d'un fichier du poste (xlsx, ods) s'ajoutent après celles du classeur avec valeurs, formules, styles, largeurs, hauteurs et fusions ; un nom pris reçoit « (2) » et les formules entre feuilles importées suivent ; Grolot reçoit l'ajout comme un collage ; une annulation les retire ; fichier illisible et lecture seule refusés sans rien ajouter | Excel (Déplacer ou copier vers ce classeur), Sheets (Importer, insérer des feuilles) | Grolot | CLS-IMP et CLS-IMP-2 (`test/e2e/grolot-import.spec.ts`), en français et en anglais                                                     |
+| CLA-21 | Grolot sélectionne des lignes entières d'une feuille enregistrée (une plage par suite de lignes), l'ouvre et fait défiler jusqu'à la première, sans rien écrire ; aucune ligne connue : rien ne bouge                                                                                                                                                              | Excel, Sheets (Atteindre une plage nommée de plusieurs zones)                        | Grolot | CLS-SEL (`test/e2e/grolot-selection.spec.ts`), en français et en anglais                                                               |
+| CLA-22 | Avec une colonne connue de la feuille, Grolot sélectionne seulement la case de cette colonne sur chaque suite de lignes, la première active et à l'écran ; colonne inconnue : lignes entières                                                                                                                                                                      | Excel, Sheets (Atteindre une plage nommée de plusieurs zones)                        | Grolot | CLS-SEL (`test/e2e/grolot-selection.spec.ts`), en français et en anglais ; `PontGrolot.selectionner` (`test/unit/grolot-pont.test.ts`) |
+| CLA-23 | Une entrée de Grolot cochée porte dans le clic droit la coche de l'éditeur devant son libellé ; les entrées non cochées du même menu ou sous-menu gardent le même retrait                                                                                                                                                                                          | Excel, Sheets (option cochée d'un menu)                                              | Grolot | CLS-CTX (`test/e2e/grolot-classeur-seul.spec.ts`) ; entrée cochée (`test/unit/grolot-contexte.test.ts`)                                |
+| CLA-24 | Un changement venu de Grolot pendant une saisie attend que la case soit refermée : la valeur validée juste avant et la case ouverte sont enregistrées, chacune sur sa ligne ; elle n'est jamais refermée de force ; la sélection suit ses lignes et ses colonnes                                                                                                   | Sheets (saisie à plusieurs)                                                          | Grolot | SAI-01 à SAI-08 (`test/e2e/grolot-saisie-en-cours.spec.ts`)                                                                            |
+| CLA-25 | Rouvert, un classeur sans cadre de l'acheteur ne montre et n'enregistre que ses feuilles : la feuille du fichier vide de départ n'y entre jamais, et celle qu'une ancienne version a enregistrée est retirée si rien n'y est écrit                                                                                                                                 | Grolot                                                                               | Grolot | CLA-25 (REO-01 à REO-05 dans l'éditeur seul)                                                                                           |
+| CLA-26 | Une note de case du Métré ou du Chiffrage s'ouvre au survol et figure dans le panneau des commentaires, sous l'auteur « Note » ; ce que l'utilisateur écrit porte « Vous »                                                                                                                                                                                         | Excel, Sheets (note au survol)                                                       | Grolot | CLS-NOTE (`test/e2e/grolot-commentaires.spec.ts`)                                                                                      |
+| CLA-27 | Sans réseau, la barre montre « En attente du réseau » et « Réessayer » ; son infobulle annonce la reprise automatique, pour une saisie à envoyer comme pour une feuille à mettre à jour                                                                                                                                                                            | Sheets (hors connexion)                                                              | Grolot | État de l'hôte (`test/unit/grolot-barre-hote.test.ts`)                                                                                 |
+| CLA-28 | Un changement venu de Grolot s'écrit dans des feuilles en lecture (lecteur, traitement en cours) ou verrouillées par l'acheteur (feuille, structure du classeur) comme dans des feuilles libres ; les protections restent, la barre d'outils ne bouge pas et la saisie reste refusée                                                                               | Sheets (lecture seule, document modifié par un autre)                                | Grolot | ECR-01, ECR-02 (`test/e2e/grolot-ecriture.spec.ts`)                                                                                    |
+| CLA-29 | Une valeur de Grolot destinée à une case couverte par une fusion n'écrase pas la case visible                                                                                                                                                                                                                                                                      | Excel                                                                                | Grolot | ECR-03                                                                                                                                 |
+| CLA-30 | Un changement de Grolot que l'éditeur n'a pas gardé, quelle qu'en soit la cause, est signalé à la page hôte (`sheet:error`), qui rouvre la feuille ; rien ne part sur une autre ligne, et l'annulation reste geste par geste                                                                                                                                       | Grolot                                                                               | Grolot | ECR-04, ECR-05, `test/unit/grolot-controle-ecriture.test.ts`                                                                           |
 
 Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
 `fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun

@@ -10,6 +10,9 @@ export default async function preparer(): Promise<void> {
   const etude = await etudeNeuve(lot);
   await ligneDeMetre(etude);
   mkdirSync(env.travail(), { recursive: true });
-  writeFileSync(join(env.travail(), 'etat.json'), `${JSON.stringify({ lot, etude, debut: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(
+    join(env.travail(), 'etat.json'),
+    `${JSON.stringify({ lot, etude, debut: new Date().toISOString() }, null, 2)}\n`,
+  );
   console.log(`Banc de parité : étude de test ${etude} recréée.`);
 }

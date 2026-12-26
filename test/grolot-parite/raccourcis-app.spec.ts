@@ -3,7 +3,16 @@
 // chemin, et non la touche reçue par la page, que l'utilisateur emprunte.
 import { expect, test } from './banc';
 
-const base = [{ nom: 'Feuil1', lignes: [['Désignation', 'Quantité'], ['Enduit', 4], ['Peinture', 6]] }];
+const base = [
+  {
+    nom: 'Feuil1',
+    lignes: [
+      ['Désignation', 'Quantité'],
+      ['Enduit', 4],
+      ['Peinture', 6],
+    ],
+  },
+];
 
 test.describe('Raccourcis du menu de l’app', () => {
   // Sous Windows, l'app n'a pas de menu Édition : les raccourcis vont directement au tableur (familles ANN, CC).

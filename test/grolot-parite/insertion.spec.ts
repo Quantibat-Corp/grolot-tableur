@@ -15,7 +15,8 @@ const base = [
   },
 ];
 
-const colonneA = (f: Feuille, n = 6) => Array.from({ length: n }, (_, i) => f.cellules.get(`A${i + 1}`)?.valeur ?? null);
+const colonneA = (f: Feuille, n = 6) =>
+  Array.from({ length: n }, (_, i) => f.cellules.get(`A${i + 1}`)?.valeur ?? null);
 const ligne1 = (f: Feuille) => ['A', 'B', 'C', 'D', 'E', 'F'].map((c) => f.cellules.get(`${c}1`)?.valeur ?? null);
 
 test.describe('Insertion et suppression', () => {

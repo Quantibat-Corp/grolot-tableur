@@ -65,7 +65,13 @@ test('first spreadsheet conversion is available offline after app preparation', 
             worker.terminate();
             reject(new Error(event.message));
           };
-          worker.postMessage({ operation: 'cells-to-xlsx', data: JSON.stringify([['name', 'value'], ['离线', 12]]) });
+          worker.postMessage({
+            operation: 'cells-to-xlsx',
+            data: JSON.stringify([
+              ['name', 'value'],
+              ['离线', 12],
+            ]),
+          });
         }),
     );
     expect(magic).toEqual([0x50, 0x4b]);

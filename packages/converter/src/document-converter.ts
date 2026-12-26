@@ -19,7 +19,13 @@ import { convertCsvToXlsx, convertHtmlTableToXlsx, convertXlsxToCsv, openCsvAsXl
 export { MIME_MAP, hasEditorBinSignature, isHtmlDocument, isZipContainer, saveFileToDisk } from './file-meta';
 export { canStreamWasm, fetchWasmResponse, x2tInstantiateError } from './x2t-loading';
 export { PDF_FONT_MANIFEST, decodeCatalogFont } from './pdf-fonts';
-export { convertCsvToXlsx, convertHtmlTableToXlsx, convertXlsxToCsv, loadXlsxLibrary, openCsvAsXlsx } from './spreadsheet';
+export {
+  convertCsvToXlsx,
+  convertHtmlTableToXlsx,
+  convertXlsxToCsv,
+  loadXlsxLibrary,
+  openCsvAsXlsx,
+} from './spreadsheet';
 
 // x2t input-format constant for the editor's canvas render stream. When the
 // editor exports via "Print to PDF" (and similar render-based paths) it emits a

@@ -25,7 +25,11 @@ export function empreintePaquet(dossier) {
   const total = createHash('sha256');
   for (const fichier of fichiers.filter((f) => f !== FICHIER_PREUVE).sort()) {
     total.update(`${fichier}\0`);
-    total.update(createHash('sha256').update(readFileSync(join(dossier, fichier))).digest('hex'));
+    total.update(
+      createHash('sha256')
+        .update(readFileSync(join(dossier, fichier)))
+        .digest('hex'),
+    );
     total.update('\n');
   }
   return total.digest('hex');

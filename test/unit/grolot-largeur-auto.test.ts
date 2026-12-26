@@ -49,7 +49,11 @@ function fenetre(contenu: Contenu, largeurs: Record<number, number>) {
     _getCellTextCache: (c: number, l: number) => {
       const cellule = contenu[cle(l, c)];
       return cellule
-        ? { metrics: { width: cellule.largeurPx - 1 }, cellType: cellule.nombre ? 0 : 1, flags: { isMerged: () => false } }
+        ? {
+            metrics: { width: cellule.largeurPx - 1 },
+            cellType: cellule.nombre ? 0 : 1,
+            flags: { isMerged: () => false },
+          }
         : undefined;
     },
   };

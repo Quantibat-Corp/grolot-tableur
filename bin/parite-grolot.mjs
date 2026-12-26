@@ -23,7 +23,11 @@ if (!existsSync(join(paquet, 'editor.html'))) {
   process.exit(1);
 }
 // GROLOT_API_DIR sert à créer l'AO de test ; un lot donné (GROLOT_PARITE_LOT_ID) s'en passe.
-const requises = ['GROLOT_WEBAPP_DIR', 'GROLOT_E2E_IDENTIFIANTS', ...(process.env.GROLOT_PARITE_LOT_ID ? [] : ['GROLOT_API_DIR'])];
+const requises = [
+  'GROLOT_WEBAPP_DIR',
+  'GROLOT_E2E_IDENTIFIANTS',
+  ...(process.env.GROLOT_PARITE_LOT_ID ? [] : ['GROLOT_API_DIR']),
+];
 for (const nom of requises) {
   if (!process.env[nom]) {
     console.error(`${nom} manquant : voir docs/grolot/parite-tableur.md.`);
@@ -43,7 +47,13 @@ const run = spawnSync('npx', ['playwright', 'test', '-c', 'playwright.grolot-par
 const rapport = resolve(process.env.GROLOT_PARITE_DIR ?? '.artifacts/grolot-parite', 'rapport.json');
 const stats = existsSync(rapport) ? JSON.parse(readFileSync(rapport, 'utf8')).stats : null;
 const bilan = stats
-  ? { conformes: stats.expected, ecartsConnus: 0, echecs: stats.unexpected, ignores: stats.skipped, instables: stats.flaky }
+  ? {
+      conformes: stats.expected,
+      ecartsConnus: 0,
+      echecs: stats.unexpected,
+      ignores: stats.skipped,
+      instables: stats.flaky,
+    }
   : null;
 if (stats && existsSync(rapport)) {
   // Les écarts connus (test.fail) comptent parmi les attendus : on les dénombre par leur annotation.
@@ -75,6 +85,8 @@ if (reussi) {
   console.log(`Banc de parité réussi : preuve écrite dans ${join(paquet, FICHIER_PREUVE)}.`);
 } else {
   if (filtre) console.error('Run filtré : aucune preuve écrite (la publication exige la suite complète).');
-  console.error(`Banc de parité en échec : ${bilan ? `${bilan.echecs} échec(s)` : 'pas de rapport'}. Pas de preuve, pas de publication.`);
+  console.error(
+    `Banc de parité en échec : ${bilan ? `${bilan.echecs} échec(s)` : 'pas de rapport'}. Pas de preuve, pas de publication.`,
+  );
   process.exit(1);
 }

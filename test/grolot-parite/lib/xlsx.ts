@@ -38,7 +38,8 @@ export const position = (ref: string): { ligne: number; colonne: number } => {
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const echapper = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const echapper = (v: string) =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Classeur xlsx minimal mais complet : styles, formats de nombre, largeurs, hauteurs, fusions, volets, masquage. */
 export function fabriquerClasseur(feuilles: FeuilleSource[]): Uint8Array {
@@ -108,7 +109,9 @@ export function fabriquerClasseur(feuilles: FeuilleSource[]): Uint8Array {
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
     `<cellXfs count="${formats.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
-    formats.map((_, i) => `<xf numFmtId="${164 + i}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`).join('') +
+    formats
+      .map((_, i) => `<xf numFmtId="${164 + i}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`)
+      .join('') +
     '</cellXfs></styleSheet>';
   return createZip([
     {
@@ -120,7 +123,10 @@ export function fabriquerClasseur(feuilles: FeuilleSource[]): Uint8Array {
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
         parties
-          .map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+          .map(
+            (_, i) =>
+              `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+          )
           .join('') +
         '</Types>',
     },
@@ -139,7 +145,11 @@ export function fabriquerClasseur(feuilles: FeuilleSource[]): Uint8Array {
       name: 'xl/_rels/workbook.xml.rels',
       data:
         `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-        parties.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+        parties
+          .map(
+            (_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+          )
+          .join('') +
         `<Relationship Id="rId${parties.length + 1}" Type="${REL}/styles" Target="styles.xml"/>` +
         '</Relationships>',
     },
@@ -164,9 +174,24 @@ export type Feuille = {
 export type Classeur = { application: string | null; feuilles: Feuille[]; feuille: (nom?: string) => Feuille };
 
 const FORMATS_INTEGRES: Record<number, string> = {
-  0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00',
-  14: 'mm-dd-yy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM',
-  20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yy h:mm', 49: '@',
+  0: 'General',
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%',
+  11: '0.00E+00',
+  14: 'mm-dd-yy',
+  15: 'd-mmm-yy',
+  16: 'd-mmm',
+  17: 'mmm-yy',
+  18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM',
+  20: 'h:mm',
+  21: 'h:mm:ss',
+  22: 'm/d/yy h:mm',
+  49: '@',
 };
 
 const decoder = (t: string) =>
@@ -195,12 +220,15 @@ export async function lireClasseur(octets: Uint8Array): Promise<Classeur> {
   const cibles = new Map(
     [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attribut(m[0], 'Id'), attribut(m[0], 'Target')]),
   );
-  const partages = [...((await partie(octets, 'xl/sharedStrings.xml')) ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) =>
-    textes(m[1]),
+  const partages = [...((await partie(octets, 'xl/sharedStrings.xml')) ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(
+    (m) => textes(m[1]),
   );
   const stylesXml = (await partie(octets, 'xl/styles.xml')) ?? '';
   const formats = new Map<number, string>(
-    [...stylesXml.matchAll(/<numFmt\b[^>]*\/?>/g)].map((m) => [Number(attribut(m[0], 'numFmtId')), attribut(m[0], 'formatCode') ?? '']),
+    [...stylesXml.matchAll(/<numFmt\b[^>]*\/?>/g)].map((m) => [
+      Number(attribut(m[0], 'numFmtId')),
+      attribut(m[0], 'formatCode') ?? '',
+    ]),
   );
   const xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? '';
   const formatDuStyle = [...xfs.matchAll(/<xf\b[^>]*>/g)].map((m) => {
@@ -231,7 +259,11 @@ export async function lireClasseur(octets: Uint8Array): Promise<Classeur> {
         if (f) maitresses.set(si, { formule: decoder(f), ref });
         else if (maitresses.has(si)) {
           const m = maitresses.get(si)!;
-          f = decaler(m.formule, position(ref).ligne - position(m.ref).ligne, position(ref).colonne - position(m.ref).colonne);
+          f = decaler(
+            m.formule,
+            position(ref).ligne - position(m.ref).ligne,
+            position(ref).colonne - position(m.ref).colonne,
+          );
         }
       }
       let valeur: Cellule['valeur'] = null;
@@ -300,11 +332,14 @@ export function decaler(formule: string, lignes: number, colonnes: number): stri
     .map((morceau, i) =>
       i % 2
         ? morceau
-        : morceau.replace(/(^|[^A-Za-z0-9_.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g, (_t, avant, dc, col, dl, lig) => {
-            const c = dc ? col : lettre(indexColonne(col) + colonnes);
-            const l = dl ? lig : String(Number(lig) + lignes);
-            return `${avant}${dc}${c}${dl}${l}`;
-          }),
+        : morceau.replace(
+            /(^|[^A-Za-z0-9_.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g,
+            (_t, avant, dc, col, dl, lig) => {
+              const c = dc ? col : lettre(indexColonne(col) + colonnes);
+              const l = dl ? lig : String(Number(lig) + lignes);
+              return `${avant}${dc}${c}${dl}${l}`;
+            },
+          ),
     )
     .join('');
 }

@@ -14,7 +14,9 @@ const base = [
 ];
 
 test.describe('Saisie et clavier', () => {
-  test('SAI-01 Entrée valide et descend, Tab valide et va à droite, retour à la colonne de départ', async ({ banc }) => {
+  test('SAI-01 Entrée valide et descend, Tab valide et va à droite, retour à la colonne de départ', async ({
+    banc,
+  }) => {
     const e = await banc.ouvrir('Saisie', base);
     const t0 = Date.now();
     await e.cliquer('A5');
@@ -114,7 +116,9 @@ test.describe('Saisie et clavier', () => {
     await e.taper('7');
     await e.touche('ControlOrMeta+Enter');
     const f = (await banc.relire(e, t0)).feuille();
-    expect([f.cellules.get('B2')?.valeur, f.cellules.get('B3')?.valeur, f.cellules.get('B4')?.valeur]).toEqual([7, 7, 7]);
+    expect([f.cellules.get('B2')?.valeur, f.cellules.get('B3')?.valeur, f.cellules.get('B4')?.valeur]).toEqual([
+      7, 7, 7,
+    ]);
   });
 
   test('SAI-11 Option+Entrée insère un saut de ligne dans la cellule', async ({ banc }) => {

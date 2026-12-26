@@ -24,7 +24,8 @@ type Reference = {
 export function differences(avant: Classeur, apres: Classeur, modifiees: Set<string>): string[] {
   const ecarts: string[] = [];
   const noms = (c: Classeur) => c.feuilles.map((f) => f.nom);
-  if (JSON.stringify(noms(avant)) !== JSON.stringify(noms(apres))) ecarts.push(`feuilles : ${noms(avant)} → ${noms(apres)}`);
+  if (JSON.stringify(noms(avant)) !== JSON.stringify(noms(apres)))
+    ecarts.push(`feuilles : ${noms(avant)} → ${noms(apres)}`);
   for (const fa of avant.feuilles) {
     const fb = apres.feuilles.find((f) => f.nom === fa.nom);
     if (!fb) continue;
@@ -37,7 +38,8 @@ export function differences(avant: Classeur, apres: Classeur, modifiees: Set<str
       const vb = b?.valeur ?? null;
       const egal = typeof va === 'number' && typeof vb === 'number' ? Math.abs(va - vb) < 1e-9 : va === vb;
       if (!egal) ecarts.push(`${fa.nom}!${ref} valeur : ${JSON.stringify(va)} → ${JSON.stringify(vb)}`);
-      if ((a?.formule ?? null) !== (b?.formule ?? null)) ecarts.push(`${fa.nom}!${ref} formule : ${a?.formule} → ${b?.formule}`);
+      if ((a?.formule ?? null) !== (b?.formule ?? null))
+        ecarts.push(`${fa.nom}!${ref} formule : ${a?.formule} → ${b?.formule}`);
       if (va !== null && (a?.format ?? 'General') !== (b?.format ?? 'General'))
         ecarts.push(`${fa.nom}!${ref} format : ${a?.format} → ${b?.format}`);
     }
@@ -45,13 +47,15 @@ export function differences(avant: Classeur, apres: Classeur, modifiees: Set<str
       const b = fb.colonnes.get(col);
       if (info.largeur !== null && Math.abs((b?.largeur ?? 0) - info.largeur) > 0.6)
         ecarts.push(`${fa.nom} colonne ${col} largeur : ${info.largeur} → ${b?.largeur}`);
-      if (info.masquee !== (b?.masquee ?? false)) ecarts.push(`${fa.nom} colonne ${col} masquée : ${info.masquee} → ${b?.masquee}`);
+      if (info.masquee !== (b?.masquee ?? false))
+        ecarts.push(`${fa.nom} colonne ${col} masquée : ${info.masquee} → ${b?.masquee}`);
     }
     for (const [ligne, info] of fa.lignes) {
       const b = fb.lignes.get(ligne);
       if (info.hauteur !== null && Math.abs((b?.hauteur ?? 15) - info.hauteur) > 0.6)
         ecarts.push(`${fa.nom} ligne ${ligne} hauteur : ${info.hauteur} → ${b?.hauteur}`);
-      if (info.masquee !== (b?.masquee ?? false)) ecarts.push(`${fa.nom} ligne ${ligne} masquée : ${info.masquee} → ${b?.masquee}`);
+      if (info.masquee !== (b?.masquee ?? false))
+        ecarts.push(`${fa.nom} ligne ${ligne} masquée : ${info.masquee} → ${b?.masquee}`);
     }
     if (JSON.stringify([...fa.fusions].sort()) !== JSON.stringify([...fb.fusions].sort()))
       ecarts.push(`${fa.nom} fusions : ${fa.fusions} → ${fb.fusions}`);
@@ -68,8 +72,24 @@ const complet: FeuilleSource[] = [
     nom: 'Bordereau',
     lignes: [
       ['N°', 'Désignation', 'Unité', 'Quantité', 'Prix unitaire', 'Total', 'Date'],
-      ['1.1', 'Enduit de rebouchage', 'm²', { v: 12.5, fmt: '0.00' }, { v: 1234.5, fmt: '#,##0.00 [$€-40C]' }, { f: 'D2*E2', fmt: '#,##0.00' }, { v: serie(2026, 3, 1), fmt: 'dd/mm/yyyy' }],
-      ['1.2', 'Peinture acrylique deux couches', 'm²', { v: 40, fmt: '0.00' }, { v: 8.75, fmt: '#,##0.00 [$€-40C]' }, { f: 'D3*E3', fmt: '#,##0.00' }, null],
+      [
+        '1.1',
+        'Enduit de rebouchage',
+        'm²',
+        { v: 12.5, fmt: '0.00' },
+        { v: 1234.5, fmt: '#,##0.00 [$€-40C]' },
+        { f: 'D2*E2', fmt: '#,##0.00' },
+        { v: serie(2026, 3, 1), fmt: 'dd/mm/yyyy' },
+      ],
+      [
+        '1.2',
+        'Peinture acrylique deux couches',
+        'm²',
+        { v: 40, fmt: '0.00' },
+        { v: 8.75, fmt: '#,##0.00 [$€-40C]' },
+        { f: 'D3*E3', fmt: '#,##0.00' },
+        null,
+      ],
       ['1.3', 'Toile de verre', 'm²', { v: 0.5, fmt: '0%' }, 3, { f: 'IF(D4>0,D4*E4,0)', fmt: '#,##0.00' }, null],
       [null, 'Total HT', null, null, null, { f: 'SUM(F2:F4)', fmt: '#,##0.00' }, null],
       [null, 'TVA', null, null, { v: 0.2, fmt: '0.0%' }, { f: 'ROUND(F5*E6,2)', fmt: '#,##0.00' }, null],
@@ -96,7 +116,13 @@ test.describe('Aller-retour xlsx', () => {
     const apres = await banc.relire(e, t0);
     expect(apres.feuille('Bordereau').cellules.get('C3')?.valeur).toBe('ens');
     expect(apres.feuille('Bordereau').cellules.get('F5')?.valeur).toBeCloseTo(15431.25 + 350 + 1.5, 6);
-    expect(differences(avant, apres, new Set(['Bordereau!C3', 'Bordereau!F2', 'Bordereau!F3', 'Bordereau!F4', 'Bordereau!F5', 'Bordereau!F6']))).toEqual([]);
+    expect(
+      differences(
+        avant,
+        apres,
+        new Set(['Bordereau!C3', 'Bordereau!F2', 'Bordereau!F3', 'Bordereau!F4', 'Bordereau!F5', 'Bordereau!F6']),
+      ),
+    ).toEqual([]);
   });
 
   const manifeste = join(REFERENCES, 'references.json');
@@ -105,13 +131,18 @@ test.describe('Aller-retour xlsx', () => {
     const fichiers = references.filter((r) => r.application === application);
     if (!fichiers.length) {
       test(`ART-${application === 'Microsoft Excel' ? '02' : '03'} Fichier produit par ${application}`, () => {
-        test.info().annotations.push({ type: 'référence manquante', description: `aucun fichier ${application} dans test/grolot-parite/references` });
+        test.info().annotations.push({
+          type: 'référence manquante',
+          description: `aucun fichier ${application} dans test/grolot-parite/references`,
+        });
         test.skip(true, `référence manquante : aucun fichier ${application}`);
       });
       continue;
     }
     for (const reference of fichiers) {
-      test(`ART-${application === 'Microsoft Excel' ? '02' : '03'} ${reference.fichier} (${application}) revient identique`, async ({ banc }) => {
+      test(`ART-${application === 'Microsoft Excel' ? '02' : '03'} ${reference.fichier} (${application}) revient identique`, async ({
+        banc,
+      }) => {
         const octets = new Uint8Array(readFileSync(join(REFERENCES, reference.fichier)));
         const avant = await lireClasseur(octets);
         // Excel écrit son nom dans docProps/app.xml (Excel, Excel pour Mac, Excel Online) ; l'export de Google
@@ -120,7 +151,9 @@ test.describe('Aller-retour xlsx', () => {
         else expect(avant.application ?? null).toBeNull();
         const e = await banc.ouvrir(reference.fichier.replace(/\.xlsx$/, ''), octets);
         // La saisie va dans la feuille que le fichier ouvre (onglet actif), pas forcément la première.
-        const feuille: string = await e.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName());
+        const feuille: string = await e.frame.evaluate(() =>
+          (window as any).Asc.editor.wb.getWorksheet().model.getName(),
+        );
         const t0 = Date.now();
         await e.cliquer(reference.cellule);
         await e.taper('Grolot');

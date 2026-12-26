@@ -39,7 +39,10 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     ouvert = true;
   });
 
-  test('CLA-25 Rouvert, un classeur sans cadre ne montre et n’enregistre que ses feuilles', async ({ bureau, banc }) => {
+  test('CLA-25 Rouvert, un classeur sans cadre ne montre et n’enregistre que ses feuilles', async ({
+    bureau,
+    banc,
+  }) => {
     const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
     await e.attendreCalme();
     const montrees = await e.frame.evaluate(() => {

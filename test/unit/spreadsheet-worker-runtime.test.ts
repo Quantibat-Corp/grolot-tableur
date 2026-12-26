@@ -39,7 +39,10 @@ it('builds a workbook from cells and reads the same cells back through the real 
   expect(JSON.parse(new TextDecoder().decode(back.data))).toEqual(cells);
 });
 it('converts an HTML table into a workbook', () => {
-  const xlsx = conversion('html-to-xlsx', '<table><tr><td rowspan="2">中文</td><td>12</td></tr><tr><td>13</td></tr></table>');
+  const xlsx = conversion(
+    'html-to-xlsx',
+    '<table><tr><td rowspan="2">中文</td><td>12</td></tr><tr><td>13</td></tr></table>',
+  );
   expect(xlsx.ok).toBe(true);
   const back = JSON.parse(new TextDecoder().decode(conversion('xlsx-to-cells', xlsx.data).data));
   expect(back[0]).toEqual(['中文', 12]);

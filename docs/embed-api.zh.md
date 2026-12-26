@@ -203,19 +203,19 @@ window.addEventListener('message', (event) => {
 
 ## 消息类型参考
 
-| 方向            | 类型                        | 说明                                       |
-| --------------- | --------------------------- | ------------------------------------------ |
-| 父页面 → iframe | `document:open-url`         | 通过 URL 打开文档                          |
-| 父页面 → iframe | `document:open-file`        | 通过 `File` / `Blob` 打开文档              |
-| 父页面 → iframe | `document:open-buffer`      | 通过 `ArrayBuffer` / `Uint8Array` 打开文档 |
-| 父页面 → iframe | `document:set-readonly`     | 设置只读或可编辑                           |
-| 父页面 → iframe | `document:save`             | 保存并返回 `File`                          |
-| 父页面 → iframe | `document:get-state`        | 查询当前状态                               |
-| iframe → 父页面 | `document:ready`            | 编辑器初始化完成                           |
-| iframe → 父页面 | `document:opened`           | 文档打开完成                               |
-| iframe → 父页面 | `document:readonly-changed` | 只读状态已切换                             |
-| iframe → 父页面 | `document:saved`            | 保存完成，返回文件（含 `dirty`）           |
-| iframe → 父页面 | `document:dirty-changed`    | 未保存标志翻转（`{ dirty }`）              |
+| 方向            | 类型                        | 说明                                                |
+| --------------- | --------------------------- | --------------------------------------------------- |
+| 父页面 → iframe | `document:open-url`         | 通过 URL 打开文档                                   |
+| 父页面 → iframe | `document:open-file`        | 通过 `File` / `Blob` 打开文档                       |
+| 父页面 → iframe | `document:open-buffer`      | 通过 `ArrayBuffer` / `Uint8Array` 打开文档          |
+| 父页面 → iframe | `document:set-readonly`     | 设置只读或可编辑                                    |
+| 父页面 → iframe | `document:save`             | 保存并返回 `File`                                   |
+| 父页面 → iframe | `document:get-state`        | 查询当前状态                                        |
+| iframe → 父页面 | `document:ready`            | 编辑器初始化完成                                    |
+| iframe → 父页面 | `document:opened`           | 文档打开完成                                        |
+| iframe → 父页面 | `document:readonly-changed` | 只读状态已切换                                      |
+| iframe → 父页面 | `document:saved`            | 保存完成，返回文件（含 `dirty`）                    |
+| iframe → 父页面 | `document:dirty-changed`    | 未保存标志翻转（`{ dirty }`）                       |
 | iframe → 父页面 | `document:open-failed`      | `document:opened` 之后文件未能加载（`{ message }`） |
-| iframe → 父页面 | `document:state`            | 当前状态响应                               |
-| iframe → 父页面 | `document:error`            | 操作失败                                   |
+| iframe → 父页面 | `document:state`            | 当前状态响应                                        |
+| iframe → 父页面 | `document:error`            | 操作失败                                            |

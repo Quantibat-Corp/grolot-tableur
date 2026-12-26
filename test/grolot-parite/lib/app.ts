@@ -19,8 +19,11 @@ const CALME = 4_000;
 function dossierApp(): string {
   const webapp = env.webapp();
   if (!existsSync(join(webapp, 'dist/electron/main.cjs')))
-    throw new Error(`${webapp}/dist/electron/main.cjs absent : construire l'app de bureau locale (docs/grolot/parite-tableur.md).`);
-  if (!existsSync(join(env.tableur(), 'editor.html'))) throw new Error(`${env.tableur()}/editor.html absent : node bin/build-grolot.mjs.`);
+    throw new Error(
+      `${webapp}/dist/electron/main.cjs absent : construire l'app de bureau locale (docs/grolot/parite-tableur.md).`,
+    );
+  if (!existsSync(join(env.tableur(), 'editor.html')))
+    throw new Error(`${env.tableur()}/editor.html absent : node bin/build-grolot.mjs.`);
   const app = join(env.travail(), 'app');
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(app, '.artifacts/tableur'), { recursive: true });
@@ -89,7 +92,8 @@ export class AppBureau {
     const { page } = this;
     const limite = Date.now() + 60_000;
     // L'app choisit sa page après avoir relu la session du profil : attendre la connexion ou l'espace.
-    while (Date.now() < limite && !/\/(authentification|espace|onboarding)/.test(page.url())) await page.waitForTimeout(250);
+    while (Date.now() < limite && !/\/(authentification|espace|onboarding)/.test(page.url()))
+      await page.waitForTimeout(250);
     if (page.url().includes('/authentification')) {
       const { email, password } = identifiants();
       await page.locator('input[type="email"], input[name="email"]').first().fill(email);
@@ -97,7 +101,10 @@ export class AppBureau {
       await page.locator('button[type="submit"]').first().click();
       await page.waitForURL((u) => !u.pathname.includes('/authentification'), { timeout: 60_000 });
     }
-    await page.getByRole('button', { name: 'Refuser' }).click({ timeout: 3_000 }).catch(() => {});
+    await page
+      .getByRole('button', { name: 'Refuser' })
+      .click({ timeout: 3_000 })
+      .catch(() => {});
   }
 
   /**
@@ -149,12 +156,22 @@ export class AppBureau {
   async ouvrirClasseur(etude: string, module: 'metre' | 'chiffrage'): Promise<Editeur> {
     // L'étude du banc a une ligne de métré : après « Commencer » (onglet pas encore ouvert dans l'entreprise),
     // la page montre le classeur, chargé d'avance, comme pour l'utilisateur.
-    return this.ouvrir(`/espace/etudes/${etude}/${module}`, 'Classeur', /\/classeurs\/[^/]+\/operations\/$/, async () => {
-      const commencer = this.page.getByRole('button', { name: 'Commencer', exact: true });
-      if (await commencer.isVisible().catch(() => false)) await commencer.click().catch(() => {});
-      if (await this.page.getByText('Le classeur n’a pas pu s’ouvrir').isVisible().catch(() => false))
-        throw new Error('Le classeur n’a pas pu s’ouvrir (message affiché par la page).');
-    });
+    return this.ouvrir(
+      `/espace/etudes/${etude}/${module}`,
+      'Classeur',
+      /\/classeurs\/[^/]+\/operations\/$/,
+      async () => {
+        const commencer = this.page.getByRole('button', { name: 'Commencer', exact: true });
+        if (await commencer.isVisible().catch(() => false)) await commencer.click().catch(() => {});
+        if (
+          await this.page
+            .getByText('Le classeur n’a pas pu s’ouvrir')
+            .isVisible()
+            .catch(() => false)
+        )
+          throw new Error('Le classeur n’a pas pu s’ouvrir (message affiché par la page).');
+      },
+    );
   }
 
   /** Va à une adresse de l'app et attend le tableur dont le document porte ce titre ; `envois` : requêtes d'enregistrement. */
@@ -177,7 +194,9 @@ export class AppBureau {
           }, titre)
           .catch(() => false);
         // Un éditeur chargé d'avance existe déjà, caché (cadre de taille nulle) : on attend celui qui est affiché.
-        const boite = pret ? await (await frame.frameElement().catch(() => null))?.boundingBox().catch(() => null) : null;
+        const boite = pret
+          ? await (await frame.frameElement().catch(() => null))?.boundingBox().catch(() => null)
+          : null;
         if (pret && boite && boite.width > 100 && boite.height > 100) {
           const editeur = new Editeur(this.page, frame, envois);
           this.ouverts.push(editeur);
@@ -188,10 +207,14 @@ export class AppBureau {
       await this.page.waitForTimeout(100);
     }
     const titres = await Promise.all(
-      this.page.frames().map((f) => f.evaluate(() => String((window as any).Asc?.editor?.documentTitle ?? '-')).catch(() => '?')),
+      this.page
+        .frames()
+        .map((f) => f.evaluate(() => String((window as any).Asc?.editor?.documentTitle ?? '-')).catch(() => '?')),
     );
     await this.page.screenshot({ path: join(env.travail(), `echec-ouverture-${Date.now()}.png`) }).catch(() => {});
-    throw new Error(`La pièce ${titre} ne s'est pas ouverte dans le tableur (${this.page.url()} ; cadres : ${titres.join(', ')}).`);
+    throw new Error(
+      `La pièce ${titre} ne s'est pas ouverte dans le tableur (${this.page.url()} ; cadres : ${titres.join(', ')}).`,
+    );
   }
 
   /** Quitte l'éditeur par la navigation de l'app, seulement une fois chaque saisie confirmée enregistrée. */
@@ -226,7 +249,8 @@ export class Editeur {
     readonly frame: Frame,
     private readonly motif: RegExp,
   ) {
-    const suivie = (r: { method: () => string; url: () => string }) => r.method() === 'POST' && this.motif.test(new URL(r.url()).pathname);
+    const suivie = (r: { method: () => string; url: () => string }) =>
+      r.method() === 'POST' && this.motif.test(new URL(r.url()).pathname);
     // Chaque réponse est rattachée à sa propre requête.
     const parRequete = new WeakMap<object, (typeof this.envois)[number]>();
     page.on('request', (r) => {
@@ -303,9 +327,7 @@ export class Editeur {
       ({ colonne, ou }) => {
         const ws = (window as any).Asc.editor.wb.getWorksheet();
         const r = (window as any).devicePixelRatio;
-        return colonne
-          ? { y: ws.headersHeight / 2 / r, bord: ou }
-          : { x: ws.headersWidth / 2 / r, bord: ou };
+        return colonne ? { y: ws.headersHeight / 2 / r, bord: ou } : { x: ws.headersWidth / 2 / r, bord: ou };
       },
       { colonne, ou },
     );
@@ -320,7 +342,10 @@ export class Editeur {
 
   // ------------------------------------------------------------ actions
 
-  async cliquer(ref: string, options: { bouton?: 'left' | 'right'; maj?: boolean; double?: boolean } = {}): Promise<void> {
+  async cliquer(
+    ref: string,
+    options: { bouton?: 'left' | 'right'; maj?: boolean; double?: boolean } = {},
+  ): Promise<void> {
     const p = await this.point(ref);
     if (options.maj) await this.page.keyboard.down('Shift');
     if (options.double) await this.page.mouse.dblclick(p.x, p.y);
@@ -340,7 +365,8 @@ export class Editeur {
     await this.page.mouse.move(de.x, de.y);
     await this.page.mouse.down();
     const pas = 8;
-    for (let i = 1; i <= pas; i++) await this.page.mouse.move(de.x + ((a.x - de.x) * i) / pas, de.y + ((a.y - de.y) * i) / pas);
+    for (let i = 1; i <= pas; i++)
+      await this.page.mouse.move(de.x + ((a.x - de.x) * i) / pas, de.y + ((a.y - de.y) * i) / pas);
     await this.page.mouse.up();
     await this.page.waitForTimeout(300);
   }
@@ -422,10 +448,13 @@ export class Editeur {
     else
       await this.frame.evaluate((n) => {
         const api = (window as any).Asc.editor;
-        for (let i = 0; i < api.asc_getWorksheetsCount(); i++) if (api.asc_getWorksheetName(i) === n) api.asc_showWorksheet(i);
+        for (let i = 0; i < api.asc_getWorksheetsCount(); i++)
+          if (api.asc_getWorksheetName(i) === n) api.asc_showWorksheet(i);
       }, nom);
     await expect
-      .poll(() => this.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName()), { timeout: 10_000 })
+      .poll(() => this.frame.evaluate(() => (window as any).Asc.editor.wb.getWorksheet().model.getName()), {
+        timeout: 10_000,
+      })
       .toBe(nom);
   }
 
@@ -446,7 +475,8 @@ export class Editeur {
   async affiche(ref: string): Promise<string> {
     const { ligne, colonne } = position(ref);
     return this.frame.evaluate(
-      ({ ligne, colonne }) => (window as any).Asc.editor.wb.getWorksheet().model.getCell3(ligne, colonne).getValueWithFormat(),
+      ({ ligne, colonne }) =>
+        (window as any).Asc.editor.wb.getWorksheet().model.getCell3(ligne, colonne).getValueWithFormat(),
       { ligne, colonne },
     );
   }
@@ -458,7 +488,11 @@ export class Editeur {
       ({ ligne, colonne }) => {
         const c = (window as any).Asc.editor.wb.getWorksheet().model.getCell3(ligne, colonne);
         const formule = c.getFormula?.() || null;
-        return { valeur: String(c.getValueWithoutFormat()), formule: formule ? `=${formule}` : null, format: c.getNumFormatStr() };
+        return {
+          valeur: String(c.getValueWithoutFormat()),
+          formule: formule ? `=${formule}` : null,
+          format: c.getNumFormatStr(),
+        };
       },
       { ligne, colonne },
     );
@@ -537,7 +571,10 @@ export class Editeur {
     return this.frame.evaluate(() => {
       const m = (window as any).Asc.editor.wb.getWorksheet().model;
       const L = (c: number) => String.fromCharCode(65 + c);
-      return m.mergeManager.getAll().map((x: any) => `${L(x.bbox.c1)}${x.bbox.r1 + 1}:${L(x.bbox.c2)}${x.bbox.r2 + 1}`).sort();
+      return m.mergeManager
+        .getAll()
+        .map((x: any) => `${L(x.bbox.c1)}${x.bbox.r1 + 1}:${L(x.bbox.c2)}${x.bbox.r2 + 1}`)
+        .sort();
     });
   }
 
