@@ -126,25 +126,46 @@ function syncReadonlyChrome(readonly: boolean): void {
 
 export function setReadonlyMode(readonly: boolean): void {
   isReadonlyMode = readonly;
+  if (!hostWrites) restrict(readonly);
+  syncReadonlyChrome(readonly);
+}
 
+function restrict(readonly: boolean): void {
   // The SDK restriction API switches the live editor between view and edit in
   // place, no rebuild. The editor must be mounted with full edit permissions
   // for this to be reversible (see createPersonalEditorInstance: restriction
   // is applied after load, never via permissions.edit=false at mount).
   const api = getSdkEditorApi();
-  if (api) {
-    if (readonly) {
-      api.asc_setRestriction?.(ASC_RESTRICTION_VIEW);
-    } else {
-      api.asc_removeRestriction?.(ASC_RESTRICTION_VIEW);
-      api.asc_setRestriction?.(ASC_RESTRICTION_NONE);
-    }
+  if (!api) return;
+  if (readonly) {
+    api.asc_setRestriction?.(ASC_RESTRICTION_VIEW);
+  } else {
+    api.asc_removeRestriction?.(ASC_RESTRICTION_VIEW);
+    api.asc_setRestriction?.(ASC_RESTRICTION_NONE);
   }
-  syncReadonlyChrome(readonly);
 }
 
 export function getReadonlyMode(): boolean {
   return isReadonlyMode;
+}
+
+/** Host writes in progress: the restriction comes back after the last one. */
+let hostWrites = 0;
+
+/**
+ * Run a host write in a readonly document. Under the restriction the SDK drops
+ * the write without an error, so it is lifted for that time only; the chrome
+ * stays locked, the user sees nothing move.
+ */
+export async function writeDespiteReadonly<T>(write: () => Promise<T>): Promise<T> {
+  hostWrites += 1;
+  if (isReadonlyMode) restrict(false);
+  try {
+    return await write();
+  } finally {
+    hostWrites -= 1;
+    if (!hostWrites && isReadonlyMode) restrict(true);
+  }
 }
 
 /** Record the mode a newly created editor is being mounted in. */

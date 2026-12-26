@@ -4,7 +4,7 @@
 //   sheet:snapshot -> sheet:snapshot-ready { feuilles } : contenu du fichier ouvert, pour créer le classeur ;
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
-//     attend qu'aucune case ne soit en cours de saisie ;
+//     attend qu'aucune case ne soit en cours de saisie ; en lecture aussi, comme sheet:bind (`writesReadOnly`) ;
 //   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
 //     la case en cours de saisie refermée ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
@@ -17,6 +17,7 @@
 
 import { aligner, appliquer, type Instantane } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
+import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { cadre, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
@@ -274,7 +275,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     let aCompleter: string[] = [];
     this.depart = null;
     try {
-      ({ aCompleter, depart: this.depart } = await aligner(win, this.ombre, instantane));
+      ({ aCompleter, depart: this.depart } = await writeDespiteReadonly(() => aligner(win, this.ombre, instantane)));
     } finally {
       this.structures = [];
       this.sales.clear();
@@ -290,7 +291,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     await this.saisieTerminee();
     if (!this.lie) return;
     const win = this.win();
-    await this.sansEcho(() => appliquer(win, this.ombre, operations));
+    await this.sansEcho(() => writeDespiteReadonly(() => appliquer(win, this.ombre, operations)));
   }
 
   /** Affiche la feuille enregistrée `id` (sans effet si elle n'est pas dans le classeur). */

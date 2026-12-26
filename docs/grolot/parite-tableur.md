@@ -362,6 +362,7 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 | CLA-25 | Rouvert, un classeur sans cadre de l'acheteur ne montre et n'enregistre que ses feuilles : la feuille du fichier vide de départ n'y entre jamais, et celle qu'une ancienne version a enregistrée est retirée si rien n'y est écrit | Grolot | Grolot | CLA-25 (REO-01 à REO-05 dans l'éditeur seul) |
 | CLA-26 | Une note de case du Métré ou du Chiffrage s'ouvre au survol et figure dans le panneau des commentaires, sous l'auteur « Note » ; ce que l'utilisateur écrit porte « Vous » | Excel, Sheets (note au survol) | Grolot | CLS-NOTE (`test/e2e/grolot-commentaires.spec.ts`) |
 | CLA-27 | Sans réseau, la barre montre « En attente du réseau » et « Réessayer » ; son infobulle annonce la reprise automatique, pour une saisie à envoyer comme pour une feuille à mettre à jour | Sheets (hors connexion) | Grolot | État de l'hôte (`test/unit/grolot-barre-hote.test.ts`) |
+| CLA-28 | Un changement venu de Grolot s'écrit dans des feuilles en lecture (lecteur, traitement en cours) ; la barre d'outils ne bouge pas et la saisie reste refusée ; rouvertes, une saisie part sur sa ligne | Sheets (lecture seule, document modifié par un autre) | Grolot | LEC-01, LEC-02 (`test/e2e/grolot-lecture.spec.ts`) |
 
 Mise en forme enregistrée (clé `s` d'une case) : `b`, `i`, `u` (`true` ou `double`), `st`, `color`, `fill`, `fs`,
 `fn`, `nf`, `ha`, `va` (`top`, `center`, `bottom`), `wrap`, `indent` et `bd` (côtés `t`, `b`, `l`, `r`, chacun

@@ -68,7 +68,7 @@ const importFeuilles = new ImportFeuilles(pontGrolot, cadre, getReadonlyMode);
  * host:views, host:piece, host:module), demande les entrées du clic droit (sheet:context), cochées comprises,
  * garde les listes de validation des feuilles, montre les fils de commentaires de Grolot (host:comments), ajoute les
  * feuilles d'un fichier du poste (sheet:import) et sélectionne des lignes de Grolot (sheet:select), ou leurs cases
- * d'une colonne.
+ * d'une colonne. Une écriture de Grolot aboutit dans des feuilles en lecture (writesReadOnly).
  */
 const FONCTIONS = {
   hostBar: true,
@@ -81,6 +81,7 @@ const FONCTIONS = {
   sheetSelect: true,
   sheetSelectCell: true,
   contextChecked: true,
+  writesReadOnly: true,
 };
 
 function getQueryValue(key: string): string | null {

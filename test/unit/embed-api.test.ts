@@ -224,6 +224,7 @@ describe('embed-api', () => {
         sheetSelect: true,
         sheetSelectCell: true,
         contextChecked: true,
+        writesReadOnly: true,
       });
     });
 
