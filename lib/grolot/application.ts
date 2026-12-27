@@ -1,6 +1,6 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
-import { Annulation } from './annulation';
+import { Annulation, effetDunDeplacement } from './annulation';
 import { intervalles } from './contexte';
 import {
   absorberFeuilles,
@@ -75,6 +75,7 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
   let gardees = true;
   let commencee = false;
   const annulation = new Annulation(win.AscCommon.History);
+  const deplacement = effetDunDeplacement(operations, ombre);
   try {
     const ecriture = (builder: any) => {
       commencee = true;
@@ -102,7 +103,8 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
     const deplacee = deplacements.length > 0 || operations.some((op) => changeLesRangs(op) || renomme(op));
-    annulation.terminer(commencee && (deplacee || !gardees));
+    if (!commencee || (gardees && !deplacee)) annulation.terminer('sortir');
+    else annulation.terminer(gardees ? deplacement : 'effacer');
   }
   if (gardees) return;
   // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.

@@ -274,6 +274,7 @@ tenues par Grolot et le cadre de l'acheteur (CLA-14).
 | ANN-09 | Cmd+Z ne défait que les gestes de l'utilisateur, jamais ce que Grolot ou un autre poste vient d'écrire ; Rétablir reste possible         | Sheets        | Grolot | ANN-09 (`test/e2e/grolot-annulation.spec.ts`), `test/unit/grolot-annulation.test.ts` |
 | ANN-10 | Des lignes, des colonnes ou des feuilles déplacées ou renommées ailleurs : les gestes d'avant, retenus par leur place, ne se défont plus | Grolot        | Grolot | ANN-10 (`test/e2e/grolot-annulation.spec.ts`)                                        |
 | ANN-11 | Une ligne insérée ici se retire par Cmd+Z, et ce que Grolot a écrit depuis reste sur sa ligne                                            | Sheets        | Grolot | ANN-11 (`test/e2e/grolot-annulation.spec.ts`)                                        |
+| ANN-12 | « Ajouter une note » se défait par Cmd+Z ; une ligne vidée que Grolot retire laisse défaire les gestes d'avant                           | Sheets        | Grolot | ANN-12 (`test/e2e/grolot-annulation.spec.ts`)                                        |
 
 ## Raccourcis du menu de l'app (APP)
 
@@ -436,7 +437,9 @@ un nom d'onglet ou un glissement est ouvert. Une demande de Grolot qui change ce
 attend celle d'une saisie ; au bout d'une minute, `sheet:busy:error`, et la page la renouvelle.
 
 Annulation (`lib/grolot/annulation.ts`) : une écriture de Grolot n'entre pas dans les gestes que Cmd+Z défait. Elle les efface
-si elle déplace des lignes, des colonnes ou des feuilles, ou renomme une feuille.
+si elle déplace des lignes, des colonnes ou des feuilles, ou renomme une feuille ; deux exceptions se défont comme un geste
+d'ici, sans rien enlever à personne : la ligne que l'utilisateur ajoute par la page (`decaler`, que l'API ne garde pas au
+journal) et le retrait de lignes ou de colonnes vides.
 
 Listes de validation (`validations` de la feuille et de `feuille.modifier`) : `[{ l1, c1, l2, c2, valeurs }]`, plages
 en identifiants de lignes et de colonnes comme les fusions, comparées par leur sens (mêmes cases, mêmes valeurs dans

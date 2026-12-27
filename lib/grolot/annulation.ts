@@ -1,6 +1,14 @@
 // Ctrl+Z ne défait que les gestes de l'utilisateur. Défait, un changement venu de Grolot repartirait comme une saisie d'ici :
 // celui qui l'a fait ailleurs le perdrait.
 
+import type { Ombre, Operation } from './ombre';
+
+/**
+ * Ce que l'écriture de Grolot devient dans la pile : elle en sort ; elle y reste, défaite comme un geste d'ici ; ou elle
+ * l'efface.
+ */
+export type Effet = 'sortir' | 'rester' | 'effacer';
+
 /** Gestes à défaire et à refaire, relevés avant une écriture de Grolot. */
 export class Annulation {
   private points: unknown[];
@@ -11,14 +19,10 @@ export class Annulation {
     this.index = historique.Index;
   }
 
-  /**
-   * Retire l'écriture de Grolot de ce que Ctrl+Z défait. `deplacee` : des lignes, des colonnes ou des feuilles ont changé
-   * de place ou de nom, et les gestes d'avant, retenus par leur place, toucheraient d'autres cases : aucun ne se défait plus.
-   */
-  terminer(deplacee: boolean): void {
+  terminer(effet: Effet): void {
     const { historique } = this;
-    if (deplacee) historique.Clear();
-    else {
+    if (effet === 'effacer') historique.Clear();
+    if (effet === 'sortir') {
       historique.Points = this.points;
       historique.Index = this.index;
       historique._sendCanUndoRedo();
@@ -26,4 +30,22 @@ export class Annulation {
     // Le fichier a changé, même sans geste à défaire.
     historique.ForceSave = true;
   }
+}
+
+/**
+ * Effet d'une écriture qui déplace des lignes, des colonnes ou des feuilles : les gestes d'avant, retenus par leur place, ne
+ * se défont qu'après elle. Elle reste donc dans la pile quand la défaire n'enlève rien à personne (ligne que l'utilisateur
+ * ajoute par la page, lignes ou colonnes vides retirées), et l'efface sinon.
+ */
+export function effetDunDeplacement(operations: Operation[], ombre: Ombre): Effet {
+  const retirees = new Map<string, Set<string>>();
+  for (const { op, feuille, ids, decaler } of operations) {
+    if (op === 'lignes.inserer' && decaler) continue;
+    if (op !== 'lignes.supprimer' && op !== 'colonnes.supprimer') return 'effacer';
+    retirees.set(feuille, new Set([...(retirees.get(feuille) ?? []), ...ids]));
+  }
+  for (const [feuille, ids] of retirees)
+    for (const [id, { v, f, n, h }] of ombre.parId(feuille)?.cellules ?? [])
+      if ((v || f || n || h) && id.split('|').some((rang) => ids.has(rang))) return 'effacer';
+  return 'rester';
 }

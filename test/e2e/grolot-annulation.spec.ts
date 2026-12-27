@@ -111,4 +111,26 @@ test.describe('Grolot : annuler et rétablir', () => {
     ]);
     expect(await lire(frame, 'D4', undefined, true)).toEqual([['SUM(A2:A4)']]);
   });
+
+  test('ANN-12 : la ligne ajoutée par « Ajouter une note », ou retirée vide, laisse défaire les gestes d’avant', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await saisir(page, frame, [3, 1], 'Avant');
+    await cellules(page);
+    const note = { op: 'lignes.inserer', feuille: 'metre', position: 1, ids: ['note'], decaler: true };
+    expect(await appliquer(page, [note])).toBe('sheet:applied');
+    await saisir(page, frame, [1, 1], 'Une note');
+    await raccourci(page, 'ControlOrMeta+z');
+    await viderRecus(page);
+    // Vidée, la note n'a plus lieu d'être : Grolot retire sa ligne.
+    expect(await appliquer(page, [{ op: 'lignes.supprimer', feuille: 'metre', ids: ['note'] }])).toBe('sheet:applied');
+    expect(await lire(frame, 'B2:B4')).toEqual([['Peinture des murs'], ['Plafonds'], ['Avant']]);
+    for (let i = 0; i < 3; i += 1) await raccourci(page, 'ControlOrMeta+z');
+    expect(await lire(frame, 'B2:B4')).toEqual([['Peinture des murs'], ['Plafonds'], ['Boiseries']]);
+    const envoi = await envoyees(page);
+    const retirees = envoi.filter(({ op }) => op === 'lignes.supprimer').flatMap(({ ids }) => ids);
+    expect(retirees).toEqual(envoi.filter(({ op }) => op === 'lignes.inserer').flatMap(({ ids }) => ids));
+  });
 });
