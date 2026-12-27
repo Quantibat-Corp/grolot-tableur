@@ -309,6 +309,38 @@ test.describe('Grolot : formules', () => {
     expect(await envoyees(page)).toEqual([]);
   });
 
+  test('FOR-17 : une formule sur plusieurs cases reçue après une ligne insérée dans ses cases ne s’y répète pas', async ({
+    page,
+  }) => {
+    const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: NOMBRES }));
+    expect(await appliquer(page, elargir(feuille, 9, 6))).toBe('sheet:applied');
+    const f = '=_xlfn.SEQUENCE(3,2)';
+    const inseree = feuille.lignes.splice(1, 0, { id: 'inseree' });
+    expect(inseree).toEqual([]);
+    expect(await appliquer(page, [{ op: 'lignes.inserer', feuille: feuille.id, position: 1, ids: ['inseree'] }])).toBe(
+      'sheet:applied',
+    );
+    // Cases que remplissait la formule avant la ligne insérée : C1:D1, puis C3:D4.
+    const cases: [number, number, Record<string, unknown>][] = [
+      [0, 2, { t: 'n', v: '1', f, s: { mat: '3x2d' } }],
+      [0, 3, { t: 'n', v: '2', f }],
+      [2, 2, { t: 'n', v: '3', f }],
+      [2, 3, { t: 'n', v: '4', f }],
+      [3, 2, { t: 'n', v: '5', f }],
+      [3, 3, { t: 'n', v: '6', f }],
+    ];
+    await envoyees(page);
+    await viderRecus(page);
+    expect(await appliquer(page, ecrire(feuille, ...cases))).toBe('sheet:applied');
+    expect(await lire(frame, 'C1:D5')).toEqual([
+      ['1', '2'],
+      ['3', '4'],
+      ['5', '6'],
+      ['', ''],
+      ['', ''],
+    ]);
+  });
+
   test('FOR-11 : une formule gênée s’étend dans sa feuille, jamais dans celle où une valeur vient de changer', async ({
     page,
   }) => {

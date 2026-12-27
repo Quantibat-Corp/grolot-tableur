@@ -5,8 +5,10 @@
 import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debordements';
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
-import { memeFormule, memeFormuleDecalee } from './formules';
+import { memeFormule } from './formules';
 import { styleEgal } from './mise-en-forme';
+import { placeDe } from './ordre-feuilles';
+import { REFERENCE_PERDUE, referencesPerdues, type Reecriture } from './references';
 import { canoniques, type ValidationLue } from './validations';
 
 export type Operation = Record<string, any> & { op: string };
@@ -156,7 +158,6 @@ function sansContenu({ s, n, h }: CelluleLue): CelluleLue | undefined {
 const VIDE: CelluleLue = { t: 's', v: '' };
 
 const NOM_INCONNU = '#NAME?';
-const REFERENCE_PERDUE = '#REF!';
 
 /** Cellule de Grolot au format du tableur : une clé absente le reste, `{}` ou `''` demandent un retrait. */
 export function depuisDb({ t, v, f, s, n, h }: CelluleDb): CelluleLue {
@@ -197,8 +198,8 @@ export class Ombre {
   recalculees = new Set<string>();
   /** Classeur ouvert sans le fichier dont il vient : ce que Grolot n'en décrit pas (tableau croisé, lien) manque ici. */
   sansFichier = false;
-  /** Lignes, colonnes ou feuilles déplacées ou renommées depuis le dernier envoi : l'éditeur a réécrit des formules. */
-  reecrites = false;
+  /** De quoi reconnaître les formules que l'éditeur a réécrites depuis le dernier envoi ; null s'il n'en a pas eu à suivre. */
+  reecriture: Reecriture | null = null;
 
   parWs(wsId: string): FeuilleOmbre | undefined {
     return this.feuilles.find((f) => f.wsId === wsId);
@@ -302,6 +303,24 @@ export class Ombre {
   }
 
   /**
+   * Une fois la copie à l'écran : les résultats gardés malgré un `#REF!` dont la cause n'est pas le fichier absent. La
+   * formule, ou une de celles qu'elle lit, a perdu ses cases chez Grolot aussi : l'erreur lui est due.
+   */
+  rendreLesReferencesPerdues(): void {
+    if (!this.sansFichier) return;
+    const perdue = referencesPerdues(this.feuilles);
+    for (const feuille of this.feuilles) {
+      for (const [id, tenu] of feuille.tenus) {
+        const cellule = feuille.cellules.get(id);
+        if (!cellule || !perdue(feuille, id)) continue;
+        feuille.cellules.set(id, { ...cellule, ...tenu });
+        feuille.tenus.delete(id);
+        this.recalculees.add(feuille.wsId);
+      }
+    }
+  }
+
+  /**
    * Case saisie, avec le résultat que Grolot en garde : une mise en forme, ou une ligne insérée plus haut, ne remplace
    * pas par une erreur ce que ce poste ne sait pas calculer. Une autre formule tapée à la place part avec la sienne.
    */
@@ -312,9 +331,8 @@ export class Ombre {
     precedente?: CelluleLue,
   ): CelluleLue {
     const tenu = feuille.tenus.get(id);
-    const memes = this.reecrites ? memeFormuleDecalee : memeFormule;
-    if (tenu && memes(precedente?.f ?? '', cellule.f ?? '') && this.incalculable({ ...cellule, ...tenu }, cellule))
-      return { ...cellule, ...tenu };
+    const memes = this.memeFormuleSuivie(feuille, precedente?.f ?? '', cellule.f ?? '');
+    if (tenu && memes && this.incalculable({ ...cellule, ...tenu }, cellule)) return { ...cellule, ...tenu };
     feuille.tenus.delete(id);
     return cellule;
   }
@@ -322,24 +340,34 @@ export class Ombre {
   /**
    * Case saisie, avec la part que l'utilisateur n'a pas touchée (`r`) : le contenu sous une mise en forme ou dans une
    * formule que l'éditeur a récrite, la mise en forme sous une saisie. Cette part cède, chez Grolot, à ce qu'un autre a
-   * écrit dans la case entre-temps. L'étendue d'une formule part avec elle.
+   * écrit dans la case entre-temps. L'étendue d'une formule part avec elle, dans sa mise en forme.
    */
-  private ecriture(ligne: string, colonne: string, cellule: CelluleLue, precedente: CelluleLue = VIDE): CelluleDb {
+  private ecriture(
+    feuille: FeuilleOmbre,
+    ligne: string,
+    colonne: string,
+    cellule: CelluleLue,
+    precedente: CelluleLue = VIDE,
+  ): CelluleDb {
     const db = versDb(ligne, colonne, cellule, precedente);
-    const forme = sansContenu(cellule);
-    const memeForme = celluleEgale(sansContenu(precedente), forme);
-    if (!this.memeContenu(precedente, cellule)) return forme && memeForme && !cellule.m ? { ...db, r: 'forme' } : db;
-    if (!memeForme || cellule.m || precedente.m) return { ...db, r: 'contenu' };
-    // Formule récrite : la mise en forme n'est pas redite.
-    const { s: _s, n: _n, h: _h, ...reste } = db;
-    return { ...reste, r: 'contenu' };
+    if (!this.memeContenu(feuille, precedente, cellule)) {
+      const habillee = 's' in db || 'n' in db || 'h' in db;
+      return habillee && celluleEgale(sansContenu(precedente), sansContenu(cellule)) ? { ...db, r: 'forme' } : db;
+    }
+    // Ce qui n'a pas changé n'est pas redit : la note posée ici laisse le fond qu'un autre vient de donner à la case.
+    if (!cellule.m && !precedente.m && styleEgal(precedente.s, cellule.s)) delete db.s;
+    for (const cle of ['n', 'h'] as const) if ((precedente[cle] || '') === (cellule[cle] || '')) delete db[cle];
+    return { ...db, r: 'contenu' };
   }
 
-  private memeContenu(avant: CelluleLue, apres: CelluleLue): boolean {
+  private memeContenu(feuille: FeuilleOmbre, avant: CelluleLue, apres: CelluleLue): boolean {
     if (!avant.f && !apres.f) return (!avant.v && !apres.v) || celluleEgale(contenu(avant), contenu(apres));
-    if (!avant.f || !apres.f) return false;
-    if (!this.reecrites) return memeFormule(avant.f, apres.f);
-    return memeFormuleDecalee(avant.f, apres.f) || apres.f.includes(REFERENCE_PERDUE);
+    return Boolean(avant.f && apres.f) && this.memeFormuleSuivie(feuille, avant.f!, apres.f!);
+  }
+
+  /** Même formule, telle quelle ou récrite par l'éditeur pour suivre les cases qu'elle lit. */
+  private memeFormuleSuivie(feuille: FeuilleOmbre, avant: string, apres: string): boolean {
+    return memeFormule(avant, apres) || Boolean(this.reecriture?.suit(avant, apres, feuille.id));
   }
 
   /** Cases que Grolot enregistre comme remplies par une de ces formules. */
@@ -549,9 +577,8 @@ export class Ombre {
         : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
-        ecritures.push(
-          this.ecriture(ligne, colonne, this.avecResultatTenu(feuille, id, cellule, precedente), precedente),
-        );
+        const tenue = this.avecResultatTenu(feuille, id, cellule, precedente);
+        ecritures.push(this.ecriture(feuille, ligne, colonne, tenue, precedente));
         continue;
       }
       if (!cellule.f && !precedente?.f) continue;
@@ -564,7 +591,7 @@ export class Ombre {
       feuille.cellules.set(id, cellule);
       const connu = precedente?.m === A_RENDRE ? cellule : (precedente ?? VIDE);
       const enForme = { ...sansContenu(cellule), ...contenu(connu), ...feuille.tenus.get(id) };
-      ecritures.push(this.ecriture(ligne, colonne, enForme, precedente));
+      ecritures.push(this.ecriture(feuille, ligne, colonne, enForme, precedente));
     }
     const rangs = [feuille.lignes, feuille.colonnes].map((liste) => new Map(liste.map((id, rang) => [id, rang])));
     for (const [id, precedente] of feuille.cellules) {
@@ -573,7 +600,7 @@ export class Ombre {
       feuille.cellules.delete(id);
       const recalculee =
         precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1);
-      if (saisie && !recalculee) ecritures.push(this.ecriture(l, c, VIDE, precedente));
+      if (saisie && !recalculee) ecritures.push(this.ecriture(feuille, l, c, VIDE, precedente));
       else resultats.push(resultatDb(l, c, VIDE));
     }
     for (const [op, cellules] of [
@@ -641,12 +668,13 @@ export class Ombre {
     });
   }
 
-  /** Feuille vue pour la première fois : création avec tout son contenu. */
-  creer(lue: FeuilleLue, position: number): { feuille: FeuilleOmbre; ops: Operation[] } {
+  /** Feuille vue pour la première fois : création avec tout son contenu, à sa place parmi celles que l'écran montre. */
+  creer(lue: FeuilleLue, montrees: string[] = [lue.id]): { feuille: FeuilleOmbre; ops: Operation[] } {
     const feuille = feuilleVide(nouvelId(), lue.id, lue.nom);
     feuille.masquee = lue.masquee;
-    this.feuilles.splice(position, 0, feuille);
-    const ops: Operation[] = [{ op: 'feuille.creer', id: feuille.id, nom: lue.nom, position, masquee: lue.masquee }];
+    const place = placeDe(this.feuilles, montrees, lue.id);
+    this.feuilles.splice(place.position, 0, feuille);
+    const ops: Operation[] = [{ op: 'feuille.creer', id: feuille.id, nom: lue.nom, ...place, masquee: lue.masquee }];
     ops.push(...this.ecarts(feuille, lue));
     return { feuille, ops };
   }

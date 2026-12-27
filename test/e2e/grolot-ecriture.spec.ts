@@ -27,13 +27,13 @@ const OPERATIONS = [
   { op: 'colonnes.supprimer', feuille: 'metre', ids: ['c3'] },
   { op: 'ligne.modifier', ligne: 'l2', hauteur: 40 },
   { op: 'ligne.modifier', ligne: 'l4', masquee: true },
-  { op: 'feuille.creer', id: 'temp', nom: 'Temporaire', role: 'libre' },
+  { op: 'feuille.creer', id: 'temp', nom: 'Temporaire', role: 'libre', position: 0 },
   { op: 'feuille.supprimer', feuille: 'temp' },
   { op: 'feuille.creer', id: 'chiffrage', nom: 'Chiffrage', role: 'chiffrage' },
   { op: 'lignes.inserer', feuille: 'chiffrage', position: 0, ids: ['x1'] },
   { op: 'colonnes.inserer', feuille: 'chiffrage', position: 0, ids: ['y1'] },
   { op: 'cellules.ecrire', feuille: 'chiffrage', cellules: [{ l: 'x1', c: 'y1', t: 'n', v: '7' }] },
-  { op: 'feuille.modifier', feuille: 'metre', nom: 'Métré', volets: { l: 1 } },
+  { op: 'feuille.modifier', feuille: 'metre', nom: 'Métré', volets: { l: 1 }, position: 1 },
 ];
 const INSERTION = OPERATIONS.slice(0, 1);
 
@@ -111,8 +111,8 @@ test.describe('Grolot : changement reçu dans des feuilles que l’éditeur refu
     const libre = await classeur(page);
     expect(await appliquer(page, OPERATIONS)).toBe('sheet:applied');
     const attendu = await contenu(libre);
-    expect(attendu.map((f: any) => f.nom)).toEqual(['Métré', 'Chiffrage']);
-    expect(attendu[0].cases.slice(0, 4)).toEqual([
+    expect(attendu.map((f: any) => f.nom)).toEqual(['Chiffrage', 'Métré']);
+    expect(attendu[1].cases.slice(0, 4)).toEqual([
       ['', 'Ailleurs', '', '', ''],
       ['1', 'Peinture des murs', 'Lot 1 – Peinture', '12.5', ''],
       ['2', 'Plafonds', 'Lot 1 – Peinture', '2', ''],

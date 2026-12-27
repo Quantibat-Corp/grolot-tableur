@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CelluleLue } from '../../lib/grolot/editeur';
 import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
+import { Reecriture } from '../../lib/grolot/references';
 import { feuilleLue } from './feuille-lue';
 
 describe('Grolot shadow workbook', () => {
   it('creates a sheet with its rows, columns and cells', () => {
     const ombre = new Ombre();
-    const { feuille, ops } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'N°' }, '1:1': { t: 'n', v: '12' } }), 0);
+    const { feuille, ops } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'N°' }, '1:1': { t: 'n', v: '12' } }));
     expect(ops.map((op) => op.op)).toEqual(['feuille.creer', 'lignes.inserer', 'colonnes.inserer', 'cellules.ecrire']);
     expect(feuille.lignes).toHaveLength(2);
     expect(ombre.exporter(feuille).cellules).toHaveLength(2);
@@ -14,7 +15,7 @@ describe('Grolot shadow workbook', () => {
 
   it('reports only changed and cleared cells', () => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '0:1': { t: 'n', v: '1' } }), 0);
+    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '0:1': { t: 'n', v: '1' } }));
     const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'b' } }, { lignes: 1, colonnes: 2 }));
     expect(ops).toHaveLength(1);
     const ecritures = ops[0].cellules;
@@ -25,7 +26,7 @@ describe('Grolot shadow workbook', () => {
 
   it('keeps cell identity across an inserted row', () => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '1:0': { t: 's', v: 'b' } }), 0);
+    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '1:0': { t: 's', v: 'b' } }));
     const ligneB = feuille.lignes[1];
     const ops: any[] = [];
     ombre.structure({ type: 'lignes+', ws: 'ws-1', position: 1, nombre: 1 }, ops);
@@ -37,7 +38,7 @@ describe('Grolot shadow workbook', () => {
 
   it('drops the cells of deleted columns', () => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '0:1': { t: 's', v: 'b' } }), 0);
+    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' }, '0:1': { t: 's', v: 'b' } }));
     const ops: any[] = [];
     ombre.structure({ type: 'colonnes-', ws: 'ws-1', debut: 0, fin: 0 }, ops);
     expect(ops[0].op).toBe('colonnes.supprimer');
@@ -57,7 +58,6 @@ describe('Grolot shadow workbook', () => {
         '0:0': { t: 's', v: 'a', s: { b: true }, n: 'note', h: 'https://exemple.fr' },
         '0:1': { t: 's', v: 'b', s: { i: true } },
       }),
-      0,
     );
     const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a' } }, { lignes: 1, colonnes: 2 }));
     const [a, b] = ops[0].cellules;
@@ -78,8 +78,8 @@ describe('Grolot shadow workbook', () => {
     const gras = { b: true };
     const envoi = (avant: CelluleLue | null, apres: CelluleLue | null, reecrites = false) => {
       const ombre = new Ombre();
-      const { feuille } = ombre.creer(feuilleLue(avant ? { '0:0': avant } : {}, { lignes: 1, colonnes: 1 }), 0);
-      ombre.reecrites = reecrites;
+      const { feuille } = ombre.creer(feuilleLue(avant ? { '0:0': avant } : {}, { lignes: 1, colonnes: 1 }));
+      ombre.reecriture = reecrites ? new Reecriture([]) : null;
       const [op] = ombre.ecarts(feuille, feuilleLue(apres ? { '0:0': apres } : {}, { lignes: 1, colonnes: 1 }));
       const { l: _l, c: _c, ...reste } = op.cellules[0];
       return reste;
@@ -123,13 +123,25 @@ describe('Grolot shadow workbook', () => {
     expect(envoi({ t: 'n', v: '1' }, { t: 'n', v: '2' })).toEqual({ t: 'n', v: '2' });
     expect(envoi({ t: 'n', v: '1' }, { t: 'n', v: '2', s: gras })).toEqual({ t: 'n', v: '2', s: gras });
     expect(envoi({ t: 'n', v: '1', s: gras }, null)).toEqual({ t: 's', v: '', s: {} });
-    // L'étendue part avec sa formule, et la mise en forme avec elle.
-    expect(envoi({ t: 'n', v: '1', s: gras }, { ...etendue, s: gras })).not.toHaveProperty('r');
+    // L'étendue part avec sa formule, dans la mise en forme, que personne n'a touchée.
+    expect(envoi({ t: 'n', v: '1', s: gras }, { ...etendue, s: gras })).toMatchObject({
+      s: { b: true, mat: '1x1d' },
+      r: 'forme',
+    });
+    expect(envoi({ t: 'n', v: '1' }, etendue)).toMatchObject({ s: { mat: '1x1d' }, r: 'forme' });
+    expect(envoi(etendue, { t: 'n', v: '5' })).toEqual({ t: 'n', v: '5', s: {}, r: 'forme' });
+    // Une note posée ne redit ni la mise en forme ni le lien.
+    expect(envoi({ t: 'n', v: '1', s: gras, h: note.h }, { t: 'n', v: '1', s: gras, ...note })).toEqual({
+      t: 'n',
+      v: '1',
+      n: 'vu',
+      r: 'contenu',
+    });
   });
 
   it('sends notes, links and the full style of a changed cell', () => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' } }), 0);
+    const { feuille } = ombre.creer(feuilleLue({ '0:0': { t: 's', v: 'a' } }));
     const style = { b: true, fn: 'Arial', bd: { b: ['thin', '000000'] as ['thin', string] } };
     const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a', s: style, n: 'à revoir' } }));
     expect(ops[0].cellules[0]).toMatchObject({ s: style, n: 'à revoir' });
@@ -148,7 +160,7 @@ describe('Grolot shadow workbook', () => {
         volets: { l: 2 },
       },
     );
-    const { feuille, ops } = ombre.creer(lue, 0);
+    const { feuille, ops } = ombre.creer(lue);
     const modif = ops.find((op) => op.op === 'feuille.modifier');
     expect(modif?.fusions).toEqual([
       { l1: feuille.lignes[0], c1: feuille.colonnes[0], l2: feuille.lignes[0], c2: feuille.colonnes[3] },
@@ -166,7 +178,6 @@ describe('Grolot shadow workbook', () => {
         { '0:0': { t: 's', v: 'a' }, '2:1': { t: 's', v: 'b' } },
         { fusions: [{ r1: 1, c1: 0, r2: 2, c2: 1 }] },
       ),
-      0,
     );
     const ops: any[] = [];
     ombre.structure({ type: 'lignes-', ws: 'ws-1', debut: 2, fin: 2 }, ops);
@@ -180,7 +191,6 @@ describe('Grolot shadow workbook', () => {
         { '2:1': { t: 's', v: 'a' } },
         { niveauxLignes: new Map([[1, 2]]), niveauxColonnes: new Map([[0, 1]]) },
       ),
-      0,
     );
     expect(ops).toContainEqual({ op: 'ligne.modifier', ligne: feuille.lignes[1], o: 2 });
     expect(ops).toContainEqual({ op: 'colonne.modifier', colonne: feuille.colonnes[0], o: 1 });
@@ -201,7 +211,6 @@ describe('Grolot shadow workbook', () => {
         { '0:0': { t: 's', v: '', n: 'note' } },
         { fusions: [{ r1: 0, c1: 0, r2: 1, c2: 1 }], volets: { c: 1 }, lignes: 2, colonnes: 2 },
       ),
-      0,
     );
     const exporte = ombre.exporter(feuille);
     expect(exporte.fusions).toHaveLength(1);
@@ -218,7 +227,7 @@ describe('Grolot shadow workbook', () => {
       },
       { fusions: [{ r1: 0, c1: 0, r2: 0, c2: 1 }], colonnes: 2 },
     );
-    const { feuille } = ombre.creer(lue, 0);
+    const { feuille } = ombre.creer(lue);
     ombre.absorber(feuille, lue);
     ombre.reprendreMiseEnForme(feuille, {
       cellules: [{ l: feuille.lignes[0], c: feuille.colonnes[0], t: 's', v: 'a', s: { b: true } }],
@@ -239,7 +248,7 @@ describe('tailles et styles déjà connus', () => {
   it('une hauteur et une largeur changées partent une fois, puis leur retour à la taille d’origine', () => {
     const ombre = new Ombre();
     const cellules = { '0:0': { t: 's', v: 'a' } };
-    const { feuille } = ombre.creer(feuilleLue(cellules), 0);
+    const { feuille } = ombre.creer(feuilleLue(cellules));
     const haute = feuilleLue(cellules, { hauteurs: new Map([[0, 30]]), largeurs: new Map([[0, 90]]) });
     expect(ombre.ecarts(feuille, haute)).toMatchObject([{ hauteur: 30 }, { largeur: 90 }]);
     expect(ombre.ecarts(feuille, haute)).toEqual([]);
@@ -249,7 +258,7 @@ describe('tailles et styles déjà connus', () => {
   it('reprend une cellule enregistrée sans mise en forme', () => {
     const ombre = new Ombre();
     const lue = feuilleLue({ '0:0': { t: 's', v: 'a' } });
-    const { feuille } = ombre.creer(lue, 0);
+    const { feuille } = ombre.creer(lue);
     const [l, c] = [feuille.lignes[0], feuille.colonnes[0]];
     ombre.reprendreMiseEnForme(feuille, {
       cellules: [{ l, c, t: 's', v: 'a' }],
@@ -269,7 +278,7 @@ describe('bornes que la copie n’a pas', () => {
   const ailleurs = (['r1', 'c1', 'r2', 'c2'] as const).map((borne) => ({ ...bornes, [borne]: 9 }));
   const lie = () => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue({ '1:1': { t: 's', v: 'x' } }), 0);
+    const { feuille } = ombre.creer(feuilleLue({ '1:1': { t: 's', v: 'x' } }));
     const [l1, l2] = feuille.lignes;
     const [c1, c2] = feuille.colonnes;
     return { ombre, feuille, db: { l1, c1, l2, c2 } };
@@ -309,7 +318,7 @@ describe('cellule de Grolot', () => {
   it('garde l’étendue d’une formule matricielle à l’aller, au retour, et la retire avec elle', () => {
     const ombre = new Ombre();
     const matrice = { t: 'n', v: '2', f: '=A2:A4*2', m: '3x1d', s: { b: true } };
-    const { feuille, ops } = ombre.creer(feuilleLue({ '0:0': matrice }), 0);
+    const { feuille, ops } = ombre.creer(feuilleLue({ '0:0': matrice }));
     const [envoyee] = ops.find((op) => op.op === 'cellules.ecrire')!.cellules;
     expect(envoyee).toMatchObject({ f: '=A2:A4*2', s: { b: true, mat: '3x1d' } });
     expect(depuisDb(envoyee)).toEqual(matrice);

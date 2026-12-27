@@ -7,7 +7,7 @@ const ANGLAIS = 1033;
 const MORCEAUX = /"[^"]*"|'(?:[^']|'')*'|[^"']+|["']/g;
 
 /** Même clé que Grolot (`cle_de_formule`). */
-const comparable = (formule: string) =>
+export const cleDeFormule = (formule: string) =>
   formule.replace(MORCEAUX, (morceau) => {
     if (morceau.startsWith('"')) return morceau;
     const nom = morceau.length > 1 && morceau.startsWith("'");
@@ -19,7 +19,7 @@ const comparable = (formule: string) =>
  * de feuille qui s'en passe (`='Métré'!D8` relue `=Métré!D8`).
  */
 export function memeFormule(a: string, b: string): boolean {
-  return comparable(a) === comparable(b);
+  return cleDeFormule(a) === cleDeFormule(b);
 }
 
 /** Feuilles et références d'une formule, hors de ses textes : ce que l'éditeur réécrit quand elles se déplacent. */

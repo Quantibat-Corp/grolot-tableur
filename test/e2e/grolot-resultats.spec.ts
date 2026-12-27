@@ -246,6 +246,30 @@ test.describe('Grolot : résultats recalculés', () => {
     expect(await envois(page, [connue])).toEqual(['saisie B2 n:9']);
   });
 
+  test('RES-12 : sans le fichier d’origine, une formule qui a perdu ses cases rend son erreur, et celles qui la lisent', async ({
+    page,
+  }) => {
+    const { feuille } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
+    const [l, c] = [feuille.lignes.map(({ id }) => id), feuille.colonnes.map(({ id }) => id)];
+    const formules: [number, string, string][] = [
+      [1, '12', '=#REF!*4'],
+      [2, '13', '=C2+1'],
+      [3, '34', '=GETPIVOTDATA("Montant",$A$1)'],
+    ];
+    const connue = {
+      ...feuille,
+      cellules: [
+        ...feuille.cellules.filter((cellule) => cellule.c !== c[2]),
+        ...formules.map(([r, v, f]) => ({ l: l[r], c: c[2], t: 'n', v, f })),
+      ],
+    };
+    const frame = await ouvrir(page, FICHIER_VIDE);
+    await viderRecus(page);
+    expect((await lierA(page, [connue])).type).toBe('sheet:bound');
+    expect((await lire(frame, 'C2:C4')).flat()).toEqual(['#REF!', '#REF!', '34']);
+    expect(await envois(page, [connue])).toEqual(['C2 e:#REF!', 'C3 e:#REF!']);
+  });
+
   test('RES-10 : un lien vers une autre feuille, écrit avec ou sans apostrophes, ne repart pas', async ({ page }) => {
     const { frame, feuilles } = await ouvrirLie(page, buildXlsx({ rows: QUANTITES }));
     const [cadre] = feuilles;

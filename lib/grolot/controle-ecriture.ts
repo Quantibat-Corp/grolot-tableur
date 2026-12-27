@@ -151,5 +151,6 @@ export function absorberFeuilles(
     else if (ecrite) gardees &&= memeFeuille(ecrite, lue);
     ombre.absorber(feuille, lue, contenus, deplacees?.has(feuille.wsId));
   }
+  ombre.rendreLesReferencesPerdues();
   return gardees;
 }

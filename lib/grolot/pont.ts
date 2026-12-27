@@ -30,7 +30,9 @@ import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
 import { nommerLesFeuillesCitees, renommages } from './noms';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
+import { rangements } from './ordre-feuilles';
 import { chargerPolices } from './polices';
+import { Reecriture } from './references';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 
@@ -241,9 +243,12 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const ops: Operation[] = [];
     const presentes = feuilles(win);
     const renommee = (ws: any) => ws.getName() !== (this.ombre.parWs(String(ws.getId()))?.nom ?? ws.getName());
-    this.ombre.reecrites = this.structures.length > 0 || presentes.some(renommee);
+    // Lignes, colonnes ou feuilles déplacées ou renommées : l'éditeur a réécrit des formules pour les suivre.
+    const reecrites = this.structures.length > 0 || presentes.some(renommee);
+    this.ombre.reecriture = reecrites ? new Reecriture(this.ombre.feuilles) : null;
     for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
-    const ids = new Set(presentes.map((ws) => String(ws.getId())));
+    const montrees = presentes.map((ws) => String(ws.getId()));
+    const ids = new Set(montrees);
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;
       this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
@@ -254,11 +259,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     // Les noms, puis les feuilles ajoutées : les formules qui suivent les citent.
     ops.push(...renommages(this.ombre.feuilles, new Map(presentes.map((ws) => [String(ws.getId()), ws.getName()]))));
     let place = ops.length;
-    presentes.forEach((ws, index) => {
+    presentes.forEach((ws) => {
       const wsId = String(ws.getId());
       const feuille = this.ombre.parWs(wsId);
       if (!feuille) {
-        const [creation, ...contenu] = this.ombre.creer(lireFeuille(ws, win), index).ops;
+        const [creation, ...contenu] = this.ombre.creer(lireFeuille(ws, win), montrees).ops;
         ops.splice(place, 0, creation);
         place += 1;
         ops.push(...contenu);
@@ -268,13 +273,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       if (saisie || this.ombre.recalculees.has(wsId))
         ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws, win), saisie));
     });
-    presentes.forEach((ws, index) => {
-      const feuille = this.ombre.parWs(String(ws.getId()));
-      if (!feuille || this.ombre.feuilles.indexOf(feuille) === index) return;
-      this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
-      this.ombre.feuilles.splice(index, 0, feuille);
-      ops.push({ op: 'feuille.modifier', feuille: feuille.id, position: index });
-    });
+    ops.push(...rangements(this.ombre.feuilles, montrees));
     this.sales.clear();
     this.ombre.recalculees.clear();
     this.toutSale = false;
@@ -304,8 +303,10 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const win = this.win();
     ecarterCasesVides(win);
     const ombre = new Ombre();
-    const resultat = feuilles(win).map((ws, index) => {
-      const { feuille } = ombre.creer(lireFeuille(ws, win), index);
+    const presentes = feuilles(win);
+    const montrees = presentes.map((ws) => String(ws.getId()));
+    const resultat = presentes.map((ws) => {
+      const { feuille } = ombre.creer(lireFeuille(ws, win), montrees);
       return ombre.exporter(feuille);
     });
     return { feuilles: resultat };

@@ -11,12 +11,13 @@ import {
 } from './controle-ecriture';
 import { poserFusions, poserNiveau, poserTaille, poserVolets } from './disposition';
 import { cle, ecrireCellules, feuilles, type CelluleEcrite, type CelluleLue, type Ecriture } from './editeur';
-import { poserMatricielles } from './matrices';
+import { casesQuittees, poserMatricielles } from './matrices';
 import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
 import type { Ombre, Operation, Role, Structure } from './ombre';
 import { OrdreEcran } from './ordre-ecran';
+import { ranger } from './ordre-feuilles';
 import { type Deplacement, suivreLaSelection } from './selection';
 import { poserValidations } from './validations';
 
@@ -86,7 +87,9 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     }
     if (ecran.defaire()) gardees = false;
     if (touchees.size || supprimees.length) {
-      if (gardees) suivreLaSelection(win, deplacements);
+      const retiree = gardees && suivreLaSelection(win, deplacements);
+      // Un menu ouvert sur ce qui vient de partir agirait sur ce qui a pris sa place.
+      if (retiree || supprimees.length) win.Common?.UI?.Menu?.Manager?.hideAll?.();
       win.Asc.editor.wb.drawWS();
     }
     const deplacees = new Set(deplacements.map(({ wsId }) => wsId));
@@ -123,7 +126,13 @@ class Matricielles {
   ecrire(win: any, sheet: any, feuille: FeuilleOmbre, ecritures: Ecriture[]): void {
     const cleDe = ({ ligne, colonne }: Ecriture) => ident(feuille.lignes[ligne], feuille.colonnes[colonne]);
     for (const ecriture of ecritures) this.restantes.delete(`${feuille.id}|${cleDe(ecriture)}`);
-    for (const ecriture of ecrireCellules(win, wsDe(win, feuille.wsId), sheet, ecritures)) {
+    const quittee = casesQuittees(ecritures);
+    const siennes = ecritures.map((ecriture) =>
+      quittee(ecriture)
+        ? { ...ecriture, cellule: { ...ecriture.cellule, t: 's' as const, v: '', f: undefined } }
+        : ecriture,
+    );
+    for (const ecriture of ecrireCellules(win, wsDe(win, feuille.wsId), sheet, siennes)) {
       const id = cleDe(ecriture);
       this.restantes.set(`${feuille.id}|${id}`, { feuille, id, cellule: ecriture.cellule });
     }
@@ -162,7 +171,8 @@ function ecrire(
       const ws = feuilles(win).find((item) => item.getName() === nom);
       if (!ws) throw new EcriturePerdue();
       const feuille = feuilleVide(op.id, String(ws.getId()), nom, (op.role as Role) || 'libre');
-      ombre.feuilles.push(feuille);
+      ombre.feuilles.splice(feuilles(win).indexOf(ws), 0, feuille);
+      if (typeof op.position === 'number') ranger(builder, ombre, feuille, op.position);
       touchees.add(feuille);
       continue;
     }
@@ -175,13 +185,15 @@ function ecrire(
           libererNom(builder, win, ombre, op.nom, feuille.id);
           renommer(builder, win, feuille, op.nom);
         }
+        const { op: _op, feuille: _feuille, position, ...reste } = op;
+        const rangee = typeof position === 'number' && ranger(builder, ombre, feuille, position);
         if (op.masquee !== undefined) sheet.SetVisible(!op.masquee);
         const ws = wsDe(win, feuille.wsId);
         if (ws && Array.isArray(op.fusions)) poserFusions(ws, ombre.plages(feuille, op.fusions));
         if (ws && op.volets && typeof op.volets === 'object') poserVolets(win, ws, op.volets);
         if (ws && Array.isArray(op.validations))
           poserValidations(win, ws, ombre.plagesValidations(feuille, op.validations));
-        touchees.add(feuille);
+        if (rangee || Object.keys(reste).length) touchees.add(feuille);
         break;
       }
       case 'feuille.supprimer':

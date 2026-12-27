@@ -47,12 +47,17 @@ describe('sélection suivie', () => {
       Asc: { editor: { wbModel: { getActiveWs: () => ws }, wb: { getWorksheet: () => vue } } },
       AscCommon: { gc_nMaxRow0: MAX, gc_nMaxCol0: MAX },
     };
-    suivreLaSelection(win, [
-      { wsId: 'ws', axe: 'lignes', position: 2, nombre: 1 },
-      { wsId: 'ailleurs', axe: 'lignes', position: 0, nombre: 9 },
-      { wsId: 'ws', axe: 'lignes', position: 6, nombre: -1 },
+    const suivre = (position: number, nombre: number, wsId = 'ws') =>
+      suivreLaSelection(win, [{ wsId, axe: 'lignes', position, nombre }]);
+    // Rend vrai quand une ligne choisie est retirée : un menu ouvert sur elle viserait sa remplaçante.
+    expect([suivre(2, 1), suivre(0, 9, 'ailleurs'), suivre(0, -9, 'ailleurs'), suivre(6, -1)]).toEqual([
+      false,
+      false,
+      false,
+      true,
     ]);
     expect(selection.ranges).toEqual([plage(1, 1), plage(4, 5)]);
     expect(selection.activeCell).toEqual({ row: 5, col: 1 });
+    expect([suivre(6, -1), suivre(3, -1), suivre(2, -1), suivre(1, -1)]).toEqual([false, false, false, true]);
   });
 });

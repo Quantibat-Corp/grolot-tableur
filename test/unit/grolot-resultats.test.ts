@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CelluleLue, FeuilleLue } from '../../lib/grolot/editeur';
 import { Ombre } from '../../lib/grolot/ombre';
+import { Reecriture } from '../../lib/grolot/references';
 import { feuilleLue } from './feuille-lue';
 
 describe('résultats recalculés', () => {
@@ -12,7 +13,7 @@ describe('résultats recalculés', () => {
   const ouvrir = (cellules: Record<string, any>, extra: Partial<FeuilleLue> = {}) => {
     const ombre = new Ombre();
     const lue = feuilleLue(cellules, extra);
-    const { feuille } = ombre.creer(lue, 0);
+    const { feuille } = ombre.creer(lue);
     const place = ({ l, c, ...contenu }: any) => [feuille.lignes.indexOf(l), feuille.colonnes.indexOf(c), contenu];
     const envois = (suite: FeuilleLue, saisie = true) =>
       ombre.ecarts(feuille, suite, saisie).map((op) => [op.op, ...(op.cellules ?? []).map(place)]);
@@ -280,7 +281,7 @@ describe('résultats recalculés', () => {
           [false, { t: 'e', v: '#NAME?' }],
         ] as const) {
           const { ombre, envois } = tenir({ '0:0': lit(1) });
-          ombre.reecrites = reecrites;
+          ombre.reecriture = reecrites ? new Reecriture([]) : null;
           expect(envois(saisie({ '0:0': reecrite }))).toMatchObject([['cellules.ecrire', [0, 0, attendu]]]);
         }
       });
@@ -288,7 +289,7 @@ describe('résultats recalculés', () => {
       it('sauf si une autre formule la remplace, ou si elle se calcule', () => {
         const autre = { ...montree, f: '=AUTRE(1)' } as CelluleLue;
         const { ombre, envois } = tenir();
-        ombre.reecrites = true;
+        ombre.reecriture = new Reecriture([]);
         expect(envois(saisie({ '0:0': autre }))).toMatchObject([['cellules.ecrire', [0, 0, { t: 'e', v: '#NAME?' }]]]);
         const calculee = tenir();
         expect(calculee.envois(saisie({ '0:0': { ...inconnue, v: '13' } }))).toMatchObject([

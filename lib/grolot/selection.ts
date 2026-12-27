@@ -18,11 +18,17 @@ export function bornesSuivies({ debut, fin }: Bornes, { position, nombre }: Depl
   return { debut: premier, fin: Math.max(premier, fin - retireesAvant(fin + 1)) };
 }
 
-export function suivreLaSelection(win: any, deplacements: Deplacement[]): void {
+/** Des lignes ou des colonnes de la plage sont-elles retirées ? */
+const entamee = ({ debut, fin }: Bornes, { position, nombre }: Deplacement) =>
+  nombre < 0 && position <= fin && debut < position - nombre;
+
+/** Rend vrai si une partie de la sélection a été retirée : elle ne désigne plus ce que l'utilisateur avait choisi. */
+export function suivreLaSelection(win: any, deplacements: Deplacement[]): boolean {
   const ws = win.Asc.editor.wbModel?.getActiveWs?.();
   const siens = ws ? deplacements.filter(({ wsId }) => wsId === String(ws.getId())) : [];
   const selection = ws?.selectionRange;
-  if (!siens.length || !selection) return;
+  if (!siens.length || !selection) return false;
+  let retiree = false;
   const vue = win.Asc.editor.wb.getWorksheet();
   const { gc_nMaxRow0: maxLigne, gc_nMaxCol0: maxColonne } = win.AscCommon;
   vue.cleanSelection();
@@ -31,7 +37,9 @@ export function suivreLaSelection(win: any, deplacements: Deplacement[]): void {
     const lignes = deplacement.axe === 'lignes';
     const [debut, fin, max] = lignes ? ['r1', 'r2', maxLigne] : ['c1', 'c2', maxColonne];
     for (const plage of selection.ranges) {
-      const suivies = bornesSuivies({ debut: plage[debut], fin: plage[fin] }, deplacement, max);
+      const bornes = { debut: plage[debut], fin: plage[fin] };
+      const suivies = bornesSuivies(bornes, deplacement, max);
+      retiree ||= entamee(bornes, deplacement);
       plage[debut] = suivies.debut;
       plage[fin] = suivies.fin;
     }
@@ -43,4 +51,5 @@ export function suivreLaSelection(win: any, deplacements: Deplacement[]): void {
   active.row = Math.min(Math.max(active.row, sienne.r1), sienne.r2);
   active.col = Math.min(Math.max(active.col, sienne.c1), sienne.c2);
   vue._drawSelection();
+  return retiree;
 }

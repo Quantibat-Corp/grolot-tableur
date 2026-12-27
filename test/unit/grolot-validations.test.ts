@@ -191,13 +191,13 @@ function feuilleLue(validations: ValidationLue[]): FeuilleLue {
 describe('validations dans la copie de Grolot', () => {
   const lier = (validations: ValidationLue[]) => {
     const ombre = new Ombre();
-    const { feuille } = ombre.creer(feuilleLue(validations), 0);
+    const { feuille } = ombre.creer(feuilleLue(validations));
     return { ombre, feuille };
   };
 
   it('envoyées en identifiants à la création, comme les fusions', () => {
     const ombre = new Ombre();
-    const { feuille, ops } = ombre.creer(feuilleLue([v(1, 2, 3, 2)]), 0);
+    const { feuille, ops } = ombre.creer(feuilleLue([v(1, 2, 3, 2)]));
     const modif = ops.find((op) => op.op === 'feuille.modifier');
     expect(modif?.validations).toEqual([
       {
