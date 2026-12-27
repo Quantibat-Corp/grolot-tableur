@@ -309,5 +309,7 @@ test('RES-11 : une mise en gras ou une ligne insérée garde le résultat d’un
   await page.waitForTimeout(900);
   expect(await lire(frame, 'B2', undefined, true)).toEqual([['INCONNUE(A2)']]);
   const [, { cellules }] = await envoyees(page);
-  expect(cellules).toMatchObject([{ l: feuille.lignes[0].id, t: 'n', v: '12.5', f: '=INCONNUE(A2)', s: { b: true } }]);
+  // Récrite par l'éditeur : l'utilisateur n'y a pas touché, et le gras déjà enregistré n'est pas redit.
+  const [ligne, colonne] = [feuille.lignes[0].id, feuille.colonnes[1].id];
+  expect(cellules).toEqual([{ l: ligne, c: colonne, t: 'n', v: '12.5', f: '=INCONNUE(A2)', r: 'contenu' }]);
 });
