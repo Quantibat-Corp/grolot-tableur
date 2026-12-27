@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { casesRemplies, lireEtendue, matricielles, plageDe } from '../../lib/grolot/matrices';
+import { casesRemplies, lireEtendue, matricielles, plageDe, rempliesParLeurFormule } from '../../lib/grolot/matrices';
 
 const win = {
   Asc: { c_oAscError: { ID: { FrmlWrongFunctionName: 1, FrmlParenthesesCorrectCount: 2 } } },
@@ -47,6 +47,21 @@ describe('formules matricielles', () => {
       false,
       true,
       true,
+      false,
+      false,
+    ]);
+  });
+
+  it('dit quelles cases la même formule remplit depuis une autre, écrite dans le même envoi', () => {
+    const tete = ecriture('=_xlfn.SEQUENCE(A2)', '3x1d', 1, 1);
+    const suite = ecriture('=SEQUENCE(A2)', undefined, 2, 1);
+    const autre = ecriture('=A9', undefined, 3, 1);
+    const voisine = ecriture('=SEQUENCE(A2)', undefined, 2, 2);
+    const remplie = rempliesParLeurFormule([suite, tete, autre, voisine]);
+    expect([tete, suite, autre, voisine, ecriture(undefined, undefined, 2, 1)].map(remplie)).toEqual([
+      false,
+      true,
+      false,
       false,
       false,
     ]);

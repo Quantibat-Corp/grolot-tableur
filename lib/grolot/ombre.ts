@@ -6,6 +6,7 @@ import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debord
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
 import { memeFormule } from './formules';
+import { plageDe } from './matrices';
 import { styleEgal } from './mise-en-forme';
 import { placeDe } from './ordre-feuilles';
 import { REFERENCE_PERDUE, referencesPerdues, type Reecriture } from './references';
@@ -130,13 +131,21 @@ export const nouvelId = (): string => crypto.randomUUID();
 /** Clé d'une case de la copie. */
 export const ident = (ligne: string, colonne: string) => `${ligne}|${colonne}`;
 
+/** Même part de deux cases ; le résultat d'une formule n'est pas son contenu. */
+export const PARTS_EGALES = {
+  contenu: (a: CelluleLue, b: CelluleLue) => {
+    if (a.f || b.f) return memeFormule(a.f || '', b.f || '') && a.m === b.m;
+    if (a.t === 'n' && b.t === 'n' && a.v && b.v) return Number(a.v) === Number(b.v);
+    return a.t === b.t && a.v === b.v;
+  },
+  forme: (a: CelluleLue, b: CelluleLue) => styleEgal(a.s, b.s),
+  note: (a: CelluleLue, b: CelluleLue) => (a.n || '') === (b.n || ''),
+  lien: (a: CelluleLue, b: CelluleLue) => (a.h || '') === (b.h || ''),
+};
+
 export function celluleEgale(a: CelluleLue | undefined, b: CelluleLue | undefined): boolean {
   if (!a || !b) return !a && !b;
-  if (!styleEgal(a.s, b.s)) return false;
-  if ((a.n || '') !== (b.n || '') || (a.h || '') !== (b.h || '')) return false;
-  if (a.f || b.f) return memeFormule(a.f || '', b.f || '') && a.m === b.m;
-  if (a.t === 'n' && b.t === 'n' && a.v && b.v) return Number(a.v) === Number(b.v);
-  return a.t === b.t && a.v === b.v;
+  return Object.values(PARTS_EGALES).every((egale) => egale(a, b));
 }
 
 /** Même résultat d'une formule, à la précision du calcul près. Pas encore calculée (valeur vide), elle ne vaut pas 0. */
@@ -248,7 +257,7 @@ export class Ombre {
       const grolot = connue(id);
       if (grolot && this.incalculable(grolot, cellule)) {
         feuille.cellules.set(id, cellule);
-        feuille.tenus.set(id, { t: grolot.t, v: grolot.v });
+        feuille.tenus.set(id, { t: grolot.t, v: grolot.v, m: grolot.m });
         continue;
       }
       formules.add(id);
@@ -310,31 +319,44 @@ export class Ombre {
     if (!this.sansFichier) return;
     const perdue = referencesPerdues(this.feuilles);
     for (const feuille of this.feuilles) {
-      for (const [id, tenu] of feuille.tenus) {
-        const cellule = feuille.cellules.get(id);
-        if (!cellule || !perdue(feuille, id)) continue;
-        feuille.cellules.set(id, { ...cellule, ...tenu });
-        feuille.tenus.delete(id);
+      for (const id of feuille.tenus.keys()) {
+        if (!perdue(feuille, id)) continue;
+        this.rendre(feuille, id);
         this.recalculees.add(feuille.wsId);
       }
     }
   }
 
-  /**
-   * Case saisie, avec le résultat que Grolot en garde : une mise en forme, ou une ligne insérée plus haut, ne remplace
-   * pas par une erreur ce que ce poste ne sait pas calculer. Une autre formule tapée à la place part avec la sienne.
-   */
-  private avecResultatTenu(
-    feuille: FeuilleOmbre,
-    id: string,
-    cellule: CelluleLue,
-    precedente?: CelluleLue,
-  ): CelluleLue {
-    const tenu = feuille.tenus.get(id);
-    const memes = this.memeFormuleSuivie(feuille, precedente?.f ?? '', cellule.f ?? '');
-    if (tenu && memes && this.incalculable({ ...cellule, ...tenu }, cellule)) return { ...cellule, ...tenu };
+  /** Une formule que Grolot gardait calculée reprend dans la copie ce qu'il en a, cases remplies comprises : l'écran fait foi. */
+  private rendre(feuille: FeuilleOmbre, id: string): void {
+    const [cellule, tenu] = [feuille.cellules.get(id), feuille.tenus.get(id)];
     feuille.tenus.delete(id);
-    return cellule;
+    if (!cellule || !tenu) return;
+    feuille.cellules.set(id, { ...cellule, ...tenu });
+    const [ligne, colonne] = this.position(feuille, id);
+    if (!deborde({ ...cellule, ...tenu }) || ligne < 0 || colonne < 0) return;
+    const { r2, c2 } = plageDe(tenu.m, ligne, colonne);
+    for (const l of feuille.lignes.slice(ligne, r2 + 1))
+      for (const c of feuille.colonnes.slice(colonne, c2 + 1)) {
+        const remplie = feuille.cellules.get(ident(l, c));
+        if (!remplie?.f && !remplie?.v) feuille.cellules.set(ident(l, c), { ...VIDE, ...remplie, f: cellule.f });
+      }
+  }
+
+  /**
+   * Résultats gardés dont la formule est encore à l'écran, toujours incalculable : une mise en forme, ou une ligne insérée
+   * plus haut, ne remplace pas par une erreur ce que ce poste ne sait pas calculer. Les autres laissent la place à l'écran.
+   */
+  private rendreLesAutres(feuille: FeuilleOmbre, lue: FeuilleLue): void {
+    for (const [id, tenu] of feuille.tenus) {
+      const montree = lue.cellules.get(this.position(feuille, id).join(':'));
+      const formule = feuille.cellules.get(id)?.f ?? '';
+      const tenue =
+        montree?.f &&
+        this.memeFormuleSuivie(feuille, formule, montree.f) &&
+        this.incalculable({ ...montree, ...tenu }, montree);
+      if (!tenue) this.rendre(feuille, id);
+    }
   }
 
   /**
@@ -551,6 +573,7 @@ export class Ombre {
    * n'a touchée, son étendue et ses cases quand elle change de taille et, sans `saisie`, tout ce qu'une formule remplit.
    */
   private ecartsDeCellules(feuille: FeuilleOmbre, lue: FeuilleLue, saisie: boolean, ops: Operation[]): void {
+    this.rendreLesAutres(feuille, lue);
     const ecritures: CelluleDb[] = [];
     const resultats: ResultatDb[] = [];
     const vues = new Set<string>();
@@ -567,7 +590,6 @@ export class Ombre {
       if (celluleEgale(precedente, cellule)) {
         if (!cellule.f || memeResultat(precedente!, cellule)) continue;
         feuille.cellules.set(id, cellule);
-        feuille.tenus.delete(id);
         resultats.push({ l: ligne, c: colonne, t: cellule.t, v: cellule.v });
         continue;
       }
@@ -577,7 +599,7 @@ export class Ombre {
         : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
-        const tenue = this.avecResultatTenu(feuille, id, cellule, precedente);
+        const tenue = { ...cellule, ...feuille.tenus.get(id) };
         ecritures.push(this.ecriture(feuille, ligne, colonne, tenue, precedente));
         continue;
       }

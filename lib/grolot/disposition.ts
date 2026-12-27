@@ -79,13 +79,64 @@ export function poserNiveau(ws: any, axe: Axe, position: number, niveau: number)
   } else if (niveauColonne(ws, position) !== voulu) ws.setOutlineCol(voulu, position, position);
 }
 
-/** Taille et masquage d'une ligne ou d'une colonne ; ce qui est absent reste en place. */
-export function poserTaille(sheet: any, axe: Axe, position: number, taille: number | null, masquee?: boolean): void {
-  if (taille !== null && taille !== undefined) {
-    if (axe === 'lignes') sheet.SetRowHeight(position, taille);
-    else sheet.SetColumnWidth(position, taille);
+/**
+ * Largeur d'une colonne en caractères, l'unité de Grolot et de « Largeur de colonne » ; 0 si elle n'en a pas à elle. Le
+ * moteur garde celle du fichier, marges comprises : reposée telle quelle, elle élargirait la colonne.
+ */
+export function largeurColonne(ws: any, colonne: number): number {
+  const largeur = ws.getColWidth(colonne);
+  const { maxDigitWidth: chiffre, paddingPlusBorder: marges } = ws.workbook;
+  return largeur > 0 ? Math.max(0.01, Math.round((largeur - marges / chiffre) * 100) / 100) : 0;
+}
+
+/** Hauteur fixée par l'utilisateur ou par le fichier ; 0 pour une ligne qui suit son contenu, sur chaque écran. */
+export function hauteurLigne(ws: any, ligne: number): number {
+  let hauteur = 0;
+  ws._getRowNoEmpty?.(ligne, (row: any) => {
+    if (row?.getCustomHeight?.()) hauteur = row.getHeight() ?? 0;
+  });
+  return hauteur > 0 && Math.abs(hauteur - (ws.getDefaultHeight?.() ?? 0)) > 0.01 ? hauteur : 0;
+}
+
+/** Lignes ou colonnes rendues à leur taille d'origine. */
+function rendreLaTaille(win: any, ws: any, axe: Axe, debut: number, fin: number): void {
+  if (axe === 'lignes') {
+    ws.setRowBestFit(true, win.AscCommonExcel.oDefaultMetrics.RowHeight, debut, fin);
+    return;
   }
+  for (let c = debut; c <= fin; c += 1) if (ws._getColNoEmpty(c)) ws._getColNoEmpty(c).CustomWidth = null;
+  ws.setColBestFit(false, null, debut, fin);
+}
+
+/** Taille et masquage d'une ligne ou d'une colonne ; ce qui est absent reste en place, `null` rend la taille d'origine. */
+export function poserTaille(
+  win: any,
+  sheet: any,
+  axe: Axe,
+  position: number,
+  taille: number | null | undefined,
+  masquee?: boolean,
+): void {
+  if (taille === null) rendreLaTaille(win, sheet.worksheet, axe, position, position);
+  else if (taille !== undefined && axe === 'lignes') sheet.SetRowHeight(position, taille);
+  else if (taille !== undefined) sheet.SetColumnWidth(position, taille);
   if (masquee === undefined) return;
   const nom = axe === 'lignes' ? String(position + 1) : lettre(position);
   sheet.GetRange(`${nom}:${nom}`).SetHidden(masquee);
+}
+
+/** Lignes ou colonnes que Grolot insère : l'éditeur leur recopie la taille et le masquage de leur voisine. */
+export function rendreLesTailles(win: any, ws: any, axe: Axe, plage: Plage): void {
+  const [debut, fin] = axe === 'lignes' ? [plage.r1, plage.r2] : [plage.c1, plage.c2];
+  rendreLaTaille(win, ws, axe, debut, fin);
+  if (axe === 'lignes') ws.setRowHidden(false, debut, fin);
+  else ws.setColHidden(false, debut, fin);
+}
+
+/** Les mêmes, sans la mise en forme ni le niveau de leur voisine : ce que Grolot en sait suit dans la même demande. */
+export function rendreNeuves(win: any, ws: any, axe: Axe, plage: Plage): void {
+  rendreLesTailles(win, ws, axe, plage);
+  ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2).cleanFormat();
+  const [debut, fin] = axe === 'lignes' ? [plage.r1, plage.r2] : [plage.c1, plage.c2];
+  for (let position = debut; position <= fin; position += 1) poserNiveau(ws, axe, position, 0);
 }

@@ -3,9 +3,26 @@
 
 import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
-import { poserFormule } from './formules';
-import { casesRemplies, lireEtendue, matricielles, reserver, viderRemplacees, type Etendue } from './matrices';
-import { lireFusions, lireVolets, niveauColonne, niveauLigne, type Plage, type Volets } from './disposition';
+import { poserFormule, recalculer } from './formules';
+import {
+  casesDejaRemplies,
+  casesRemplies,
+  lireEtendue,
+  matricielles,
+  reserver,
+  viderRemplacees,
+  type Etendue,
+} from './matrices';
+import {
+  hauteurLigne,
+  largeurColonne,
+  lireFusions,
+  lireVolets,
+  niveauColonne,
+  niveauLigne,
+  type Plage,
+  type Volets,
+} from './disposition';
 import { lireStyle, poserStyle, POLICE_DEFAUT, type PoliceDefaut, type Style } from './mise-en-forme';
 import {
   bornerValidations,
@@ -206,17 +223,16 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
     });
   }
   annoter(ws, lue.cellules);
-  const hauteurDefaut = ws.getDefaultHeight?.();
   for (let r = 0; r < lignes; r++) {
-    const h = ws.getRowHeight(r);
-    if (hauteurDefaut && h > 0 && Math.abs(h - hauteurDefaut) > 0.01) lue.hauteurs.set(r, h);
+    const h = hauteurLigne(ws, r);
+    if (h) lue.hauteurs.set(r, h);
     if (ws.getRowHidden(r)) lue.lignesMasquees.add(r);
     const niveau = niveauLigne(ws, r);
     if (niveau) lue.niveauxLignes.set(r, niveau);
   }
   for (let c = 0; c < colonnes; c++) {
-    const w = ws.getColWidth(c);
-    if (w > 0) lue.largeurs.set(c, w);
+    const w = largeurColonne(ws, c);
+    if (w) lue.largeurs.set(c, w);
     if (ws.getColHidden(c)) lue.colonnesMasquees.add(c);
     const niveau = niveauColonne(ws, c);
     if (niveau) lue.niveauxColonnes.set(c, niveau);
@@ -287,6 +303,19 @@ export function executer(win: any, fn: (api: any) => void): Promise<void> {
  */
 export function executerPourGrolot(win: any, fn: (api: any) => void): Promise<void> {
   return writeDespiteReadonly(() => executer(win, (builder) => sansProtections(win, () => fn(builder))));
+}
+
+/** Écrit aussitôt dans l'éditeur, sans rien ajouter à ce que Ctrl+Z défait ; `fn` recalcule ce qu'elle change. */
+export function executerSansTrace(win: any, fn: (api: any) => void): void {
+  const { History: historique } = win.AscCommon;
+  historique.TurnOff();
+  try {
+    sansProtections(win, () => fn(win.AscBuilder.Cell.Api));
+    recalculer(win);
+  } finally {
+    historique.TurnOn();
+  }
+  win.Asc.editor.wb.drawWS();
 }
 
 /** `fn` sans les protections des feuilles et du classeur, remises telles quelles ensuite. */
@@ -373,15 +402,23 @@ export function ecrireCellule(
 
 export type Ecriture = { ligne: number; colonne: number; cellule: CelluleEcrite };
 
-/** Écrit des cellules d'une feuille ; rend les formules matricielles, à poser une fois toutes les valeurs écrites. */
-export function ecrireCellules(win: any, ws: any, sheet: any, ecritures: Ecriture[]): Ecriture[] {
+/**
+ * Écrit des cellules d'une feuille ; rend les formules matricielles, à poser une fois toutes les valeurs écrites.
+ * `enAttente` : celles d'écritures précédentes, pas encore posées.
+ */
+export function ecrireCellules(
+  win: any,
+  ws: any,
+  sheet: any,
+  ecritures: Ecriture[],
+  enAttente: Ecriture[] = [],
+): Ecriture[] {
   viderRemplacees(ws, ecritures);
-  const aPoser = matricielles(win, ws, ecritures);
-  const tetes = new Set(aPoser.map(({ ligne, colonne }) => cle(ligne, colonne)));
+  const differees = casesDejaRemplies(ws, ecritures, enAttente);
+  const aPoser = matricielles(win, ws, ecritures, differees);
+  for (const { ligne, colonne } of aPoser) differees.add(cle(ligne, colonne));
   const remplie = casesRemplies(aPoser);
-  for (const ecriture of ecritures) {
-    const { ligne, colonne, cellule } = ecriture;
-    ecrireCellule(win, sheet, ligne, colonne, cellule, tetes.has(cle(ligne, colonne)) || remplie(ligne, colonne));
-  }
+  for (const { ligne, colonne, cellule } of ecritures)
+    ecrireCellule(win, sheet, ligne, colonne, cellule, differees.has(cle(ligne, colonne)) || remplie(ligne, colonne));
   return aPoser;
 }

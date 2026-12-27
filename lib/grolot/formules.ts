@@ -6,12 +6,15 @@ const ANGLAIS = 1033;
 /** Textes entre guillemets, noms de feuille entre apostrophes, puis tout le reste. */
 const MORCEAUX = /"[^"]*"|'(?:[^']|'')*'|[^"']+|["']/g;
 
-/** Même clé que Grolot (`cle_de_formule`). */
+/** Ce que le format Excel met devant une fonction récente : `_xlfn.SEQUENCE(`. */
+const PREFIXES = /_XLFN\.(?:_XLWS\.)?/g;
+
+/** Même clé que Grolot (`cle_de_formule`), une fonction récente avec ou sans son préfixe : un agent l'écrit sans. */
 export const cleDeFormule = (formule: string) =>
   formule.replace(MORCEAUX, (morceau) => {
     if (morceau.startsWith('"')) return morceau;
     const nom = morceau.length > 1 && morceau.startsWith("'");
-    return (nom ? morceau.slice(1, -1).replace(/''/g, "'") : morceau).toUpperCase();
+    return nom ? morceau.slice(1, -1).replace(/''/g, "'").toUpperCase() : morceau.toUpperCase().replace(PREFIXES, '');
   });
 
 /**

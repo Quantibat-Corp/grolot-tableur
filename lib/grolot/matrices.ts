@@ -9,7 +9,7 @@ import { enAnglais, formuleLisible, memeFormule, recalculer } from './formules';
 /** Étendue « lignes x colonnes », suivie de `d` si elle suit la taille du résultat : « 3x1 », « 2x1d ». */
 export type Etendue = string;
 
-type Matricielle = { ligne: number; colonne: number; cellule: { v?: string; f?: string; m?: Etendue } };
+type Matricielle = { ligne: number; colonne: number; cellule: { v?: string; f?: string; m?: Etendue; s?: object } };
 
 const LUE = /^(\d+)x(\d+)(d?)$/;
 
@@ -61,19 +61,79 @@ export function casesRemplies(matricielles: Matricielle[]): (ligne: number, colo
   return (ligne, colonne) => plages.some((p) => contient(p, ligne, colonne) && (p.r1 !== ligne || p.c1 !== colonne));
 }
 
-/** Case d'une feuille et étendue de la formule matricielle qui la remplit, si c'est `formule`. */
-function matricielleLa(range: any, formule: string): { cell: any; ref: any } | null {
-  let trouvee: { cell: any; ref: any } | null = null;
+/** Cases de la formule matricielle qui remplit une case, si c'est `formule`, et son étendue si c'est la première. */
+function matricielleLa(range: any, formule: string): { ref: Plage; etendue?: Etendue } | null {
+  let trouvee: { ref: Plage; etendue?: Etendue } | null = null;
   range._foreachNoEmpty?.((cell: any) => {
     const ref = cell.getFormulaParsed?.()?.getArrayFormulaRef?.();
-    if (ref && memeFormule(`=${range.getFormula()}`, formule)) trouvee = { cell, ref };
+    if (ref && memeFormule(`=${range.getFormula()}`, formule)) trouvee = { ref, etendue: lireEtendue(cell) };
   });
   return trouvee;
+}
+
+const caseDe = (ws: any, ligne: number, colonne: number) => ws.getRange3(ligne, colonne, ligne, colonne);
+
+/** Parmi ces écritures, celles qu'une même formule écrite avec elles remplit depuis une autre case. */
+export function rempliesParLeurFormule(ecritures: Matricielle[]): (ecriture: Matricielle) => boolean {
+  const tetes = ecritures.filter(({ cellule: { m } }) => m).map((tete) => [tete, casesRemplies([tete])] as const);
+  return ({ ligne, colonne, cellule: { f, m } }) =>
+    Boolean(f) && !m && tetes.some(([tete, la]) => la(ligne, colonne) && memeFormule(tete.cellule.f ?? '', f!));
+}
+
+/**
+ * Formule que Grolot renvoie sans son étendue ni aucune mise en forme : rien n'y a changé, elle garde l'étendue qu'elle a,
+ * `enAttente` d'être posée ou à l'écran.
+ */
+export function avecEtendueGardee<T extends Matricielle>(ws: any, ecriture: T, enAttente?: Matricielle): T {
+  const { ligne, colonne, cellule } = ecriture;
+  if (!cellule.f || cellule.m || cellule.s) return ecriture;
+  const attendue = enAttente?.cellule;
+  const etendue = attendue
+    ? memeFormule(attendue.f ?? '', cellule.f) && attendue.m
+    : matricielleLa(caseDe(ws, ligne, colonne), cellule.f)?.etendue;
+  return etendue ? { ...ecriture, cellule: { ...cellule, m: etendue } } : ecriture;
+}
+
+/**
+ * Cases à écrire que leur formule remplit déjà depuis une autre case, à l'écran ou `enAttente` d'être posée, et que cette
+ * demande n'écrit pas : posée là, elle en deviendrait une seconde dès que son résultat rétrécit.
+ */
+export function casesDejaRemplies(ws: any, ecritures: Matricielle[], enAttente: Matricielle[]): Set<string> {
+  const cle = (ligne: number, colonne: number) => `${ligne}:${colonne}`;
+  const ecrites = new Set(ecritures.map(({ ligne, colonne }) => cle(ligne, colonne)));
+  const attendue = rempliesParLeurFormule(enAttente);
+  const remplie = (ecriture: Matricielle) => {
+    const {
+      ligne,
+      colonne,
+      cellule: { f, m },
+    } = ecriture;
+    if (!f || m) return false;
+    if (attendue(ecriture)) return true;
+    const montree = matricielleLa(caseDe(ws, ligne, colonne), f);
+    return montree !== null && !montree.etendue && !ecrites.has(cle(montree.ref.r1, montree.ref.c1));
+  };
+  return new Set(ecritures.filter(remplie).map(({ ligne, colonne }) => cle(ligne, colonne)));
 }
 
 /** Vide une case dont le contenu viendra d'une formule matricielle, sauf si cette formule y est déjà. */
 export function reserver(range: any, formule: string): void {
   if (!matricielleLa(range, formule)) range.cleanText();
+}
+
+/**
+ * Formules que Grolot dit sans étendue à elles, avec leur mise en forme ou `remplies` par la même depuis une autre case :
+ * l'écran qui les étend encore les vide avant de les réécrire. À l'ouverture, une étendue absente est seulement inconnue.
+ */
+export function rendreSimples(ws: any, ecritures: Matricielle[], remplie: (ecriture: Matricielle) => boolean): void {
+  const simples = ecritures.filter((ecriture) => {
+    const { f, m, s } = ecriture.cellule;
+    return f && !m && (remplie(ecriture) || (s && !estDynamique(f)));
+  });
+  viderRemplacees(
+    ws,
+    simples.map((ecriture) => ({ ...ecriture, cellule: {} })),
+  );
 }
 
 /**
@@ -85,7 +145,7 @@ export function viderRemplacees(ws: any, ecritures: Matricielle[]): void {
     let suite: Plage | null = null;
     ws._getCellNoEmpty(ligne, colonne, (cell: any) => {
       const ref = cell?.getFormulaParsed?.()?.getArrayFormulaRef?.();
-      if (!ref || ref.r1 !== ligne || ref.c1 !== colonne || (ref.r1 === ref.r2 && ref.c1 === ref.c2)) return;
+      if (!ref || ref.r1 !== ligne || ref.c1 !== colonne) return;
       if (!memeFormule(`=${cell.getFormula()}`, cellule.f ?? '')) suite = ref;
     });
     if (!suite) continue;
@@ -111,9 +171,14 @@ function placeLibre(ws: any, ecrites: Map<string, Matricielle['cellule']>, formu
 
 /**
  * Parmi des cases à écrire, celles qui portent une formule matricielle que l'éditeur sait lire, dans l'ordre de la
- * feuille : la première case d'une formule passe avant celles qu'elle remplit.
+ * feuille : la première case d'une formule passe avant celles qu'elle remplit. `dejaRemplies` : celles d'une autre case.
  */
-export function matricielles<T extends Matricielle>(win: any, ws: any, ecritures: T[]): T[] {
+export function matricielles<T extends Matricielle>(
+  win: any,
+  ws: any,
+  ecritures: T[],
+  dejaRemplies: ReadonlySet<string> = new Set(),
+): T[] {
   const lisibles = (liste: T[]) => liste.filter(({ cellule: { f, v } }) => f && formuleLisible(win, ws, { f, v }));
   let ecrites: Map<string, Matricielle['cellule']> | undefined;
   const parPlace = () =>
@@ -126,7 +191,8 @@ export function matricielles<T extends Matricielle>(win: any, ws: any, ecritures
   });
   const remplie = casesRemplies(tetes);
   const sansEtendue = ecritures.filter(
-    ({ ligne, colonne, cellule: { f, m } }) => f && !m && estDynamique(f) && !remplie(ligne, colonne),
+    ({ ligne, colonne, cellule: { f, m } }) =>
+      f && !m && estDynamique(f) && !remplie(ligne, colonne) && !dejaRemplies.has(`${ligne}:${colonne}`),
   );
   return [...tetes, ...lisibles(sansEtendue)].sort((a, b) => a.ligne - b.ligne || a.colonne - b.colonne);
 }
@@ -140,10 +206,10 @@ function etendueSaisie(win: any, ws: any, ligne: number, colonne: number, formul
 }
 
 function poserMatricielle(win: any, ws: any, ligne: number, colonne: number, formule: string, etendue?: Etendue) {
-  const seule = ws.getRange3(ligne, colonne, ligne, colonne);
+  const seule = caseDe(ws, ligne, colonne);
   const deja = matricielleLa(seule, formule);
   // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue.
-  if (deja && (!etendue || lireEtendue(deja.cell) === etendue)) return;
+  if (deja && (!etendue || deja.etendue === etendue)) return;
   if (deja) ws.getRange3(deja.ref.r1, deja.ref.c1, deja.ref.r2, deja.ref.c2).cleanText();
   enAnglais(win, () => {
     const poser = (p: Plage, options?: unknown) => {

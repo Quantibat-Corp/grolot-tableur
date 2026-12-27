@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Annulation, effetDunDeplacement } from '../../lib/grolot/annulation';
+import {
+  Annulation,
+  changeLaDisposition,
+  effetDunDeplacement,
+  garderCeQuiSeRetablit,
+} from '../../lib/grolot/annulation';
 import type { Operation } from '../../lib/grolot/ombre';
 
 describe('ce que Ctrl+Z défait après une écriture de Grolot', () => {
@@ -78,5 +83,38 @@ describe('effet d’un déplacement sur la pile', () => {
     ['feuille rangée', [{ op: 'feuille.modifier', feuille: 'f', position: 1 }], 'effacer'],
   ])('%s', (_titre, operations, effet) => {
     expect(effetDunDeplacement(operations, ombre)).toBe(effet);
+  });
+});
+
+describe('gestes à rétablir', () => {
+  it('une transaction ouverte et fermée en rejouant un geste ne se termine qu’avec lui, même en échec', () => {
+    const fermetures: number[] = [];
+    const historique = {
+      Transaction: 0,
+      private_UndoPoint(echoue: boolean) {
+        this.Transaction += 1;
+        this.Transaction -= 1;
+        fermetures.push(this.Transaction);
+        if (echoue) throw new Error('geste illisible');
+        return 'défait';
+      },
+    };
+    garderCeQuiSeRetablit(historique);
+    expect(historique.private_UndoPoint(false)).toBe('défait');
+    expect(() => historique.private_UndoPoint(true)).toThrow('geste illisible');
+    expect([fermetures, historique.Transaction]).toEqual([[1, 1], 0]);
+  });
+});
+
+describe('écriture qui change autre chose que des cases', () => {
+  it.each([
+    [{ op: 'ligne.modifier', ligne: 'l', hauteur: null }, true],
+    [{ op: 'colonne.modifier', colonne: 'c', masquee: true }, true],
+    [{ op: 'feuille.modifier', feuille: 'f', fusions: [] }, true],
+    [{ op: 'feuille.modifier', feuille: 'f', nom: 'N' }, false],
+    [{ op: 'ligne.modifier', ligne: 'l', lien_type: 'article' }, false],
+    [{ op: 'cellules.ecrire', feuille: 'f', cellules: [] }, false],
+  ])('%j : %s', (operation, attendu) => {
+    expect(changeLaDisposition(operation as Operation)).toBe(attendu);
   });
 });

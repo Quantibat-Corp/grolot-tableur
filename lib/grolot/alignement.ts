@@ -2,7 +2,16 @@
 
 import { intervalles } from './contexte';
 import { absorberFeuilles, ecrireFeuilles, EcriturePerdue } from './controle-ecriture';
-import { poserFusions, poserNiveau, poserTaille, poserVolets, type Axe, type Volets } from './disposition';
+import {
+  largeurColonne,
+  poserFusions,
+  poserNiveau,
+  poserTaille,
+  poserVolets,
+  rendreLesTailles,
+  type Axe,
+  type Volets,
+} from './disposition';
 import {
   cle,
   ecarterCasesVides,
@@ -168,8 +177,20 @@ function alignerCellules(win: any, ws: any, sheet: any, db: InstantaneFeuille, d
 
 /** Tailles et masquages, puis fusions, volets, listes et niveaux si Grolot les décrit. */
 function alignerDisposition(win: any, ombre: Ombre, ws: any, sheet: any, { db, feuille, decrite }: Liee): void {
-  for (const l of db.lignes) if (l.h || l.m) poserTaille(sheet, 'lignes', l.p, l.h, l.m || undefined);
-  for (const c of db.colonnes) if (c.w || c.m) poserTaille(sheet, 'colonnes', c.p, c.w, c.m || undefined);
+  for (const { p, h, m } of db.lignes)
+    poserTaille(win, sheet, 'lignes', p, h || undefined, m === ws.getRowHidden(p) ? undefined : m);
+  // Une largeur enregistrée avant la 1.0.27 est celle du fichier, marges comprises.
+  const dejaLa = (p: number, w: number) =>
+    [largeurColonne(ws, p), ws.getColWidth(p)].some((l) => Math.abs(l - w) < 0.01);
+  for (const { p, w, m } of db.colonnes)
+    poserTaille(
+      win,
+      sheet,
+      'colonnes',
+      p,
+      !w || dejaLa(p, w) ? undefined : w,
+      m === ws.getColHidden(p) ? undefined : m,
+    );
   if (db.masquee) sheet.SetVisible(false);
   if (!decrite) return;
   poserFusions(ws, ombre.plages(feuille, db.fusions ?? []));
@@ -269,7 +290,8 @@ function restructurer(win: any, ws: any, axe: Axe, db: { p: number; ps: number |
   for (const { debut, fin } of intervalles(db.filter((item) => item.ps === null).map((item) => item.p))) {
     if (debut >= presentes) continue;
     const ajoutees = fin - debut + 1;
-    inserer(win, ws, axe, debut, ajoutees);
+    const inserees = inserer(win, ws, axe, debut, ajoutees);
+    if (inserees) rendreLesTailles(win, ws, axe, inserees);
     presentes += ajoutees;
   }
 }

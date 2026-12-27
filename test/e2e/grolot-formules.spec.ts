@@ -356,13 +356,17 @@ test.describe('Grolot : formules', () => {
       [3, 2, { t: 'n', v: '5', f }],
       [3, 3, { t: 'n', v: '6', f }],
     ];
-    await envoyees(page);
-    await viderRecus(page);
     expect(await appliquer(page, ecrire(feuille, ...cases))).toBe('sheet:applied');
-    expect(await lire(frame, 'C1:D5')).toEqual([
+    // Grolot rend ensuite l'étendue qui suit cette ligne, avec toutes les cases de la formule, sa première en dernier.
+    const [[r, c, premiere], ...autres] = cases;
+    await viderRecus(page);
+    const suivie: typeof cases = [...autres, [r, c, { ...premiere, s: { mat: '4x2d' } }]];
+    expect(await appliquer(page, ecrire(feuille, ...suivie))).toBe('sheet:applied');
+    expect(await lire(frame, 'C1:D6')).toEqual([
       ['1', '2'],
       ['3', '4'],
       ['5', '6'],
+      ['', ''],
       ['', ''],
       ['', ''],
     ]);

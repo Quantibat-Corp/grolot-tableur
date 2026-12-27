@@ -1,6 +1,7 @@
 // Gestes que l'éditeur retient par leur place : fenêtre ouverte (« Supprimer la feuille ? »), plage en cours de choix pour
-// une fenêtre, nom d'onglet en cours de frappe, onglet en cours de glissement. Une feuille ou une ligne ajoutée, rangée ou
-// retirée par Grolot pendant ce temps, le geste porterait sur sa voisine.
+// une fenêtre, nom d'onglet en cours de frappe, bouton de la souris tenu (bord de colonne, poignée de recopie, plage ou
+// onglet qu'on glisse). Une feuille ou une ligne ajoutée, rangée ou retirée par Grolot pendant ce temps, le geste porterait
+// sur sa voisine.
 
 import { nomDemande } from './nom-feuille';
 import type { Operation } from './ombre';
@@ -16,11 +17,12 @@ export const renomme = ({ op, nom }: Operation): boolean => op === 'feuille.modi
 export const deplaceLesPlaces = (operation: Operation): boolean =>
   changeLesRangs(operation) || /^(lignes|colonnes)\./.test(operation.op);
 
-/** Fin d'un glissement : `dragend` ne remonte pas quand l'onglet a été redessiné, et la souris ne parle plus qu'après. */
-const FINS = ['dragend', 'drop', 'mousemove', 'mousedown', 'keydown'];
+/** Fin d'un glissement ; `dragend` ne remonte pas quand l'onglet a été redessiné : un mouvement sans bouton le dit alors. */
+const FINS = ['pointerup', 'dragend', 'drop', 'keydown'];
 
 export class GestesOuverts {
-  private glissement = false;
+  /** Bouton de la souris enfoncé dans l'éditeur, qui en suit les mouvements même hors de son cadre. */
+  private tenu = false;
 
   /** `win` : le cadre de l'éditeur ; `hote` : la page autour, où Grolot demande le nom d'une feuille. */
   constructor(
@@ -28,14 +30,21 @@ export class GestesOuverts {
     private hote: Document = document,
   ) {
     const doc: Document | undefined = win.document;
-    doc?.addEventListener('dragstart', () => (this.glissement = true), true);
-    for (const fin of FINS) doc?.addEventListener(fin, () => (this.glissement = false), true);
+    // L'éditeur retient les événements de souris derrière ceux du pointeur : seuls ceux-ci arrivent toujours.
+    const noter = (type: string, tenu: (evenement: PointerEvent) => boolean) =>
+      doc?.addEventListener(type, (evenement) => (this.tenu = tenu(evenement as PointerEvent)), true);
+    for (const debut of ['pointerdown', 'dragstart']) noter(debut, () => true);
+    for (const fin of FINS) noter(fin, () => false);
+    noter('pointermove', ({ buttons }) => Boolean(buttons));
+    // Un onglet qu'on glisse retire le pointeur à la page : le glissement, lui, continue.
+    noter('pointercancel', ({ pointerType }) => pointerType === 'mouse' && this.tenu);
+    win.addEventListener?.('blur', () => (this.tenu = false));
   }
 
   ouvert(): boolean {
     const doc: Document | undefined = this.win.document;
     return Boolean(
-      this.glissement ||
+      this.tenu ||
       this.win.Asc?.editor?.wb?.selectionDialogMode ||
       Number(doc?.querySelector('.modals-mask')?.getAttribute('counter')) > 0 ||
       doc?.querySelector('input.inline-rename') ||

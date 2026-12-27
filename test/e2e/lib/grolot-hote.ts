@@ -152,6 +152,27 @@ export type Feuille = { id: string; nom: string; lignes: any[]; colonnes: any[];
   any
 >;
 
+/** Feuille créée dans Grolot, absente de tout fichier ; lignes `<id>l1`…, colonnes `<id>c1`…, `cases` par place. */
+export const feuilleNeuve = (
+  nom: string,
+  id: string,
+  position: number,
+  cases: Record<string, Record<string, unknown>> = {},
+  { lignes = 9, colonnes = 4 } = {},
+): Feuille => ({
+  id,
+  nom,
+  position,
+  masquee: false,
+  role: 'libre',
+  lignes: Array.from({ length: lignes }, (_, p) => ({ id: `${id}l${p + 1}`, p, ps: null, h: null, m: false })),
+  colonnes: Array.from({ length: colonnes }, (_, p) => ({ id: `${id}c${p + 1}`, p, ps: null, w: null, m: false })),
+  cellules: Object.entries(cases).map(([place, contenu]) => {
+    const [l, c] = place.split(':');
+    return { l: `${id}l${l}`, c: `${id}c${c}`, t: 's', v: '', ...contenu };
+  }),
+});
+
 export const reponse = async (page: Page, type: string, payload: unknown = {}) =>
   (await envoyer(page, type, payload)) as { type: string; payload: any };
 
@@ -185,8 +206,8 @@ export async function ouvrirLie(
 }
 
 /** Réponse du tableur à des opérations de Grolot. */
-export const appliquer = async (page: Page, operations: unknown[]) =>
-  (await reponse(page, 'sheet:apply', { operations })).type;
+export const appliquer = async (page: Page, operations: unknown[], origine?: 'ailleurs' | 'remise') =>
+  (await reponse(page, 'sheet:apply', { operations, origine })).type;
 
 /** Opérations que l'écran envoie à Grolot, les dernières comprises. */
 export async function envoyees(page: Page): Promise<any[]> {

@@ -2,6 +2,7 @@
 // formule : lignes et colonnes insérées ou retirées, feuille renommée.
 
 import type { FeuilleOmbre, Structure } from './ombre';
+import { Recritures } from './recritures';
 
 export const REFERENCE_PERDUE = '#REF!';
 
@@ -121,7 +122,7 @@ function lire(texte: string): Lue {
 }
 
 /** Bornes après une insertion ou un retrait ; rien quand tout ce qu'elles couvrent est retiré. */
-function deplacer([debut, fin]: [number, number], geste: Structure): [number, number] | null {
+export function deplacer([debut, fin]: [number, number], geste: Structure): [number, number] | null {
   if ('position' in geste) {
     const { position, nombre } = geste;
     return [debut + (debut >= position ? nombre : 0), fin + (fin >= position ? nombre : 0)];
@@ -138,8 +139,9 @@ const cleDe = (feuille: string, { l1, c1, l2, c2, figees }: Lue) => [feuille, l1
 type Reperes = Pick<FeuilleOmbre, 'id' | 'wsId' | 'nom'>;
 
 /**
- * Gestes de l'utilisateur sur les lignes, les colonnes et les feuilles : de quoi reconnaître une formule que l'éditeur a
- * récrite pour les suivre, et non l'utilisateur pour lire une autre case.
+ * De quoi reconnaître une formule que l'éditeur a récrite pour suivre les cases qu'elle lit, et non l'utilisateur pour en
+ * lire d'autres : ce que le moteur en a relevé et, pour les formules qu'il décale en bloc sans le dire (formules partagées
+ * d'un fichier), les gestes sur les lignes, les colonnes et les feuilles.
  */
 export class Reecriture {
   /** Feuille que nommait chaque nom avant ces gestes. */
@@ -149,12 +151,15 @@ export class Reecriture {
   constructor(
     private feuilles: Reperes[],
     private gestes: Structure[],
+    private relevees = new Recritures(),
   ) {
     this.avant = new Map(feuilles.map(({ id, wsId, nom }) => [nom.toLowerCase(), { id, wsId, nom }]));
   }
 
   /** `apres` est-elle `avant`, récrite pour lire les mêmes cases ? Les deux sont dans la feuille `ici`. */
   suit(avant: string, apres: string, ici: string): boolean {
+    const wsId = this.feuilles.find(({ id }) => id === ici)?.wsId;
+    if (wsId && this.relevees.menent(wsId, avant, apres)) return true;
     const [ancienne, recrite] = [couper(avant), couper(apres)];
     return (
       ancienne.textes.join('\0') === recrite.textes.join('\0') &&

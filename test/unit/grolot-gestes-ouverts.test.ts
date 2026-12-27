@@ -30,10 +30,34 @@ describe('gestes que l’éditeur retient par leur place', () => {
     expect(monter({ wb: { selectionDialogMode: false } }).ouvert()).toBe(false);
   });
 
+  it('le bouton de la souris tenu, même déplacé hors du cadre, jusqu’à ce qu’il soit lâché', () => {
+    const { cadre, dire, ouvert } = monter();
+    const bouger = (buttons: number) =>
+      cadre.body.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { buttons }));
+    bouger(0);
+    expect(ouvert()).toBe(false);
+    dire('pointerdown');
+    expect(ouvert()).toBe(true);
+    bouger(1);
+    expect(ouvert()).toBe(true);
+    // Majuscule tenue pendant qu'on étend une plage.
+    dire('keydown');
+    bouger(1);
+    expect(ouvert()).toBe(true);
+    dire('pointerup');
+    expect(ouvert()).toBe(false);
+    // Lâché là où l'éditeur ne l'a pas vu.
+    dire('pointerdown');
+    bouger(0);
+    expect(ouvert()).toBe(false);
+  });
+
   it('un onglet qu’on glisse, même redessiné avant la fin', () => {
-    for (const fin of ['dragend', 'drop', 'mousemove']) {
-      const { dire, ouvert } = monter();
+    for (const fin of ['dragend', 'drop', 'pointermove']) {
+      const { cadre, dire, ouvert } = monter();
+      dire('pointerdown');
       dire('dragstart');
+      cadre.body.dispatchEvent(Object.assign(new Event('pointercancel', { bubbles: true }), { pointerType: 'mouse' }));
       expect(ouvert()).toBe(true);
       dire('dragover');
       expect(ouvert()).toBe(true);

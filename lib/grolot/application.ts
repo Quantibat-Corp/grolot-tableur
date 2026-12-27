@@ -1,7 +1,8 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
-import { Annulation, effetDunDeplacement } from './annulation';
+import { Annulation, changeLaDisposition, effetDunDeplacement } from './annulation';
 import { intervalles } from './contexte';
+import type { ContenusRecus, Origine } from './contenus-recus';
 import {
   absorberFeuilles,
   ecrireFeuilles,
@@ -10,9 +11,9 @@ import {
   wsDe,
   type Ecrite,
 } from './controle-ecriture';
-import { poserFusions, poserNiveau, poserTaille, poserVolets } from './disposition';
-import { cle, ecrireCellules, feuilles, type CelluleEcrite, type CelluleLue, type Ecriture } from './editeur';
-import { poserMatricielles } from './matrices';
+import { poserFusions, poserNiveau, poserTaille, poserVolets, rendreNeuves } from './disposition';
+import { cle, ecrireCellules, feuilles, type CelluleLue, type Ecriture } from './editeur';
+import { avecEtendueGardee, poserMatricielles, rempliesParLeurFormule, rendreSimples } from './matrices';
 import { changeLesRangs, renomme } from './gestes-ouverts';
 import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
@@ -20,6 +21,7 @@ import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from 
 import type { Ombre, Operation, Role, Structure } from './ombre';
 import { OrdreEcran } from './ordre-ecran';
 import { ranger } from './ordre-feuilles';
+import { oublierLesOptions, suivreLaCoupe } from './places-retenues';
 import { type Deplacement, suivreLaSelection } from './selection';
 import { poserValidations } from './validations';
 
@@ -59,7 +61,13 @@ function renommer(builder: any, win: any, feuille: FeuilleOmbre, nom: string): v
  * l'éditeur déplace, annoncées au fur et à mesure. Même en erreur, la copie finit telle que l'écran : ce que l'éditeur
  * n'a pas gardé n'y entre pas, une saisie qui suit part sur sa ligne, et la page relit la feuille.
  */
-export async function appliquer(win: any, ombre: Ombre, operations: Operation[], signales: Structure[]): Promise<void> {
+export async function appliquer(
+  win: any,
+  ombre: Ombre,
+  operations: Operation[],
+  signales: Structure[],
+  { recus, origine }: { recus: ContenusRecus; origine?: Origine },
+): Promise<void> {
   const suivi: Suivi = {
     touchees: new Set(),
     deplacements: [],
@@ -76,6 +84,11 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
   let commencee = false;
   const annulation = new Annulation(win.AscCommon.History);
   const deplacement = effetDunDeplacement(operations, ombre);
+  // Taille, fusion, volet ou liste changés ailleurs : un geste d'avant qui n'écrit pas que des cases rendrait les siens.
+  const disposee =
+    origine === 'ailleurs' &&
+    operations.some(changeLaDisposition) &&
+    annulation.points.some(({ Items }) => Items.some(({ Class }) => Class !== win.AscCommonExcel.g_oUndoRedoCell));
   try {
     const ecriture = (builder: any) => {
       commencee = true;
@@ -92,7 +105,10 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
       gardees = false;
     }
     if (ecran.defaire()) gardees = false;
+    const deplacee = deplacements.length > 0 || operations.some((op) => changeLesRangs(op) || renomme(op));
+    if (deplacee) oublierLesOptions(win);
     if (touchees.size || supprimees.length) {
+      suivreLaCoupe(win, deplacements);
       const retiree = gardees && suivreLaSelection(win, deplacements);
       // Un menu ouvert sur ce qui vient de partir ou de changer de rang agirait sur ce qui a pris sa place.
       if (retiree || operations.some(changeLesRangs)) win.Common?.UI?.Menu?.Manager?.hideAll?.();
@@ -102,9 +118,12 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     if (!absorberFeuilles(win, ombre, touchees, ecrites, { cases, contenus: demandees, deplacees })) gardees = false;
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
-    const deplacee = deplacements.length > 0 || operations.some((op) => changeLesRangs(op) || renomme(op));
-    if (!commencee || (gardees && !deplacee)) annulation.terminer('sortir');
-    else annulation.terminer(gardees ? deplacement : 'effacer');
+    if (!commencee || (gardees && !deplacee && !disposee)) annulation.terminer('sortir');
+    else annulation.terminer(gardees && !disposee ? deplacement : 'effacer');
+    if (win.AscCommon.History.Points.length)
+      for (const feuille of touchees)
+        recus.noter(feuille, avant.get(feuille) ?? new Map(), demandees, annulation.points, origine);
+    else recus.vider();
   }
   if (gardees) return;
   // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.
@@ -129,23 +148,30 @@ type Suivi = {
  * décale ou récrit les formules de l'écran (lignes, colonnes, nom de feuille).
  */
 class Matricielles {
-  private restantes = new Map<string, { feuille: FeuilleOmbre; id: string; cellule: CelluleEcrite }>();
+  private restantes = new Map<FeuilleOmbre, Map<string, Ecriture>>();
 
   /** Écrit des cellules ; une case récrite plus loin dans la demande ne garde que son dernier contenu. */
   ecrire(win: any, sheet: any, feuille: FeuilleOmbre, ecritures: Ecriture[]): void {
-    const cleDe = ({ ligne, colonne }: Ecriture) => ident(feuille.lignes[ligne], feuille.colonnes[colonne]);
-    for (const ecriture of ecritures) this.restantes.delete(`${feuille.id}|${cleDe(ecriture)}`);
-    for (const ecriture of ecrireCellules(win, wsDe(win, feuille.wsId), sheet, ecritures)) {
-      const id = cleDe(ecriture);
-      this.restantes.set(`${feuille.id}|${id}`, { feuille, id, cellule: ecriture.cellule });
-    }
+    const ws = wsDe(win, feuille.wsId);
+    const attente = this.restantes.get(feuille) ?? new Map<string, Ecriture>();
+    this.restantes.set(feuille, attente);
+    const remplie = rempliesParLeurFormule(ecritures);
+    const suivies = ecritures.map((ecriture) => {
+      const place = cle(ecriture.ligne, ecriture.colonne);
+      const suivie = remplie(ecriture) ? ecriture : avecEtendueGardee(ws, ecriture, attente.get(place));
+      attente.delete(place);
+      return suivie;
+    });
+    rendreSimples(ws, suivies, remplie);
+    for (const ecriture of ecrireCellules(win, ws, sheet, suivies, [...attente.values()]))
+      attente.set(cle(ecriture.ligne, ecriture.colonne), ecriture);
   }
 
-  poser(win: any, ombre: Ombre): void {
-    const aPoser = [...this.restantes.values()].flatMap(({ feuille, id, cellule }) => {
-      const [ligne, colonne] = ombre.position(feuille, id);
-      const ws = ombre.feuilles.includes(feuille) && ligne >= 0 && colonne >= 0 && wsDe(win, feuille.wsId);
-      return ws ? [{ ws, ligne, colonne, cellule }] : [];
+  /** Avant ce qui change une place : celles des formules en attente valent encore. */
+  poser(win: any): void {
+    const aPoser = [...this.restantes].flatMap(([feuille, attente]) => {
+      const ws = wsDe(win, feuille.wsId);
+      return ws ? [...attente.values()].map((ecriture) => ({ ws, ...ecriture })) : [];
     });
     this.restantes.clear();
     poserMatricielles(win, aPoser);
@@ -165,7 +191,7 @@ function ecrire(
 ): void {
   const matricielles = new Matricielles();
   for (const op of operations) {
-    if (recritLesFormules(op)) matricielles.poser(win, ombre);
+    if (recritLesFormules(op)) matricielles.poser(win);
     if (op.op === 'feuille.creer') {
       if (ombre.parId(op.id)) continue;
       const nom = String(op.nom);
@@ -217,8 +243,9 @@ function ecrire(
         if (!ids.length) break;
         if (op.position < liste.length) {
           touchees.add(feuille);
-          inserer(win, wsDe(win, feuille.wsId), axe, op.position, ids.length);
-          if (!ecran.suivre(ids)) throw new EcriturePerdue();
+          const inserees = inserer(win, wsDe(win, feuille.wsId), axe, op.position, ids.length);
+          if (!inserees || !ecran.suivre(ids)) throw new EcriturePerdue();
+          rendreNeuves(win, wsDe(win, feuille.wsId), axe, inserees);
           deplacements.push({ wsId: feuille.wsId, axe, position: op.position, nombre: ids.length });
         } else liste.push(...ids);
         touchees.add(feuille);
@@ -250,7 +277,7 @@ function ecrire(
         const position = cible[axe].indexOf(id);
         const taille = axe === 'lignes' ? op.hauteur : op.largeur;
         if (taille !== undefined || op.masquee !== undefined)
-          poserTaille(builder.GetSheet(cible.nom), axe, position, taille ?? null, op.masquee);
+          poserTaille(win, builder.GetSheet(cible.nom), axe, position, taille, op.masquee);
         const ws = wsDe(win, cible.wsId);
         if (ws && op.o !== undefined) poserNiveau(ws, axe, position, Number(op.o) || 0);
         touchees.add(cible);
@@ -276,5 +303,5 @@ function ecrire(
         throw new EcriturePerdue();
     }
   }
-  matricielles.poser(win, ombre);
+  matricielles.poser(win);
 }

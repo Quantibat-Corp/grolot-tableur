@@ -22,10 +22,12 @@
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, type Instantane } from './alignement';
+import { garderCeQuiSeRetablit } from './annulation';
 import { appliquer } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, ecarterCasesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
 import { identifiants, intervalles, type Contexte } from './contexte';
+import { ContenusRecus, type Origine } from './contenus-recus';
 import { Ecritures } from './ecritures';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import { deplaceLesPlaces, GestesOuverts } from './gestes-ouverts';
@@ -34,6 +36,7 @@ import { nommerLesFeuillesCitees, renommages } from './noms';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 import { rangements } from './ordre-feuilles';
 import { chargerPolices } from './polices';
+import { ecouterRecritures, Recritures } from './recritures';
 import { Reecriture } from './references';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
@@ -69,7 +72,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private ombre = new Ombre();
   private lie = false;
   private ecritures = new Ecritures();
-  private structures: Structure[] = [];
+  private structures: (Structure & { gestes: readonly object[] })[] = [];
+  /** Gestes que l'éditeur est en train de défaire ou de refaire. */
+  private rejoues: readonly object[] | null = null;
+  private recritures = new Recritures();
+  private recus = new ContenusRecus();
   /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
   private depart: string | null = null;
   private sales = new Set<string>();
@@ -140,6 +147,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     win.Asc.editor.asc_registerCallback?.('asc_onActiveSheetChanged', () => this.feuilleOuverte());
     win.Asc.editor.asc_registerCallback?.('asc_onSheetsChanged', () => this.griser());
 
+    ecouterRecritures(win, (...recrite) => {
+      if (!this.muet()) this.recritures.noter(...recrite);
+    });
     const historique = win.AscCommon.History;
     const ajout = historique.Add;
     if (!ajout.__grolot) {
@@ -148,15 +158,43 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         return ajout.apply(this, args);
       };
       historique.Add.__grolot = true;
-      for (const nom of ['Undo', 'Redo']) {
+      garderCeQuiSeRetablit(historique);
+      for (const nom of ['Undo', 'Redo'] as const) {
         const origine = historique[nom];
-        historique[nom] = function (this: any, ...args: any[]) {
-          const resultat = origine.apply(this, args);
-          signalerEcriture(null);
-          return resultat;
-        };
+        historique[nom] = (...args: any[]) =>
+          this.rejouer(win, nom === 'Undo', Boolean(args[0]?.All), () => origine.apply(historique, args));
       }
     }
+  }
+
+  /** Défait ou refait un geste d'ici sans emporter ce qui a été reçu depuis ; l'emporterait-il, il ne se défait plus. */
+  private rejouer(win: any, annuler: boolean, tous: boolean, jouer: () => unknown): unknown {
+    const { Points: gestes, Index: rang, Clear: effacer } = win.AscCommon.History;
+    const points = annuler ? gestes.slice(tous ? 0 : Math.max(rang, 0), rang + 1) : gestes.slice(rang + 1, rang + 2);
+    // Une ligne ou une feuille tout juste rendue n'a pas encore ses identifiants : ce qui y a été reçu ne la suivrait pas.
+    if (
+      !this.recus.vides &&
+      (this.structures.length || feuilles(win).some((ws) => !this.ombre.parWs(String(ws.getId()))))
+    )
+      this.vider();
+    const remettre = this.muet()
+      ? () => {}
+      : this.recus.proteger(win, this.ombre.feuilles, this.structures, points, annuler);
+    if (!remettre) {
+      effacer.call(win.AscCommon.History);
+      win.AscCommon.History.ForceSave = true;
+      return false;
+    }
+    this.rejoues = points;
+    let resultat: unknown;
+    try {
+      resultat = jouer();
+    } finally {
+      this.rejoues = null;
+    }
+    remettre();
+    this.salir(null);
+    return resultat;
   }
 
   private feuilleOuverte(): void {
@@ -195,7 +233,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       return;
     }
     if (this.muet()) return;
-    this.structures.push(evenement);
+    const { Points: gestes, Index: rang } = this.win().AscCommon.History;
+    this.structures.push({ ...evenement, gestes: this.rejoues ?? gestes.slice(rang, rang + 1) });
     this.salir(evenement.ws);
   }
 
@@ -253,13 +292,20 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const montrees = presentes.map((ws) => String(ws.getId()));
     const ids = new Set(montrees);
     const retiree = this.ombre.feuilles.some(({ wsId }) => !ids.has(wsId));
-    // Lignes, colonnes ou feuilles déplacées, retirées ou renommées : l'éditeur a réécrit des formules pour les suivre.
-    const reecrites = this.structures.length > 0 || retiree || presentes.some(renommee);
-    this.ombre.reecriture = reecrites ? new Reecriture(this.ombre.feuilles, [...this.structures]) : null;
-    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
+    const recrites = !this.recritures.vides || this.structures.length > 0 || retiree || presentes.some(renommee);
+    this.ombre.reecriture = recrites
+      ? new Reecriture(this.ombre.feuilles, [...this.structures], this.recritures)
+      : null;
+    this.recritures = new Recritures();
+    for (const { gestes, ...evenement } of this.structures.splice(0)) {
+      const suite = ops.length;
+      this.ombre.structure(evenement, ops);
+      this.recus.suivre(evenement, ops[suite]?.ids, gestes);
+    }
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;
       this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
+      this.recus.retirer(feuille);
       const op: Operation = { op: 'feuille.supprimer', feuille: feuille.id };
       if (feuille.wsId === this.depart) op.si_vide = true;
       ops.push(op);
@@ -271,7 +317,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       const wsId = String(ws.getId());
       const feuille = this.ombre.parWs(wsId);
       if (!feuille) {
-        const [creation, ...contenu] = this.ombre.creer(lireFeuille(ws, win), montrees).ops;
+        const creee = this.ombre.creer(lireFeuille(ws, win), montrees);
+        this.recus.rendre(creee.feuille);
+        const [creation, ...contenu] = creee.ops;
         ops.splice(place, 0, creation);
         place += 1;
         ops.push(...contenu);
@@ -351,6 +399,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       .finally(() => {
         if (this.ecritures !== ecritures) return;
         this.structures = [];
+        this.recritures = new Recritures();
         this.sales.clear();
       });
     if (this.ecritures !== ecritures) throw new Error(NON_LIE);
@@ -361,7 +410,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.envoyerPlusTard();
   }
 
-  async appliquer(operations: Operation[]): Promise<void> {
+  async appliquer(operations: Operation[], origine?: Origine): Promise<void> {
     const win = this.win();
     const { ecritures } = this;
     return ecritures.aSonTour(async () => {
@@ -374,7 +423,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       const signales: Structure[] = [];
       ecritures.signales = signales;
       try {
-        await this.sansEcho(() => appliquer(win, this.ombre, operations, signales));
+        await this.sansEcho(() => appliquer(win, this.ombre, operations, signales, { recus: this.recus, origine }));
       } finally {
         ecritures.signales = null;
       }
@@ -491,6 +540,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.ecritures = new Ecritures();
     this.depart = null;
     this.structures = [];
+    this.recritures = new Recritures();
+    this.recus.vider();
     this.sales.clear();
     this.toutSale = false;
   }
@@ -518,7 +569,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         this.envoyer('sheet:bound', { version: payload.instantane?.version }, id);
         return true;
       case 'sheet:apply':
-        await this.repondre('sheet:applied', () => this.appliquer((payload.operations || []) as Operation[]), id);
+        await this.repondre(
+          'sheet:applied',
+          () => this.appliquer((payload.operations || []) as Operation[], payload.origine),
+          id,
+        );
         return true;
       case 'sheet:activate':
         this.envoyer('sheet:activated', { active: await this.activer(String(payload.feuille || '')) }, id);

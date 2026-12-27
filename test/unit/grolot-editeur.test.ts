@@ -196,19 +196,31 @@ function classeurFactice() {
       getAll: () => [{ bbox: { r1: 0, c1: 0, r2: 0, c2: 2 } }, { bbox: { r1: 4, c1: 4, r2: 4, c2: 4 } }],
     },
     sheetViews: [{ pane: { topLeftFrozenCell: { getRow0: () => 2, getCol0: () => 1 } } }],
-    workbook: { getDefaultFont: () => 'Calibri', getDefaultSize: () => 11, handlers: { trigger() {} } },
+    workbook: {
+      getDefaultFont: () => 'Calibri',
+      getDefaultSize: () => 11,
+      handlers: { trigger() {} },
+      maxDigitWidth: 7,
+      paddingPlusBorder: 5,
+    },
     getIndex: () => 0,
     getId: () => 7,
     getName: () => 'DPGF',
     getHidden: () => false,
     getRowsCount: () => 6,
     getColsCount: () => 3,
-    getDefaultHeight: () => 15,
-    getRowHeight: () => 15,
+    getDefaultHeight: () => null,
     getRowHidden: () => false,
-    getColWidth: () => 0,
+    getColWidth: (c: number) => (c === 1 ? 30.7109375 : -1),
     getColHidden: () => false,
-    _getRowNoEmpty: (r: number, fn: (row: any) => void) => fn(r === 3 ? { getOutlineLevel: () => 2 } : null),
+    // Ligne 3 à une hauteur choisie, ligne 4 haute de son seul contenu.
+    _getRowNoEmpty: (r: number, fn: (row: any) => void) => {
+      const ligne = (haute: boolean, h: number, niveau: number) =>
+        fn({ getOutlineLevel: () => niveau, getCustomHeight: () => haute, getHeight: () => h });
+      if (r === 2) ligne(true, 40, 0);
+      else if (r === 3) ligne(false, 28.5, 2);
+      else fn(null);
+    },
     _getColNoEmpty: (c: number) => (c === 1 ? { getOutlineLevel: () => 1 } : null),
     getRange3: (r1: number, c1: number) => ({
       _foreachNoEmpty: (fn: (cell: any) => void) =>
@@ -313,6 +325,9 @@ describe('lireFeuille', () => {
     expect(lue.fusions).toEqual([{ r1: 0, c1: 0, r2: 0, c2: 2 }]);
     expect(lue.volets).toEqual({ l: 2, c: 1 });
     expect([...lue.niveauxLignes]).toEqual([[3, 2]]);
+    expect([...lue.hauteurs]).toEqual([[2, 40]]);
+    // En caractères, comme Grolot, et non dans l'unité du fichier.
+    expect([...lue.largeurs]).toEqual([[1, 30]]);
     expect([...lue.niveauxColonnes]).toEqual([[1, 1]]);
     expect(lue.cellules.get('2:2')).toEqual({ t: 's', v: '', n: 'Voir CCTP' });
     expect(lue.cellules.get('5:1')).toEqual({ t: 's', v: '', h: 'https://exemple.fr' });

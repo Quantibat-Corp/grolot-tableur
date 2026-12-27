@@ -30,21 +30,22 @@ function images(win: any, vue: any, ajout: boolean, option: number, plage: Plage
   vue?.objectRender?.updateDrawingObject(ajout, option, new win.Asc.Range(plage.c1, plage.r1, plage.c2, plage.r2));
 }
 
-/** Insère `nombre` lignes ou colonnes à `position` ; sans effet si l'éditeur refuse (bout de feuille occupé). */
-export function inserer(win: any, ws: any, axe: Axe, position: number, nombre: number): void {
+/** Insère `nombre` lignes ou colonnes à `position` et rend leur plage ; null si l'éditeur refuse (bout de feuille occupé). */
+export function inserer(win: any, ws: any, axe: Axe, position: number, nombre: number): Plage | null {
   const plage = entieres(win, axe, position, nombre);
   const range = ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2);
   const volets = voletsApres(lireVolets(ws), axe, position, nombre, true);
   const suite = traverser(win, ws, axe, plage, true);
   const inseree = axe === 'lignes' ? range.addCellsShiftBottom() : range.addCellsShiftRight();
   suite(inseree);
-  if (!inseree) return;
+  if (!inseree) return null;
   const { InsertRows, InsertColumns } = win.Asc.c_oAscInsertOptions;
   const option = axe === 'lignes' ? InsertRows : InsertColumns;
   const vue = vueUtile(win, ws);
   faireSuivre(win, ws, vue, true, option, plage);
   images(win, vue, true, option, plage);
   poserVolets(win, ws, volets);
+  return plage;
 }
 
 /** Retire `nombre` lignes ou colonnes à partir de `position`. */
