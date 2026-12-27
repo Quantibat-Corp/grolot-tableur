@@ -18,7 +18,7 @@ export interface SourceContexte {
 }
 
 const MARQUE = Symbol.for('grolot.menu-contextuel');
-/** Entrée posée par Grolot dans un menu de l'éditeur. */
+/** Entrée posée par Grolot dans un menu de l'éditeur, avec l'état qu'elle y avait. */
 const HOTE = Symbol.for('grolot.menu-contextuel.entree');
 
 export class MenuContextuel {
@@ -49,6 +49,11 @@ export class MenuContextuel {
     controleur.showPopupMenu = (menu: any, ...args: any[]) => {
       // Menu d'une cellule ou d'une plage, en édition (ssMenu) ou en lecture (viewModeMenu).
       if (!menu || (menu !== vue.ssMenu && menu !== vue.viewModeMenu)) return montrer(menu, ...args);
+      // Sans clic (`args[1]`), l'éditeur ne fait que mettre à jour le menu ouvert : une écriture de Grolot ne le ferme pas.
+      if (!args[1]) {
+        this.garderLeurEtat(menu);
+        return montrer(menu, ...args);
+      }
       win.Common?.UI?.Menu?.Manager?.hideAll?.();
       this.retirer(menu);
       const contexte = this.source.contexte(false);
@@ -109,7 +114,7 @@ export class MenuContextuel {
     if (!entrees.length) return;
     const items = [...this.items(win, entrees, contexte), new win.Common.UI.MenuItem({ caption: '--' })];
     items.forEach((item, index) => {
-      item[HOTE] = true;
+      item[HOTE] = { disabled: Boolean(item.isDisabled?.()) };
       menu.insertItem(index, item);
     });
   }
@@ -139,6 +144,11 @@ export class MenuContextuel {
     // Une entrée à sous-menu ne fait qu'ouvrir son sous-menu.
     if (typeof item?.value !== 'string' || item.menu || item.isDisabled?.()) return;
     this.envoyer('host:action', { id: item.value, context: contexte });
+  }
+
+  /** L'éditeur règle l'état de toutes les entrées de son menu : celles de Grolot gardent le leur. */
+  private garderLeurEtat(menu: any): void {
+    for (const item of menu.items) if (item[HOTE]) item.setDisabled(item[HOTE].disabled);
   }
 
   /** Retire du menu les entrées posées par Grolot. */

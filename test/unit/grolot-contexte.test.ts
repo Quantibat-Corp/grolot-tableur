@@ -155,6 +155,9 @@ function editeur() {
     isDisabled() {
       return this.disabled;
     }
+    setDisabled(disabled: boolean) {
+      this.disabled = disabled;
+    }
     cliquer() {
       for (const f of this.ecouteurs.click ?? []) f(this);
     }
@@ -189,7 +192,7 @@ function editeur() {
   const tabMenu = natif('Insérer', 'Supprimer');
   const controleur = {
     getView: () => vue,
-    showPopupMenu(menu: Menu) {
+    showPopupMenu(menu: Menu, _options?: object, _clic?: object) {
       menu.show();
     },
   };
@@ -230,10 +233,13 @@ function installe(contexte: Contexte | null = { feuille: 'metre', lignes: ['l3']
   return { ...e, envoyer, source, repondre };
 }
 
+/** Clic droit : sans lui, l'éditeur ne fait que mettre à jour un menu ouvert. */
+const CLIC = { pageX: 0, pageY: 0 };
+
 describe('menu du clic droit', () => {
   it('entrées de l’hôte en tête, puis un séparateur ; le choix renvoie son id et le contexte', async () => {
     const { controleur, vue, ouverts, envoyer, repondre, hideAll } = installe();
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     expect(hideAll).toHaveBeenCalled();
     expect(ouverts).toEqual([]);
     repondre(ENTREES);
@@ -248,7 +254,7 @@ describe('menu du clic droit', () => {
       context: { feuille: 'metre', lignes: ['l3'], colonnes: ['c2'] },
     });
     // Une nouvelle ouverture ne garde pas les entrées précédentes.
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     repondre([{ id: 'pieces', label: 'Ouvrir les pièces (3)' }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(ouverts[1]).toEqual(['Ouvrir les pièces (3)', '--', 'Couper', 'Copier']);
@@ -256,20 +262,40 @@ describe('menu du clic droit', () => {
 
   it('sans réponse : le menu de l’éditeur seul au bout de 300 ms ; liste vide : tout de suite', async () => {
     const { controleur, vue, ouverts, repondre } = installe();
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     await vi.advanceTimersByTimeAsync(DELAI_CONTEXTE - 1);
     expect(ouverts).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(ouverts).toEqual([['Couper', 'Copier']]);
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     repondre([]);
     await vi.advanceTimersByTimeAsync(0);
     expect(ouverts[1]).toEqual(['Couper', 'Copier']);
   });
 
+  it('mis à jour par l’éditeur pendant qu’il est ouvert, le menu ne se ferme pas ni ne change d’entrées', async () => {
+    const { controleur, vue, envoyer, repondre, hideAll } = installe();
+    for (const menu of [vue.ssMenu, vue.viewModeMenu]) {
+      controleur.showPopupMenu(menu, {}, CLIC);
+      repondre([ENTREES[0], { id: 'plans', label: 'Corriger les plans', disabled: true }]);
+      await vi.advanceTimersByTimeAsync(0);
+      hideAll.mockClear();
+      envoyer.mockClear();
+      const entrees = [...menu.items];
+      // L'éditeur règle toutes les entrées de son menu, puis le montre sans clic.
+      for (const item of menu.items) item.setDisabled(false);
+      controleur.showPopupMenu(menu, {}, undefined);
+      expect(menu.items).toEqual(entrees);
+      expect(menu.items.slice(0, 3).map((item) => item.isDisabled())).toEqual([false, true, false]);
+      menu.items[1].cliquer();
+      expect(hideAll).not.toHaveBeenCalled();
+      expect(envoyer).not.toHaveBeenCalled();
+    }
+  });
+
   it('un clic ou une touche pendant l’attente annule l’ouverture', async () => {
     const { controleur, vue, ouverts, repondre } = installe();
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     document.dispatchEvent(new Event('pointerdown'));
     repondre(ENTREES);
     await vi.advanceTimersByTimeAsync(0);
@@ -278,7 +304,7 @@ describe('menu du clic droit', () => {
 
   it('hors classeur lié et pour les autres menus, l’éditeur ouvre tout de suite, sans demande', () => {
     const { controleur, vue, ouverts, envoyer } = installe(null);
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     controleur.showPopupMenu(vue.imgMenu);
     expect(ouverts).toEqual([['Couper', 'Copier'], ['Image']]);
     expect(envoyer).not.toHaveBeenCalled();
@@ -286,7 +312,7 @@ describe('menu du clic droit', () => {
 
   it('entrée cochée : coche de l’éditeur ; ses voisines non cochées dans le même retrait du sous-menu', async () => {
     const { controleur, vue, ouverts, envoyer, repondre } = installe();
-    controleur.showPopupMenu(vue.ssMenu);
+    controleur.showPopupMenu(vue.ssMenu, {}, CLIC);
     repondre([
       { id: 'notas', label: 'Afficher les notas', checked: true },
       {
@@ -318,7 +344,7 @@ describe('menu du clic droit', () => {
 
   it('lecture seule : les entrées de l’hôte en tête du menu de lecture', async () => {
     const { controleur, vue, ouverts, repondre } = installe();
-    controleur.showPopupMenu(vue.viewModeMenu);
+    controleur.showPopupMenu(vue.viewModeMenu, {}, CLIC);
     repondre(ENTREES.slice(0, 1));
     await vi.advanceTimersByTimeAsync(0);
     expect(ouverts).toEqual([['Ouvrir dans le repérage', '--', 'Copier']]);

@@ -402,4 +402,26 @@ test.describe.serial('Classeur Métré et Chiffrage', () => {
     // Une version pour la saisie, aucune pour le résultat.
     expect((await classeurEnregistre(banc.etude)).version).toBe(version + 1);
   });
+
+  test('CLA-44 Un changement venu de Grolot laisse ouvert le menu du clic droit', async ({ bureau, banc }) => {
+    test.setTimeout(150_000);
+    const e = await bureau.ouvrirClasseur(banc.etude, 'metre');
+    await e.allerFeuille(LIBRE);
+    await ecrireParGrolot(banc.etude, LIBRE, 20, 0, { t: 's', v: 'écrit ailleurs' });
+    await e.cliquer('C18', { bouton: 'right' });
+    const entree = e.frame.getByText('Insérer 1 ligne au-dessus', { exact: true }).filter({ visible: true });
+    await expect(entree).toHaveCount(1);
+    // La page relit le classeur au retour sur la fenêtre, une fois par 30 s au plus.
+    await expect
+      .poll(
+        async () => {
+          await e.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+          return e.affiche('A21');
+        },
+        { timeout: 60_000, intervals: [2000] },
+      )
+      .toBe('écrit ailleurs');
+    await expect(entree).toHaveCount(1);
+    await e.touche('Escape');
+  });
 });
