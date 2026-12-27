@@ -8,6 +8,7 @@ import {
   lire,
   ouvrir,
   ouvrirLie,
+  point,
   saisir,
   viderRecus,
   type Feuille,
@@ -268,4 +269,45 @@ test.describe('Grolot : résultats recalculés', () => {
     expect((await lierA(page, [cadre, suivi])).type).toBe('sheet:bound');
     expect(await envois(page, [cadre, suivi])).toEqual(['Métré!A1 n:0']);
   });
+});
+
+test('FOR-16 : une fonction qui en imbrique une autre se saisit et s’ouvre sans arrêter le tableur', async ({
+  page,
+}) => {
+  const f = '=(ROUND(IF(A1>0,A1,(A1+2)),A1))';
+  const fichier = buildXlsx({ rows: [[2, 'x']] });
+  const { frame, feuille } = await ouvrirLie(page, fichier);
+  await saisir(page, frame, [0, 1], f);
+  expect(await envois(page, [feuille])).toEqual([`saisie B1 n:2 ${f}`]);
+
+  const { frame: rouvert } = await ouvrirLie(page, fichier, (neuve) => ({
+    ...neuve,
+    cellules: [neuve.cellules[0], { ...neuve.cellules[1], t: 'n', v: '2', f }],
+  }));
+  expect(await lire(rouvert, 'A1:B1', undefined, true)).toEqual([['', f.slice(1)]]);
+  expect(await lire(rouvert, 'B1')).toEqual([['2']]);
+  expect(await envoyees(page)).toEqual([]);
+});
+
+test('RES-11 : une mise en gras ou une ligne insérée garde le résultat d’une formule inconnue de ce poste', async ({
+  page,
+}) => {
+  const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: [[2, 3]] }), (neuve) => ({
+    ...neuve,
+    cellules: [neuve.cellules[0], { ...neuve.cellules[1], v: '12.5', f: '=INCONNUE(A1)' }],
+  }));
+  expect(await lire(frame, 'B1')).toEqual([['#NAME?']]);
+  const p = await point(page, frame, 0, 1);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.press('Control+b');
+  expect(await envois(page, [feuille])).toEqual(['saisie B1 n:12.5 =INCONNUE(A1)']);
+  await viderRecus(page);
+  await frame.evaluate(() => {
+    const { Asc } = window as any;
+    Asc.editor.asc_insertCells(Asc.c_oAscInsertOptions.InsertRows);
+  });
+  await page.waitForTimeout(900);
+  expect(await lire(frame, 'B2', undefined, true)).toEqual([['INCONNUE(A2)']]);
+  const [, { cellules }] = await envoyees(page);
+  expect(cellules).toMatchObject([{ l: feuille.lignes[0].id, t: 'n', v: '12.5', f: '=INCONNUE(A2)', s: { b: true } }]);
 });

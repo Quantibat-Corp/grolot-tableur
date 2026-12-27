@@ -5,7 +5,7 @@
 import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debordements';
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
-import { memeFormule } from './formules';
+import { memeFormule, memeFormuleDecalee } from './formules';
 import { styleEgal } from './mise-en-forme';
 import { canoniques, type ValidationLue } from './validations';
 
@@ -44,6 +44,8 @@ export type FeuilleOmbre = {
   lignes: string[];
   colonnes: string[];
   cellules: Map<string, CelluleLue>; // clé `${ligneId}|${colonneId}`
+  /** Résultats que Grolot garde pour les formules que ce poste ne sait pas calculer (mêmes clés). */
+  tenus: Map<string, CelluleLue>;
   hauteurs: Map<string, number>;
   largeurs: Map<string, number>;
   lignesMasquees: Set<string>;
@@ -68,6 +70,7 @@ export function feuilleVide(id: string, wsId: string, nom: string, role: Role = 
     lignes: [],
     colonnes: [],
     cellules: new Map(),
+    tenus: new Map(),
     hauteurs: new Map(),
     largeurs: new Map(),
     lignesMasquees: new Set(),
@@ -194,6 +197,8 @@ export class Ombre {
   recalculees = new Set<string>();
   /** Classeur ouvert sans le fichier dont il vient : ce que Grolot n'en décrit pas (tableau croisé, lien) manque ici. */
   sansFichier = false;
+  /** Lignes, colonnes ou feuilles déplacées ou renommées depuis le dernier envoi : l'éditeur a réécrit des formules. */
+  reecrites = false;
 
   parWs(wsId: string): FeuilleOmbre | undefined {
     return this.feuilles.find((f) => f.wsId === wsId);
@@ -216,8 +221,11 @@ export class Ombre {
     ecrites: ReadonlyMap<string, CelluleLue> = new Map(),
     deplacee = false,
   ): void {
-    const avant = feuille.cellules;
-    const connue = (id: string) => ecrites.get(id) ?? avant.get(id);
+    const { cellules: avant, tenus } = feuille;
+    const connue = (id: string) => {
+      const [gardee, tenu] = [avant.get(id), tenus.get(id)];
+      return ecrites.get(id) ?? (gardee && tenu ? { ...gardee, ...tenu } : gardee);
+    };
     const aRendre = deplacee ? matricesDe(lue.cellules) : () => false;
     const montrees = new Set<string>();
     const formules = new Set<string>();
@@ -225,6 +233,7 @@ export class Ombre {
     feuille.nom = lue.nom;
     feuille.masquee = lue.masquee;
     feuille.cellules = new Map();
+    feuille.tenus = new Map();
     for (const [position, cellule] of lue.cellules) {
       const [r, c] = position.split(':').map(Number);
       const [ligne, colonne] = [feuille.lignes[r], feuille.colonnes[c]];
@@ -238,6 +247,7 @@ export class Ombre {
       const grolot = connue(id);
       if (grolot && this.incalculable(grolot, cellule)) {
         feuille.cellules.set(id, cellule);
+        feuille.tenus.set(id, { t: grolot.t, v: grolot.v });
         continue;
       }
       formules.add(id);
@@ -289,6 +299,24 @@ export class Ombre {
   private incalculable(grolot: CelluleLue, montree: CelluleLue): boolean {
     if (montree.t !== 'e' || !grolot.f || grolot.t === 'e' || !grolot.v) return false;
     return montree.v === NOM_INCONNU || (this.sansFichier && montree.v === REFERENCE_PERDUE);
+  }
+
+  /**
+   * Case saisie, avec le résultat que Grolot en garde : une mise en forme, ou une ligne insérée plus haut, ne remplace
+   * pas par une erreur ce que ce poste ne sait pas calculer. Une autre formule tapée à la place part avec la sienne.
+   */
+  private avecResultatTenu(
+    feuille: FeuilleOmbre,
+    id: string,
+    cellule: CelluleLue,
+    precedente?: CelluleLue,
+  ): CelluleLue {
+    const tenu = feuille.tenus.get(id);
+    const memes = this.reecrites ? memeFormuleDecalee : memeFormule;
+    if (tenu && memes(precedente?.f ?? '', cellule.f ?? '') && this.incalculable({ ...cellule, ...tenu }, cellule))
+      return { ...cellule, ...tenu };
+    feuille.tenus.delete(id);
+    return cellule;
   }
 
   /** Cases que Grolot enregistre comme remplies par une de ces formules. */
@@ -489,6 +517,7 @@ export class Ombre {
       if (celluleEgale(precedente, cellule)) {
         if (!cellule.f || memeResultat(precedente!, cellule)) continue;
         feuille.cellules.set(id, cellule);
+        feuille.tenus.delete(id);
         resultats.push({ l: ligne, c: colonne, t: cellule.t, v: cellule.v });
         continue;
       }
@@ -498,7 +527,7 @@ export class Ombre {
         : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
-        ecritures.push(versDb(ligne, colonne, cellule, precedente));
+        ecritures.push(versDb(ligne, colonne, this.avecResultatTenu(feuille, id, cellule, precedente), precedente));
         continue;
       }
       if (!cellule.f && !precedente?.f) continue;
@@ -510,7 +539,7 @@ export class Ombre {
       // Mise en forme changée en même temps : seule, elle part comme une saisie.
       feuille.cellules.set(id, cellule);
       const connu = precedente?.m === A_RENDRE ? cellule : (precedente ?? VIDE);
-      const enForme = { ...sansContenu(cellule), ...contenu(connu) };
+      const enForme = { ...sansContenu(cellule), ...contenu(connu), ...feuille.tenus.get(id) };
       ecritures.push(versDb(ligne, colonne, enForme, precedente));
     }
     const rangs = [feuille.lignes, feuille.colonnes].map((liste) => new Map(liste.map((id, rang) => [id, rang])));

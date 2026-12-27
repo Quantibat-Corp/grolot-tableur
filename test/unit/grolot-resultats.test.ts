@@ -243,6 +243,62 @@ describe('résultats recalculés', () => {
       }
     });
 
+    describe('garde le résultat de Grolot quand l’utilisateur ne change pas la formule', () => {
+      const montree = { ...inconnue, t: 'e', v: '#NAME?' } as CelluleLue;
+      const tenir = (cellules: Record<string, CelluleLue> = { '0:0': inconnue }) => {
+        const classeur = ouvrir(cellules, { lignes: 3 });
+        const ecran = Object.fromEntries(Object.entries(cellules).map(([place, c]) => [place, { ...montree, f: c.f }]));
+        classeur.ombre.absorber(classeur.feuille, feuilleLue(ecran, { lignes: 3 }));
+        return classeur;
+      };
+      const saisie = (cellules: Record<string, CelluleLue>) => feuilleLue(cellules, { lignes: 3 });
+
+      it('mise en gras, puis remise en maigre', () => {
+        const { envois } = tenir();
+        const gras = { ...montree, s: { b: true } } as CelluleLue;
+        expect(envois(saisie({ '0:0': gras }))).toMatchObject([
+          ['cellules.ecrire', [0, 0, { t: 'n', v: '12', s: { b: true } }]],
+        ]);
+        expect(envois(saisie({ '0:0': montree }))).toMatchObject([
+          ['cellules.ecrire', [0, 0, { t: 'n', v: '12', s: {} }]],
+        ]);
+      });
+
+      it('après une autre écriture de Grolot, et la mise en forme reprise du fichier', () => {
+        const { ombre, feuille, envois } = tenir();
+        ombre.absorber(feuille, saisie({ '0:0': montree }));
+        expect(ombre.recalculees.size).toBe(0);
+        const gras = { ...montree, s: { b: true } } as CelluleLue;
+        expect(envois(saisie({ '0:0': gras }))).toMatchObject([['cellules.ecrire', [0, 0, { t: 'n', v: '12' }]]]);
+      });
+
+      it('formule réécrite par une ligne insérée, pas par l’utilisateur', () => {
+        const lit = (r: number): CelluleLue => ({ ...inconnue, f: `=INCONNUE(Menu!A${r},"A1")` });
+        const reecrite = { ...montree, f: '=INCONNUE(Menu!A2,"A1")' } as CelluleLue;
+        for (const [reecrites, attendu] of [
+          [true, { t: 'n', v: '12' }],
+          [false, { t: 'e', v: '#NAME?' }],
+        ] as const) {
+          const { ombre, envois } = tenir({ '0:0': lit(1) });
+          ombre.reecrites = reecrites;
+          expect(envois(saisie({ '0:0': reecrite }))).toMatchObject([['cellules.ecrire', [0, 0, attendu]]]);
+        }
+      });
+
+      it('sauf si une autre formule la remplace, ou si elle se calcule', () => {
+        const autre = { ...montree, f: '=AUTRE(1)' } as CelluleLue;
+        const { ombre, envois } = tenir();
+        ombre.reecrites = true;
+        expect(envois(saisie({ '0:0': autre }))).toMatchObject([['cellules.ecrire', [0, 0, { t: 'e', v: '#NAME?' }]]]);
+        const calculee = tenir();
+        expect(calculee.envois(saisie({ '0:0': { ...inconnue, v: '13' } }))).toMatchObject([
+          ['cellules.resultats', [0, 0, { t: 'n', v: '13' }]],
+        ]);
+        const gras = { ...montree, s: { b: true } } as CelluleLue;
+        expect(calculee.envois(saisie({ '0:0': gras }))).toMatchObject([['cellules.ecrire', [0, 0, { t: 'e' }]]]);
+      });
+    });
+
     it('laisse en place les cases que cette formule remplissait', () => {
       const { ombre, feuille, envois } = ouvrir(debordee('1', '2'));
       const ecran = feuilleLue({ '0:0': { t: 'e', v: '#NAME?', f: '=SEQUENCE(B1)', m: '1x1d' } }, { lignes: 2 });

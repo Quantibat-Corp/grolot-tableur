@@ -238,8 +238,10 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       return;
     }
     const ops: Operation[] = [];
-    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
     const presentes = feuilles(win);
+    const renommee = (ws: any) => ws.getName() !== (this.ombre.parWs(String(ws.getId()))?.nom ?? ws.getName());
+    this.ombre.reecrites = this.structures.length > 0 || presentes.some(renommee);
+    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
     const ids = new Set(presentes.map((ws) => String(ws.getId())));
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;

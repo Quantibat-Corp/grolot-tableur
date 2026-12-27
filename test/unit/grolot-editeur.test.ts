@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ecarterCasesVides, ecrireCellule, lireFeuille } from '../../lib/grolot/editeur';
-import { enAnglais, formuleLisible, memeFormule } from '../../lib/grolot/formules';
+import { enAnglais, formuleLisible, memeFormule, memeFormuleDecalee } from '../../lib/grolot/formules';
 
 /** Contenu posé dans le modèle, tel que l'éditeur le reçoit : saisi, ou donné avec son type. */
 class CCellValue {
@@ -123,6 +123,19 @@ describe('memeFormule', () => {
     [`="'a'"`, '="a"', false],
   ])('%s et %s : %s', (a, b, attendu) => {
     expect(memeFormule(a, b)).toBe(attendu);
+  });
+});
+
+describe('memeFormuleDecalee', () => {
+  it.each([
+    ["=SUM('Lot 1'!A1:$B$3)*2", "=SUM('Lot 2'!A2:$B$4)*2", true],
+    ['=INCONNUE(Menu!C:C,4:4)', '=INCONNUE(Carte!D:D,5:5)', true],
+    ['=INCONNUE(A1,12)', '=INCONNUE(A2,13)', false],
+    ['=INDIRECT("A1")', '=INDIRECT("A2")', false],
+    ['=INCONNUE(A1)', '=AUTRE(A1)', false],
+    ['=INCONNUE(A1)', '=INCONNUE(#REF!)', false],
+  ])('%s et %s : %s', (a, b, attendu) => {
+    expect(memeFormuleDecalee(a, b)).toBe(attendu);
   });
 });
 
