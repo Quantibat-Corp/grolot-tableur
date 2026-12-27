@@ -400,7 +400,8 @@ figurent que pour les cases d'une formule qui remplit plusieurs cases et vient d
 saisie ailleurs (décision API du 18 décembre 2026, point 24) ; la première case remplacée par Grolot vide les autres. Deux
 nombres égaux à 1e-9 près sont le même résultat ; une case vide et un 0 n'en sont pas un. Une erreur que le tableur seul
 produit ne remplace pas la valeur enregistrée : `#NAME?` (fonction qu'il ne connaît pas), et `#REF!` quand le poste n'a pas
-le fichier d'origine. Une mise en forme ou une ligne insérée renvoie alors le résultat que Grolot garde (`tenus` dans
+le fichier d'origine, sauf si la formule, ou une de celles qu'elle lit, contient elle-même `#REF!`
+(`referencesPerdues`, `lib/grolot/references.ts`). Une mise en forme ou une ligne insérée renvoie alors le résultat que Grolot garde (`tenus` dans
 `lib/grolot/ombre.ts`), pas l'erreur affichée. Une formule de tableau croisé dans un classeur sans tableau croisé montre sa valeur enregistrée.
 Limite sans le fichier d'origine : une formule qui masque elle-même l'erreur (`=SIERREUR(INDIRECT(…);0)`) rend son repli.
 Une valeur logique est enregistrée `VRAI` ou `FAUX`, et une erreur en anglais (`#VALUE!`), quelle que soit la langue de
@@ -416,7 +417,13 @@ un résultat rendu avec un autre nom de feuille ne change pas la formule enregis
 Part intacte d'une case (`r`, `Ombre.ecriture`) : chaque geste renvoie toute la case. `r: 'contenu'` dit que l'utilisateur
 n'en a changé que la mise en forme, ou que l'éditeur y a récrit la formule (ligne insérée, feuille renommée) ;
 `r: 'forme'`, qu'une saisie garde la mise en forme, la note et le lien de la case. Quand un autre poste a écrit la case
-entre-temps, l'API garde sa part et rend la case. Elle n'enregistre pas `r`.
+entre-temps, l'API garde sa part et rend la case ; l'étendue d'une formule (`mat`) suit toujours sa formule. Elle
+n'enregistre pas `r`. Une formule n'est récrite par l'éditeur que si elle lit les mêmes lignes, colonnes et feuilles qu'avant
+(`Reecriture`) : retapée vers d'autres cases, c'est une saisie. Seuls `s`, `n` ou `h` qui ont changé sont redits.
+
+Ordre des feuilles (`lib/grolot/ordre-feuilles.ts`) : une feuille ajoutée ou déplacée porte `position` et `apres_feuille`,
+l'identifiant de celle qui la précède à l'écran (vide pour la première) ; un glissement donne une opération. Grolot rend
+`position`, le rang enregistré, que l'écran prend sans le renvoyer.
 
 Listes de validation (`validations` de la feuille et de `feuille.modifier`) : `[{ l1, c1, l2, c2, valeurs }]`, plages
 en identifiants de lignes et de colonnes comme les fusions, comparées par leur sens (mêmes cases, mêmes valeurs dans
