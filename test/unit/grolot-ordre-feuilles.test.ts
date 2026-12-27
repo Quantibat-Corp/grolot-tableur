@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { feuilleVide } from '../../lib/grolot/ombre';
 import { placeDe, ranger, rangements } from '../../lib/grolot/ordre-feuilles';
 
@@ -67,19 +67,15 @@ describe('ordre des feuilles', () => {
       ['A', 2, 'ABCD', false, true],
     ] as const) {
       const ecran = [...'ABCD'];
-      const builder = {
-        GetSheet: (cherche: string) => ({
-          nom: cherche,
-          GetIndex: () => ecran.indexOf(cherche),
-          Move(avant: { nom: string } | null, apres: { nom: string } | null) {
-            if (fige) return;
-            ecran.splice(ecran.indexOf(cherche), 1);
-            ecran.splice(avant ? ecran.indexOf(avant.nom) : ecran.indexOf(apres!.nom) + 1, 0, cherche);
-          },
-        }),
-      };
+      const deplacer = (de: number, a: number) => void (fige || ecran.splice(a, 0, ...ecran.splice(de, 1)));
+      const [updateWorksheetByModel, sheetsChanged] = [vi.fn(), vi.fn()];
+      const wbModel = { replaceWorksheet: deplacer, getWorksheet: (rang: number) => ({ getId: () => ecran[rang] }) };
+      const win = { Asc: { editor: { wbModel, wb: { updateWorksheetByModel }, sheetsChanged } } };
       const feuilles = copie('ABCD');
-      expect(ranger(builder, { feuilles }, feuilles['ABCD'.indexOf(nom)], position)).toBe(bougee);
+      expect(ranger(win, { feuilles }, feuilles['ABCD'.indexOf(nom)], position)).toBe(bougee);
+      // Les vues et la barre des onglets suivent le modèle.
+      expect(updateWorksheetByModel).toHaveBeenCalledTimes(sheetsChanged.mock.calls.length);
+      expect(sheetsChanged).toHaveBeenCalledTimes(bougee || fige ? 1 : 0);
       expect([ecran.join(''), ordre(feuilles)]).toEqual([attendu, attendu]);
     }
   });

@@ -1,8 +1,7 @@
 // Cases et plages que lit une formule en anglais, d'après son texte, et ce que devient chacune quand l'éditeur récrit la
 // formule : lignes et colonnes insérées ou retirées, feuille renommée.
 
-import { memeFormuleDecalee } from './formules';
-import type { FeuilleOmbre } from './ombre';
+import type { FeuilleOmbre, Structure } from './ombre';
 
 export const REFERENCE_PERDUE = '#REF!';
 
@@ -79,56 +78,120 @@ export function referencesPerdues(feuilles: FeuilleOmbre[]): (feuille: FeuilleOm
   return perdue;
 }
 
-type Reperes = Pick<FeuilleOmbre, 'id' | 'nom' | 'lignes' | 'colonnes'>;
+type Morceaux = { textes: string[]; references: (Lue | null)[] };
+/** Référence, et ses bornes figées (`$`), que l'éditeur ne change jamais. */
+type Lue = Reference & { figees: string };
 
-const parNom = (feuilles: Reperes[]) => new Map(feuilles.map((feuille) => [feuille.nom.toLowerCase(), feuille]));
+const PERDUE = /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?#REF!(?::#REF!)?/giu;
+
+/** Formule coupée à ses références : le texte entre elles, et chacune à sa place ; vide pour une référence perdue. */
+function couper(formule: string): Morceaux {
+  const { textes, references }: Morceaux = { textes: [''], references: [] };
+  const ajouter = (texte: string) => (textes[textes.length - 1] += texte);
+  let lu = 0;
+  const motif = new RegExp(`${PERDUE.source}|${LUE.source}`, 'giu');
+  for (const { 0: texte, index } of formule.matchAll(motif)) {
+    ajouter(formule.slice(lu, index).toUpperCase());
+    lu = index + texte.length;
+    if (texte.startsWith('"')) {
+      ajouter(texte);
+      continue;
+    }
+    references.push(texte.toUpperCase().endsWith(REFERENCE_PERDUE) ? null : lire(texte));
+    textes.push('');
+  }
+  ajouter(formule.slice(lu).toUpperCase());
+  return { textes, references };
+}
+
+/** Référence dans le sens de la feuille : `B3:A1` lit `A1:B3`. */
+function lire(texte: string): Lue {
+  let [{ feuille, l1, c1, l2, c2 }] = referencesDe(texte);
+  const [debut, fin = debut] = texte.slice(texte.lastIndexOf('!') + 1).split(':');
+  const [lignes, colonnes] = [/\$\d/, /\$[A-Z]/i].map((figee) => [figee.test(debut), figee.test(fin)]);
+  if (l1 !== undefined && l2 !== undefined && l1 > l2) {
+    [l1, l2] = [l2, l1];
+    lignes.reverse();
+  }
+  if (c1 !== undefined && c2 !== undefined && c1 > c2) {
+    [c1, c2] = [c2, c1];
+    colonnes.reverse();
+  }
+  return { feuille, l1, c1, l2, c2, figees: [...lignes, ...colonnes].join() };
+}
+
+/** Bornes après une insertion ou un retrait ; rien quand tout ce qu'elles couvrent est retiré. */
+function deplacer([debut, fin]: [number, number], geste: Structure): [number, number] | null {
+  if ('position' in geste) {
+    const { position, nombre } = geste;
+    return [debut + (debut >= position ? nombre : 0), fin + (fin >= position ? nombre : 0)];
+  }
+  const nombre = geste.fin - geste.debut + 1;
+  if (geste.debut <= debut && fin <= geste.fin) return null;
+  const suivre = (borne: number, retiree: number) =>
+    borne > geste.fin ? borne - nombre : borne >= geste.debut ? retiree : borne;
+  return [suivre(debut, geste.debut), suivre(fin, geste.debut - 1)];
+}
+
+const cleDe = (feuille: string, { l1, c1, l2, c2, figees }: Lue) => [feuille, l1, c1, l2, c2, figees].join('|');
+
+type Reperes = Pick<FeuilleOmbre, 'id' | 'wsId' | 'nom'>;
 
 /**
- * Lignes, colonnes et noms des feuilles avant les gestes de l'utilisateur : de quoi reconnaître une formule que l'éditeur a
+ * Gestes de l'utilisateur sur les lignes, les colonnes et les feuilles : de quoi reconnaître une formule que l'éditeur a
  * récrite pour les suivre, et non l'utilisateur pour lire une autre case.
  */
 export class Reecriture {
+  /** Feuille que nommait chaque nom avant ces gestes. */
   private avant: Map<string, Reperes>;
-  private rangs = new Map<string[], Map<string, number>>();
 
-  /** `feuilles` : celles de la copie, qui suivent ensuite les gestes. */
-  constructor(private feuilles: Reperes[]) {
-    this.avant = parNom(
-      feuilles.map(({ id, nom, lignes, colonnes }) => ({ id, nom, lignes: [...lignes], colonnes: [...colonnes] })),
-    );
+  /** `feuilles` : celles de la copie, qui prennent ensuite les nouveaux noms ; `gestes`, dans l'ordre. */
+  constructor(
+    private feuilles: Reperes[],
+    private gestes: Structure[],
+  ) {
+    this.avant = new Map(feuilles.map(({ id, wsId, nom }) => [nom.toLowerCase(), { id, wsId, nom }]));
   }
 
   /** `apres` est-elle `avant`, récrite pour lire les mêmes cases ? Les deux sont dans la feuille `ici`. */
   suit(avant: string, apres: string, ici: string): boolean {
-    if (!memeFormuleDecalee(avant, apres)) return apres.includes(REFERENCE_PERDUE);
-    const recrites = referencesDe(apres);
-    const apresLeGeste = parNom(this.feuilles);
-    const parId = (id: string) => (feuille: Reperes) => feuille.id === id;
-    return referencesDe(avant).every((lue, rang) => {
-      const recrite = recrites[rang];
-      const depart = lue.feuille
-        ? this.avant.get(lue.feuille.toLowerCase())
-        : [...this.avant.values()].find(parId(ici));
-      const nommee = recrite?.feuille
-        ? apresLeGeste.get(recrite.feuille.toLowerCase())
-        : this.feuilles.find(parId(ici));
-      if (!recrite || !depart || !nommee) return true;
-      return (
-        depart.id === nommee.id &&
-        this.suivi(depart.lignes, nommee.lignes, lue.l1, recrite.l1) &&
-        this.suivi(depart.lignes, nommee.lignes, lue.l2, recrite.l2) &&
-        this.suivi(depart.colonnes, nommee.colonnes, lue.c1, recrite.c1) &&
-        this.suivi(depart.colonnes, nommee.colonnes, lue.c2, recrite.c2)
-      );
-    });
+    const [ancienne, recrite] = [couper(avant), couper(apres)];
+    return (
+      ancienne.textes.join('\0') === recrite.textes.join('\0') &&
+      ancienne.references.every((lue, rang) => this.attendue(lue, ici) === this.lieu(recrite.references[rang], ici))
+    );
   }
 
-  /** La borne vise-t-elle toujours la même ligne ? Retirée, ou au-delà de la copie, elle ne dit rien. */
-  private suivi(depart: string[], arrivee: string[], lue?: number, recrite?: number): boolean {
-    if (lue === undefined || depart[lue] === undefined) return true;
-    let rangs = this.rangs.get(arrivee);
-    if (!rangs) this.rangs.set(arrivee, (rangs = new Map(arrivee.map((ident, rang) => [ident, rang]))));
-    const rang = rangs.get(depart[lue]);
-    return rang === undefined || rang === recrite;
+  /** Cases que doit lire maintenant une référence d'avant les gestes ; rien quand elles sont retirées. */
+  private attendue(lue: Lue | null, ici: string): string | null {
+    if (!lue) return null;
+    const { feuille: nom } = lue;
+    const depart = nom === undefined ? this.feuilles.find(({ id }) => id === ici) : this.avant.get(nom.toLowerCase());
+    if (!depart) return this.lieu(lue, ici);
+    if (!this.feuilles.some(({ id }) => id === depart.id)) return null;
+    const suivie = this.deplacee(lue, depart.wsId);
+    return suivie && cleDe(depart.id, suivie);
+  }
+
+  /** Cases que lit une référence, d'après les noms des feuilles d'après les gestes. */
+  private lieu(lue: Lue | null, ici: string): string | null {
+    if (!lue) return null;
+    const nom = lue.feuille?.toLowerCase();
+    const feuille = this.feuilles.find((presente) => presente.nom.toLowerCase() === nom);
+    return cleDe(nom === undefined ? ici : (feuille?.id ?? `?${nom}`), lue);
+  }
+
+  private deplacee(lue: Lue, wsId: string): Lue | null {
+    const suivie = { ...lue };
+    for (const geste of this.gestes) {
+      if (geste.ws !== wsId) continue;
+      const [debut, fin] = geste.type.startsWith('lignes') ? (['l1', 'l2'] as const) : (['c1', 'c2'] as const);
+      const bornes = [suivie[debut], suivie[fin]] as const;
+      if (bornes[0] === undefined || bornes[1] === undefined) continue;
+      const places = deplacer([bornes[0], bornes[1]], geste);
+      if (!places) return null;
+      [suivie[debut], suivie[fin]] = places;
+    }
+    return suivie;
   }
 }

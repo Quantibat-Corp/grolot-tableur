@@ -4,7 +4,8 @@
 //   sheet:snapshot -> sheet:snapshot-ready { feuilles } : contenu du fichier ouvert, pour créer le classeur ;
 //   sheet:bind { instantane } -> sheet:bound : aligne le fichier ouvert sur le classeur enregistré ;
 //   sheet:apply { operations } -> sheet:applied : opérations venues de Grolot (synchronisation, refus, journal) ;
-//     attend qu'aucune case ne soit en cours de saisie ; en lecture aussi, comme sheet:bind (`writesReadOnly`) ;
+//     attend qu'aucune case ne soit en cours de saisie, ni aucune fenêtre ouverte s'il ajoute, range ou retire des
+//     feuilles, des lignes ou des colonnes ; en lecture aussi, comme sheet:bind (`writesReadOnly`) ;
 //     sheet:error si l'éditeur en a perdu, même une case, si l'une est d'un type inconnu (version plus récente de Grolot)
 //     ou sans classeur lié : à la page de rouvrir la feuille. Une ligne, une colonne ou une feuille que la copie n'a plus
 //     vient d'être retirée ici : ce qui la vise est laissé de côté, et le retrait part à Grolot ;
@@ -27,6 +28,7 @@ import { cadre, ecarterCasesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from 
 import { identifiants, intervalles, type Contexte } from './contexte';
 import { Ecritures } from './ecritures';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
+import { deplaceLesPlaces, GestesOuverts } from './gestes-ouverts';
 import type { ClasseurImport } from './import-feuilles';
 import { nommerLesFeuillesCitees, renommages } from './noms';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
@@ -74,6 +76,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private toutSale = false;
   private minuteur: ReturnType<typeof setTimeout> | null = null;
   private fenetre: any = null;
+  private gestes: GestesOuverts | null = null;
   /** Feuilles enregistrées dont le nom est grisé (feuilles de l'autre onglet de l'étude). */
   private attenuees = new Set<string>();
 
@@ -90,6 +93,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private accrocher(win: any): void {
     if (this.fenetre) this.delier();
     this.fenetre = win;
+    this.gestes = new GestesOuverts(win);
     const signalerStructure = (evenement: Structure) => this.structure(evenement);
     const signalerEcriture = (wsId: string | null) => this.salir(wsId);
     const proto = win.AscCommonExcel.Worksheet.prototype;
@@ -218,12 +222,15 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     return Boolean(win.Asc.editor.isLongAction?.() || win.Asc.editor.isCellEdited);
   }
 
-  /** Attend la fin de la saisie en cours, puis envoie tout ce qui a été saisi ; un autre document ouvert l'abandonne. */
-  private async saisieTerminee(): Promise<void> {
+  /**
+   * Attend la fin de la saisie en cours, et du geste ouvert avec `gestes`, puis envoie tout ce qui a été saisi ; un autre
+   * document ouvert l'abandonne.
+   */
+  private async saisieTerminee(gestes = false): Promise<void> {
     const win = this.win();
     const { ecritures } = this;
     const limite = Date.now() + LIMITE_SAISIE;
-    while (this.occupe(win)) {
+    while (this.occupe(win) || (gestes && this.gestes?.ouvert())) {
       if (Date.now() > limite || this.ecritures !== ecritures) throw new Error(SAISIE_EN_COURS);
       await new Promise((fin) => setTimeout(fin, SONDE_SAISIE));
     }
@@ -243,12 +250,13 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const ops: Operation[] = [];
     const presentes = feuilles(win);
     const renommee = (ws: any) => ws.getName() !== (this.ombre.parWs(String(ws.getId()))?.nom ?? ws.getName());
-    // Lignes, colonnes ou feuilles déplacées ou renommées : l'éditeur a réécrit des formules pour les suivre.
-    const reecrites = this.structures.length > 0 || presentes.some(renommee);
-    this.ombre.reecriture = reecrites ? new Reecriture(this.ombre.feuilles) : null;
-    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
     const montrees = presentes.map((ws) => String(ws.getId()));
     const ids = new Set(montrees);
+    const retiree = this.ombre.feuilles.some(({ wsId }) => !ids.has(wsId));
+    // Lignes, colonnes ou feuilles déplacées, retirées ou renommées : l'éditeur a réécrit des formules pour les suivre.
+    const reecrites = this.structures.length > 0 || retiree || presentes.some(renommee);
+    this.ombre.reecriture = reecrites ? new Reecriture(this.ombre.feuilles, [...this.structures]) : null;
+    for (const evenement of this.structures.splice(0)) this.ombre.structure(evenement, ops);
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;
       this.ombre.feuilles.splice(this.ombre.feuilles.indexOf(feuille), 1);
@@ -361,7 +369,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         win,
         operations.flatMap((op) => op.cellules ?? []),
       );
-      if (this.ecritures === ecritures && this.lie) await this.saisieTerminee();
+      if (this.ecritures === ecritures && this.lie) await this.saisieTerminee(operations.some(deplaceLesPlaces));
       if (this.ecritures !== ecritures || !this.lie) throw new Error(NON_LIE);
       const signales: Structure[] = [];
       ecritures.signales = signales;

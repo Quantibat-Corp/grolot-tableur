@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { casesQuittees, casesRemplies, lireEtendue, matricielles, plageDe } from '../../lib/grolot/matrices';
+import { casesRemplies, lireEtendue, matricielles, plageDe } from '../../lib/grolot/matrices';
 
 const win = {
   Asc: { c_oAscError: { ID: { FrmlWrongFunctionName: 1, FrmlParenthesesCorrectCount: 2 } } },
@@ -99,25 +99,5 @@ describe('formules matricielles', () => {
     expect(etendue([ecriture(f, '4x1', 0, 1)], { '1:1': f, '2:1': '999' })).toEqual(['2x1']);
     expect(etendue([ecriture(f, '2x3', 0, 1)], { '0:3': '=B1' })).toEqual(['2x2']);
     expect(etendue([ecriture(f, '4x1d', 0, 1)], { '1:1': '999' })).toEqual(['4x1d']);
-  });
-
-  it('reconnaît les cases que la formule a quittées, pas la même formule écrite ailleurs', () => {
-    const f = '=_xlfn.SEQUENCE(3,2)';
-    const place = (ligne: number, colonne: number, m?: string, formule = f) => ecriture(formule, m, ligne, colonne);
-    const tete = place(1, 2, '3x2d');
-    // Une ligne insérée entre les deux premières : la dernière n'est plus dans l'étendue.
-    const inseree = [tete, place(1, 3), place(3, 2), place(3, 3), place(4, 2), place(4, 3)];
-    expect(inseree.filter(casesQuittees(inseree)).map(({ ligne, colonne }) => [ligne, colonne])).toEqual([
-      [4, 2],
-      [4, 3],
-    ]);
-    const entiere = [tete, place(1, 3), place(2, 2), place(2, 3), place(3, 2), place(3, 3)];
-    expect(entiere.filter(casesQuittees(entiere))).toEqual([]);
-    const ailleurs = [...entiere, place(9, 9)];
-    expect(ailleurs.filter(casesQuittees(ailleurs))).toEqual([]);
-    const autres = [tete, place(7, 2, undefined, '=_xlfn.SEQUENCE(2)'), place(8, 2, '1x1d'), ecriture()];
-    expect(autres.filter(casesQuittees(autres))).toEqual([]);
-    const sansTete = [place(1, 2), place(2, 2)];
-    expect(sansTete.filter(casesQuittees(sansTete))).toEqual([]);
   });
 });

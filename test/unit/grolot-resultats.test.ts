@@ -281,7 +281,9 @@ describe('résultats recalculés', () => {
           [false, { t: 'e', v: '#NAME?' }],
         ] as const) {
           const { ombre, envois } = tenir({ '0:0': lit(1) });
-          ombre.reecriture = reecrites ? new Reecriture([]) : null;
+          const menu = { id: 'menu', wsId: 'ws-menu', nom: 'Menu' };
+          const inseree = { type: 'lignes+', ws: 'ws-menu', position: 0, nombre: 1 } as const;
+          ombre.reecriture = reecrites ? new Reecriture([menu], [inseree]) : null;
           expect(envois(saisie({ '0:0': reecrite }))).toMatchObject([['cellules.ecrire', [0, 0, attendu]]]);
         }
       });
@@ -289,7 +291,7 @@ describe('résultats recalculés', () => {
       it('sauf si une autre formule la remplace, ou si elle se calcule', () => {
         const autre = { ...montree, f: '=AUTRE(1)' } as CelluleLue;
         const { ombre, envois } = tenir();
-        ombre.reecriture = new Reecriture([]);
+        ombre.reecriture = new Reecriture([], []);
         expect(envois(saisie({ '0:0': autre }))).toMatchObject([['cellules.ecrire', [0, 0, { t: 'e', v: '#NAME?' }]]]);
         const calculee = tenir();
         expect(calculee.envois(saisie({ '0:0': { ...inconnue, v: '13' } }))).toMatchObject([

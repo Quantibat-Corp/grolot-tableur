@@ -355,7 +355,7 @@ export class Ombre {
       return habillee && celluleEgale(sansContenu(precedente), sansContenu(cellule)) ? { ...db, r: 'forme' } : db;
     }
     // Ce qui n'a pas changé n'est pas redit : la note posée ici laisse le fond qu'un autre vient de donner à la case.
-    if (!cellule.m && !precedente.m && styleEgal(precedente.s, cellule.s)) delete db.s;
+    if ((cellule.m ?? '') === (precedente.m ?? '') && styleEgal(precedente.s, cellule.s)) delete db.s;
     for (const cle of ['n', 'h'] as const) if ((precedente[cle] || '') === (cellule[cle] || '')) delete db[cle];
     return { ...db, r: 'contenu' };
   }
@@ -367,7 +367,7 @@ export class Ombre {
 
   /** Même formule, telle quelle ou récrite par l'éditeur pour suivre les cases qu'elle lit. */
   private memeFormuleSuivie(feuille: FeuilleOmbre, avant: string, apres: string): boolean {
-    return memeFormule(avant, apres) || Boolean(this.reecriture?.suit(avant, apres, feuille.id));
+    return this.reecriture?.suit(avant, apres, feuille.id) ?? memeFormule(avant, apres);
   }
 
   /** Cases que Grolot enregistre comme remplies par une de ces formules. */

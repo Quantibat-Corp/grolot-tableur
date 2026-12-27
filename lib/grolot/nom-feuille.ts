@@ -37,6 +37,9 @@ const CSS = `
 #grolot-nom-feuille button[type="submit"]:disabled { opacity: .45; cursor: default; }
 `;
 
+/** Le nom d'une feuille à ajouter ou à copier est-il en cours de frappe ? */
+export const nomDemande = (doc: Document): boolean => Boolean(doc.getElementById('grolot-nom-feuille'));
+
 /** Demande le nom d'une feuille ; null si l'utilisateur annule. */
 export function demanderNom(doc: Document, existants: string[]): Promise<string | null> {
   if (!doc.getElementById('grolot-nom-feuille-style')) {

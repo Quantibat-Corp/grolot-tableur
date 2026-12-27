@@ -4,7 +4,7 @@
 // valeur, ou une erreur. Grolot en garde l'étendue avec la première case.
 
 import type { Axe, Plage } from './disposition';
-import { cleDeFormule, enAnglais, formuleLisible, memeFormule, recalculer } from './formules';
+import { enAnglais, formuleLisible, memeFormule, recalculer } from './formules';
 
 /** Étendue « lignes x colonnes », suivie de `d` si elle suit la taille du résultat : « 3x1 », « 2x1d ». */
 export type Etendue = string;
@@ -107,28 +107,6 @@ function placeLibre(ws: any, ecrites: Map<string, Matricielle['cellule']>, formu
     });
     return libre;
   };
-}
-
-/**
- * Cases à écrire qui portent la formule d'une autre sans être dans son étendue : elle les remplissait avant qu'une ligne ou
- * une colonne ne s'y insère. Plus nombreuses que les étendues n'en couvrent, ce sont des formules à part entière.
- */
-export function casesQuittees(ecritures: Matricielle[]): (ecriture: Matricielle) => boolean {
-  const tetes = ecritures.filter(({ cellule: { f, m } }) => f && m);
-  const places = new Map<string, number>();
-  for (const { ligne, colonne, cellule } of tetes) {
-    const { r1, c1, r2, c2 } = plageDe(cellule.m, ligne, colonne);
-    const cle = cleDeFormule(cellule.f!);
-    places.set(cle, (places.get(cle) ?? 0) + (r2 - r1 + 1) * (c2 - c1 + 1));
-  }
-  if (!places.size) return () => false;
-  for (const { cellule } of ecritures) {
-    const cle = cellule.f && cleDeFormule(cellule.f);
-    if (cle && places.has(cle)) places.set(cle, places.get(cle)! - 1);
-  }
-  const remplie = casesRemplies(tetes);
-  return ({ ligne, colonne, cellule: { f, m } }) =>
-    Boolean(f && !m) && (places.get(cleDeFormule(f!)) ?? -1) >= 0 && !remplie(ligne, colonne);
 }
 
 /**

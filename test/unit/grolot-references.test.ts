@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CelluleLue } from '../../lib/grolot/editeur';
-import { feuilleVide, ident, Ombre, type FeuilleOmbre } from '../../lib/grolot/ombre';
+import { feuilleVide, ident, Ombre, type FeuilleOmbre, type Structure } from '../../lib/grolot/ombre';
 import { Reecriture, referencesDe, referencesPerdues } from '../../lib/grolot/references';
 
 const feuille = (id: string, nom: string, lignes = 5, colonnes = 4): FeuilleOmbre => ({
@@ -29,33 +29,66 @@ describe('cases que lit une formule', () => {
 });
 
 describe('formule récrite par l’éditeur, ou retapée', () => {
-  const monter = () => {
+  /** `=Un!B2` lue de la feuille « Deux », après ces gestes. */
+  const monter = (...gestes: Structure[]) => {
     const [un, deux] = [feuille('u', 'Un'), feuille('d', 'Deux')];
-    const reecriture = new Reecriture([un, deux]);
-    return {
-      un,
-      deux,
-      reecriture,
-      suit: (avant: string, apres: string, ici = 'd') => reecriture.suit(avant, apres, ici),
-    };
+    const feuilles = [un, deux];
+    const reecriture = new Reecriture(feuilles, gestes);
+    const suit = (avant: string, apres: string, ici = 'd') => reecriture.suit(avant, apres, ici);
+    return { un, deux, feuilles, suit };
   };
+  const inseree = (position: number, nombre = 1, ws = 'ws-u'): Structure => ({ type: 'lignes+', ws, position, nombre });
+  const retiree = (debut: number, fin = debut, ws = 'ws-u'): Structure => ({ type: 'lignes-', ws, debut, fin });
 
-  it('suit une ligne ou une colonne insérée, et rien d’autre', () => {
-    const { un, suit } = monter();
-    un.lignes.splice(1, 0, 'neuve');
-    expect(suit('=Un!B2*2', '=Un!B3*2')).toBe(true);
-    expect(suit('=Un!B2*2', '=Un!B5*2')).toBe(false);
-    expect(suit('=Un!B2*2', '=Un!C3*2')).toBe(false);
-    expect(suit('=Un!B1*2', '=Un!B1*2')).toBe(true);
-    expect(suit('=B2*2', '=B3*2', 'u')).toBe(true);
-    expect(suit('=B2*2', '=B3*2', 'd')).toBe(false);
-    expect(suit('=SUM(Un!B1:B3)', '=SUM(Un!B1:B4)')).toBe(true);
-    expect(suit('=SUM(Un!B1:B3)', '=SUM(Un!B2:B4)')).toBe(false);
-    expect(suit('=SUM(Un!1:3)', '=SUM(Un!1:4)')).toBe(true);
-    const colonnes = monter();
-    colonnes.un.colonnes.splice(0, 0, 'neuve');
+  it.each([
+    ['=Un!B2*2', '=Un!B3*2', true],
+    ['=Un!B2*2', '=Un!B5*2', false],
+    ['=Un!B2*2', '=Un!C3*2', false],
+    ['=Un!B2*2', '=Un!B3*3', false],
+    ['=Un!B2*2', '=Un!B2*2', false],
+    ['=Un!B1*2', '=Un!B1*2', true],
+    ['=Un!$B$2*2', '=Un!$B$3*2', true],
+    ['=Un!B2*2', '=Un!$B$3*2', false],
+    ['=Un!B90*2', '=Un!B91*2', true],
+    ['=B2*2', '=B2*2', true],
+    ['=B2*2', '=B3*2', false],
+    ['=SUM(Un!B1:B3)', '=sum(Un!B1:B4)', true],
+    ['=SUM(Un!B3:B1)', '=SUM(Un!B1:B4)', true],
+    ['=SUM(Un!B1:B3)', '=SUM(Un!B2:B4)', false],
+    ['=SUM(Un!B1:B3)', '=SUM(Un!B1:B5)', false],
+    ['=SUM(Un!1:3)', '=SUM(Un!1:4)', true],
+    ['=SUM(Un!B:B)', '=SUM(Un!B:B)', true],
+    ['=Un!B2&"Un!B2"', '=Un!B3&"Un!B2"', true],
+    ['=Un!B2&"Un!B2"', '=Un!B3&"Un!B3"', false],
+    ['=Ailleurs!B3*2', '=Ailleurs!B3*2', true],
+    ['=Ailleurs!B3*2', '=Ailleurs!B4*2', false],
+    ['=#REF!*2', '=#REF!*2', true],
+    ['=Un!B2*2', '=#REF!*2', false],
+  ])('une ligne insérée en 2 : %s devient %s, %s', (avant, apres, attendu) => {
+    expect(monter(inseree(1)).suit(avant, apres)).toBe(attendu);
+  });
+
+  it.each([
+    ['=Un!B3*2', '=#REF!*2', true],
+    ['=Un!B3*2', '=Un!#REF!*2', true],
+    ['=Un!B3*2', '=Un!B2*2', false],
+    ['=Un!B3*2', '=#REF!+99', false],
+    ['=Un!B4*2', '=Un!B3*2', true],
+    ['=SUM(Un!B1:B3)', '=SUM(Un!B1:B2)', true],
+    ['=SUM(Un!B3:B5)', '=SUM(Un!B3:B4)', true],
+    ['=SUM(Un!B3:B3)', '=SUM(#REF!)', true],
+  ])('la ligne 3 retirée : %s devient %s, %s', (avant, apres, attendu) => {
+    expect(monter(retiree(2)).suit(avant, apres)).toBe(attendu);
+  });
+
+  it('suit les gestes l’un après l’autre, chacun dans sa feuille', () => {
+    expect(monter(inseree(0, 3), retiree(1)).suit('=Un!B1*2', '=Un!B3*2')).toBe(true);
+    expect(monter(retiree(1), inseree(0, 3)).suit('=Un!B2*2', '=#REF!*2')).toBe(true);
+    expect(monter(inseree(0, 1, 'ws-d')).suit('=Un!B1*B1', '=Un!B1*B2')).toBe(true);
+    const colonnes = monter({ type: 'colonnes+', ws: 'ws-u', position: 0, nombre: 1 });
     expect(colonnes.suit('=SUM(Un!A:B)', '=SUM(Un!B:C)')).toBe(true);
     expect(colonnes.suit('=SUM(Un!A:B)', '=SUM(Un!A:C)')).toBe(false);
+    expect(monter({ type: 'colonnes-', ws: 'ws-u', debut: 0, fin: 1 }).suit('=Un!D4', '=Un!B4')).toBe(true);
   });
 
   it('suit un nom de feuille, et la feuille qu’il désigne', () => {
@@ -66,14 +99,12 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
     expect(suit('=Un!B2*2', '=Deux!B4*2')).toBe(false);
   });
 
-  it('laisse le doute à l’éditeur : ligne retirée, au-delà de la copie, feuille inconnue', () => {
-    const { un, suit } = monter();
-    un.lignes.splice(2, 1);
-    expect(suit('=SUM(Un!B1:B3)', '=SUM(Un!B1:B2)')).toBe(true);
-    expect(suit('=Un!B3*2', '=#REF!*2')).toBe(true);
-    expect(suit('=Un!B90*2', '=Un!B89*2')).toBe(true);
-    expect(suit('=Ailleurs!B3*2', '=Ailleurs!B4*2')).toBe(true);
-    expect(suit('=Un!B1*2', '=Un!B1*3')).toBe(false);
+  it('perd les cases d’une feuille retirée', () => {
+    const { feuilles, suit } = monter();
+    feuilles.shift();
+    expect(suit('=Un!B2*2', '=#REF!*2')).toBe(true);
+    expect(suit('=Un!B2*2', '=Un!B2*2')).toBe(false);
+    expect(suit('=B2*2', '=B2*2')).toBe(true);
   });
 });
 

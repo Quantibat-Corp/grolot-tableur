@@ -22,21 +22,6 @@ export function memeFormule(a: string, b: string): boolean {
   return cleDeFormule(a) === cleDeFormule(b);
 }
 
-/** Feuilles et références d'une formule, hors de ses textes : ce que l'éditeur réécrit quand elles se déplacent. */
-const RENVOIS =
-  /[\p{L}\p{N}_.]*!|\$?\b[A-Z]{1,3}\$?\d+\b|\$?\b[A-Z]{1,3}(?=:)|(?<=:)\$?[A-Z]{1,3}\b|\$?\b\d+(?=:)|(?<=:)\$?\d+\b/gu;
-
-const sansRenvois = (formule: string) =>
-  formule.replace(MORCEAUX, (morceau) => {
-    if (morceau.startsWith('"')) return morceau;
-    return morceau.length > 1 && morceau.startsWith("'") ? '' : morceau.toUpperCase().replace(RENVOIS, '#');
-  });
-
-/** Même formule, à la place près des cases et au nom près des feuilles qu'elle lit. */
-export function memeFormuleDecalee(a: string, b: string): boolean {
-  return sansRenvois(a) === sansRenvois(b);
-}
-
 /**
  * Exécute ``action`` avec l'éditeur réglé pour lire une formule anglaise (noms anglais, point décimal, virgule
  * entre arguments), quelle que soit sa langue, puis rend toujours les réglages de l'utilisateur, même sur une

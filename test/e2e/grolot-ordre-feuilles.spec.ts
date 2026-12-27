@@ -7,6 +7,7 @@ import {
   lier,
   lierA,
   ouvrir,
+  saisir,
   viderRecus,
   type Feuille,
 } from './lib/grolot-hote';
@@ -30,6 +31,20 @@ const onglets = (frame: Frame): Promise<string> =>
 
 const actif = (frame: Frame): Promise<string> =>
   frame.evaluate(() => (window as any).Asc.editor.wbModel.getActiveWs().getName());
+
+/** Feuilles de l’écran, masquées suivies de `*`. */
+const montrees = (frame: Frame): Promise<string> =>
+  frame.evaluate(() =>
+    (window as any).Asc.editor.wbModel.aWorksheets
+      .map((ws: any) => ws.getName() + (ws.getHidden() ? '*' : ''))
+      .join(' '),
+  );
+
+const onglet = (frame: Frame, nom: string) =>
+  frame.locator('#statusbar_bottom li', { hasText: new RegExp(`^${nom}$`) }).first();
+
+const menuOuvert = (frame: Frame) =>
+  frame.locator('.dropdown-menu a:visible', { hasText: /^\s*(Supprimer|Delete)\s*$/ });
 
 const glisser = (frame: Frame, depuis: number, vers: number) =>
   frame.evaluate(([de, a]) => (window as any).Asc.editor.asc_moveWorksheet(a, [de]), [depuis, vers]);
@@ -109,5 +124,70 @@ test.describe('Grolot : ordre des feuilles', () => {
     expect(await menu()).toBe(true);
     expect(await appliquer(page, [{ op: 'lignes.supprimer', feuille: 'metre', ids: ['l3'] }])).toBe('sheet:applied');
     await expect.poll(menu).toBe(false);
+  });
+
+  for (const [titre, operation, attendu] of [
+    ['supprimée', { op: 'feuille.supprimer', feuille: 'a' }, 'B D'],
+    ['rangée', { op: 'feuille.modifier', feuille: 'd', position: 0 }, 'D A B'],
+    ['créée', { op: 'feuille.creer', id: 'e', nom: 'E', position: 0, masquee: false, role: 'libre' }, 'E A B D'],
+  ] as const)
+    test(`ORD-04 : « Supprimer la feuille ? » retire la feuille demandée, une autre ${titre} ailleurs`, async ({
+      page,
+    }) => {
+      const frame = await ouvrirFeuilles(page, 'ABCD');
+      await onglet(frame, 'C').click();
+      await onglet(frame, 'C').click({ button: 'right' });
+      await menuOuvert(frame).first().click();
+      const ok = frame.locator('.asc-window:visible button', { hasText: /^\s*OK\s*$/ }).first();
+      await expect(ok).toBeVisible();
+      const reponse = appliquer(page, [operation]);
+      await page.waitForTimeout(1200);
+      expect(await montrees(frame)).toBe('A B C D');
+      await ok.click();
+      expect(await reponse).toBe('sheet:applied');
+      expect(await montrees(frame)).toBe(attendu);
+      expect(await envoyees(page)).toEqual([{ op: 'feuille.supprimer', feuille: 'c' }]);
+    });
+
+  test('ORD-05 : une feuille masquée se range, ou se crée, sans se montrer ni changer d’onglet', async ({ page }) => {
+    const frame = await ouvrir(page, FICHIER_VIDE);
+    const feuilles = [...'ABCD'].map(feuille);
+    feuilles[1].masquee = true;
+    feuilles[3].nom = "L'été";
+    expect((await lierA(page, feuilles)).type).toBe('sheet:bound');
+    await envoyees(page);
+    await viderRecus(page);
+    const affichee = await actif(frame);
+    for (const [operation, attendu] of [
+      [{ op: 'feuille.modifier', feuille: 'b', position: 3 }, "A C L'été B*"],
+      [{ op: 'feuille.modifier', feuille: 'b', position: 0 }, "B* A C L'été"],
+      [{ op: 'feuille.modifier', feuille: 'd', position: 1 }, "B* L'été A C"],
+      [{ op: 'feuille.creer', id: 'e', nom: 'E', position: 1, masquee: true, role: 'libre' }, "B* E* L'été A C"],
+      [{ op: 'feuille.modifier', feuille: 'e', masquee: false, position: 0 }, "E B* L'été A C"],
+    ] as const) {
+      expect(await appliquer(page, [operation])).toBe('sheet:applied');
+      expect(await montrees(frame)).toBe(attendu);
+      expect(await actif(frame)).toBe(affichee);
+    }
+    expect(await envoyees(page)).toEqual([]);
+    // La vue suit encore : la saisie part sur la feuille ouverte.
+    await onglet(frame, 'C').click();
+    await saisir(page, frame, [0, 0], 'Z');
+    expect(await envoyees(page)).toMatchObject([{ op: 'cellules.ecrire', feuille: 'c', cellules: [{ v: 'Z' }] }]);
+  });
+
+  test('ORD-06 : le menu d’un onglet se ferme quand un autre poste change l’ordre des feuilles', async ({ page }) => {
+    const frame = await ouvrirFeuilles(page, 'ABCD');
+    for (const [operation, ferme] of [
+      [{ op: 'cellules.ecrire', feuille: 'c', cellules: [{ l: 'lC', c: 'cC', t: 's', v: 'Z' }] }, false],
+      [{ op: 'feuille.modifier', feuille: 'd', position: 0 }, true],
+    ] as const) {
+      await onglet(frame, 'C').click({ button: 'right' });
+      await expect(menuOuvert(frame).first()).toBeVisible();
+      expect(await appliquer(page, [operation])).toBe('sheet:applied');
+      await page.waitForTimeout(500);
+      expect((await menuOuvert(frame).count()) === 0).toBe(ferme);
+      await page.keyboard.press('Escape');
+    }
   });
 });

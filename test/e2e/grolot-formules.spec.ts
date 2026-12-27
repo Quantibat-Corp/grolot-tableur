@@ -206,6 +206,33 @@ test.describe('Grolot : formules', () => {
     }
   });
 
+  test('FOR-18 : une formule retapée après une ligne lue retirée part comme une saisie, une formule récrite non', async ({
+    page,
+  }) => {
+    const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: [...NOMBRES, [4], [5]] }));
+    expect(await appliquer(page, elargir(feuille, 8, 5))).toBe('sheet:applied');
+    await saisir(page, frame, [0, 2], '=A4*2');
+    await saisir(page, frame, [0, 3], '=A6*2');
+    await envoyees(page);
+    await viderRecus(page);
+    await frame.evaluate(() => {
+      const { Asc } = window as any;
+      Asc.editor.wb.getWorksheet().setSelection(new Asc.Range(0, 3, 0, 3));
+      Asc.editor.asc_deleteCells(Asc.c_oAscDeleteOptions.DeleteRows);
+    });
+    await page.waitForTimeout(900);
+    await saisir(page, frame, [0, 2], '=A2*2');
+    const [ligne] = feuille.lignes;
+    const [, , retapee, recrite] = feuille.colonnes;
+    const parts = (await envoyees(page))
+      .filter(({ op }) => op === 'cellules.ecrire')
+      .flatMap(({ cellules }) => cellules as any[])
+      .filter(({ l }) => l === ligne.id)
+      .map(({ c, f, r }) => [c, f, r]);
+    expect(parts).toContainEqual([recrite.id, '=A5*2', 'contenu']);
+    expect(parts.filter(([c]) => c === retapee.id).at(-1)).toEqual([retapee.id, '=A2*2', undefined]);
+  });
+
   test('FOR-06 : un texte de formule changé de casse s’écrit', async ({ page }) => {
     const { frame, feuille } = await ouvrirLie(page, buildXlsx({ rows: NOMBRES }));
     const formule = (texte: string) => ecrire(feuille, [1, 0, { t: 's', v: texte, f: `=IF(A3>1,"${texte}",0)` }]);

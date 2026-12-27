@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CelluleLue } from '../../lib/grolot/editeur';
-import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
+import { celluleEgale, depuisDb, Ombre, type Structure } from '../../lib/grolot/ombre';
 import { Reecriture } from '../../lib/grolot/references';
 import { feuilleLue } from './feuille-lue';
 
@@ -76,10 +76,14 @@ describe('Grolot shadow workbook', () => {
 
   it('says which part of a cell nobody touched', () => {
     const gras = { b: true };
-    const envoi = (avant: CelluleLue | null, apres: CelluleLue | null, reecrites = false) => {
+    const envoi = (avant: CelluleLue | null, apres: CelluleLue | null, geste?: 'inserer' | 'retirer') => {
       const ombre = new Ombre();
       const { feuille } = ombre.creer(feuilleLue(avant ? { '0:0': avant } : {}, { lignes: 1, colonnes: 1 }));
-      ombre.reecriture = reecrites ? new Reecriture([]) : null;
+      const gestes: Record<string, Structure> = {
+        inserer: { type: 'lignes+', ws: feuille.wsId, position: 1, nombre: 1 },
+        retirer: { type: 'lignes-', ws: feuille.wsId, debut: 4, fin: 4 },
+      };
+      ombre.reecriture = geste ? new Reecriture(ombre.feuilles, [gestes[geste]]) : null;
       const [op] = ombre.ecarts(feuille, feuilleLue(apres ? { '0:0': apres } : {}, { lignes: 1, colonnes: 1 }));
       const { l: _l, c: _c, ...reste } = op.cellules[0];
       return reste;
@@ -97,15 +101,18 @@ describe('Grolot shadow workbook', () => {
     const etendue = formule('=SEQUENCE(1)', { m: '1x1d' });
     expect(envoi(etendue, { ...etendue, s: gras })).toMatchObject({ s: { b: true, mat: '1x1d' }, r: 'contenu' });
     // Formule récrite par l'éditeur : sa mise en forme n'est pas redite. La même, tapée, est une saisie.
-    expect(envoi(formule('=B5*2', { s: gras }), formule('=B6*2', { s: gras }), true)).toEqual({
+    expect(envoi(formule('=B5*2', { s: gras }), formule('=B6*2', { s: gras }), 'inserer')).toEqual({
       t: 'n',
       v: '1',
       f: '=B6*2',
       r: 'contenu',
     });
-    expect(envoi(formule('=B5*2'), formule('=#REF!*2'), true)).toMatchObject({ r: 'contenu' });
+    expect(envoi(formule('=B5*2'), formule('=#REF!*2'), 'retirer')).toMatchObject({ r: 'contenu' });
+    // Ligne lue retirée, puis formule retapée pour en lire une autre, ou la même place : c'est une saisie.
+    for (const f of ['=B4*2', '=B5*2'])
+      expect(envoi(formule('=B5*2'), { ...formule(f), v: '3' }, 'retirer')).not.toHaveProperty('r');
     expect(envoi(formule('=B5*2', { s: gras }), formule('=B6*2', { s: gras }))).toMatchObject({ s: gras, r: 'forme' });
-    expect(envoi(formule('=B5*2'), formule('=B6*3'), true)).not.toHaveProperty('r');
+    expect(envoi(formule('=B5*2'), formule('=B6*3'), 'inserer')).not.toHaveProperty('r');
     // Saisie : la mise en forme qu'elle garde, quand il y en a une.
     const note = { n: 'vu', h: 'https://exemple.fr' };
     expect(envoi({ t: 'n', v: '1', ...note }, { t: 'n', v: '2', ...note })).toEqual({
@@ -130,6 +137,7 @@ describe('Grolot shadow workbook', () => {
     });
     expect(envoi({ t: 'n', v: '1' }, etendue)).toMatchObject({ s: { mat: '1x1d' }, r: 'forme' });
     expect(envoi(etendue, { t: 'n', v: '5' })).toEqual({ t: 'n', v: '5', s: {}, r: 'forme' });
+    expect(envoi(etendue, { ...etendue, n: 'vu' })).toEqual({ t: 'n', v: '1', f: etendue.f, n: 'vu', r: 'contenu' });
     // Une note posée ne redit ni la mise en forme ni le lien.
     expect(envoi({ t: 'n', v: '1', s: gras, h: note.h }, { t: 'n', v: '1', s: gras, ...note })).toEqual({
       t: 'n',

@@ -35,17 +35,19 @@ export function rangements(copie: FeuilleOmbre[], montrees: string[]): Operation
  * elle y est déjà, ou si l'éditeur ne l'a pas déplacée : la copie garde l'ordre de l'écran, sinon il repartirait à Grolot.
  */
 export function ranger(
-  builder: any,
+  win: any,
   { feuilles }: Pick<Ombre, 'feuilles'>,
   feuille: FeuilleOmbre,
   position: number,
 ): boolean {
   const [depuis, vers] = [feuilles.indexOf(feuille), Math.min(position, feuilles.length - 1)];
   if (depuis === vers) return false;
-  const [sheet, voisine] = [feuille, feuilles[vers]].map(({ nom }) => builder.GetSheet(nom));
-  if (depuis > vers) sheet.Move(voisine, null);
-  else sheet.Move(null, voisine);
-  if (sheet.GetIndex() !== vers) return false;
+  const api = win.Asc.editor;
+  // Dans le modèle : le déplacement de l'interface ouvre la feuille, et échoue quand elle est masquée.
+  api.wbModel.replaceWorksheet(depuis, vers);
+  api.wb.updateWorksheetByModel();
+  api.sheetsChanged();
+  if (String(api.wbModel.getWorksheet(vers).getId()) !== feuille.wsId) return false;
   feuilles.splice(depuis, 1);
   feuilles.splice(vers, 0, feuille);
   return true;

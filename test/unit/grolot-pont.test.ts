@@ -154,6 +154,22 @@ describe('PontGrolot, saisie en cours', () => {
     expect(p.vider).toHaveBeenCalledOnce();
   });
 
+  it('attend aussi la fin d’un geste ouvert, quand Grolot déplace des lignes ou des feuilles', async () => {
+    const { p, editor } = occupe();
+    editor.isCellEdited = false;
+    let ouvert = true;
+    p.gestes = { ouvert: () => ouvert };
+    await p.saisieTerminee();
+    expect(p.vider).toHaveBeenCalledOnce();
+    const attente = p.saisieTerminee(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(p.vider).toHaveBeenCalledOnce();
+    ouvert = false;
+    await vi.advanceTimersByTimeAsync(100);
+    await attente;
+    expect(p.vider).toHaveBeenCalledTimes(2);
+  });
+
   it('abandonne dès qu’un autre document s’ouvre', async () => {
     const { p } = occupe();
     const refus = expect(p.saisieTerminee()).rejects.toThrow(SAISIE_EN_COURS);

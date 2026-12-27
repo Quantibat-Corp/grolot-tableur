@@ -1,0 +1,114 @@
+import type { Frame, Page } from '@playwright/test';
+import { appliquer, envoyees, lier, lire, ouvrir, saisir, viderRecus } from './lib/grolot-hote';
+import { expect, test } from './lib/l0';
+
+/** Ctrl+Z après une écriture de Grolot : seuls les gestes de l'utilisateur se défont. */
+
+const raccourci = async (page: Page, touches: string) => {
+  await page.keyboard.press(touches);
+  await page.waitForTimeout(900);
+};
+
+const annulables = (frame: Frame): Promise<boolean[]> =>
+  frame.evaluate(() => {
+    const historique = (window as any).AscCommon.History;
+    return [historique.Can_Undo(), historique.Can_Redo()];
+  });
+
+const cellules = async (page: Page) => {
+  const operations = await envoyees(page);
+  await viderRecus(page);
+  return operations.flatMap((op) => (op.cellules ?? []).map(({ l, c, v }: any) => `${l}${c}=${v}`));
+};
+
+const ecrire = (l: string, c: string, contenu: object) => ({
+  op: 'cellules.ecrire',
+  feuille: 'metre',
+  cellules: [{ l, c, t: 'n', ...contenu }],
+});
+
+test.describe('Grolot : annuler et rétablir', () => {
+  test.describe.configure({ timeout: 240_000 });
+
+  test('ANN-09 : Ctrl+Z défait la saisie, jamais ce qu’un autre vient d’écrire ; Rétablir la refait', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await cellules(page);
+    await saisir(page, frame, [1, 1], 'Un');
+    await saisir(page, frame, [2, 1], 'Deux');
+    expect(await cellules(page)).toEqual(['l2c2=Un', 'l3c2=Deux']);
+    const ailleurs = [ecrire('l4', 'c3', { v: '7' }), ecrire('l4', 'c4', { v: '14', f: '=C4*2', s: { b: true } })];
+    expect(await appliquer(page, ailleurs)).toBe('sheet:applied');
+    await raccourci(page, 'ControlOrMeta+z');
+    expect(await cellules(page)).toEqual(['l3c2=Plafonds']);
+    // Écrit entre l'annulation et le rétablissement : l'un et l'autre restent possibles.
+    expect(await appliquer(page, [ecrire('l4', 'c3', { v: '8' })])).toBe('sheet:applied');
+    expect(await annulables(frame)).toEqual([true, true]);
+    await cellules(page);
+    await raccourci(page, 'ControlOrMeta+Shift+z');
+    expect(await cellules(page)).toEqual(['l3c2=Deux']);
+    for (let i = 0; i < 4; i += 1) await raccourci(page, 'ControlOrMeta+z');
+    expect((await cellules(page)).sort()).toEqual(['l2c2=Peinture des murs', 'l3c2=Plafonds']);
+    expect(await lire(frame, 'B2:D4')).toEqual([
+      ['Peinture des murs', 'Non commencé', 'Lot 1 – Peinture'],
+      ['Plafonds', 'En cours', 'Lot 1 – Peinture'],
+      ['Boiseries', '8', '16'],
+    ]);
+  });
+
+  test('ANN-10 : une ligne insérée ou une feuille renommée ailleurs ne se défait pas d’ici, ni ne décale un geste', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    for (const operation of [
+      { op: 'lignes.inserer', feuille: 'metre', position: 0, ids: ['neuve'] },
+      { op: 'feuille.modifier', feuille: 'metre', nom: 'Autre nom' },
+      { op: 'feuille.creer', id: 'e', nom: 'E', position: 0, masquee: false, role: 'libre' },
+    ]) {
+      await saisir(page, frame, [2, 1], `Avant ${operation.op}`);
+      await cellules(page);
+      expect(await appliquer(page, [operation])).toBe('sheet:applied');
+      const ecran = await lire(frame, 'A1:D5');
+      expect(await annulables(frame)).toEqual([false, false]);
+      await raccourci(page, 'ControlOrMeta+z');
+      expect(await lire(frame, 'A1:D5')).toEqual(ecran);
+      expect(await envoyees(page)).toEqual([]);
+    }
+    // Les gestes suivants se défont de nouveau.
+    await saisir(page, frame, [3, 1], 'Après');
+    await cellules(page);
+    const avant = await annulables(frame);
+    await raccourci(page, 'ControlOrMeta+z');
+    expect([avant, (await cellules(page)).length]).toEqual([[true, false], 1]);
+  });
+
+  test('ANN-11 : une ligne insérée ici se retire par Ctrl+Z, ce que Grolot a écrit depuis reste à sa place', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await appliquer(page, [ecrire('l4', 'c4', { v: '6', f: '=SUM(A2:A4)' })]);
+    await cellules(page);
+    await frame.evaluate(() => {
+      const api = (window as any).Asc.editor;
+      api.wb.getWorksheet().setSelection(new (window as any).Asc.Range(0, 1, 0, 1));
+      api.asc_insertCells((window as any).Asc.c_oAscInsertOptions.InsertRows);
+    });
+    await page.waitForTimeout(900);
+    expect((await envoyees(page))[0]).toMatchObject({ op: 'lignes.inserer', position: 1 });
+    await viderRecus(page);
+    expect(await appliquer(page, [ecrire('l3', 'c3', { v: '9' })])).toBe('sheet:applied');
+    await raccourci(page, 'ControlOrMeta+z');
+    const envoi = await envoyees(page);
+    expect(envoi.filter(({ op }) => op !== 'cellules.ecrire').map(({ op }) => op)).toEqual(['lignes.supprimer']);
+    expect(await lire(frame, 'A2:D4')).toEqual([
+      ['1', 'Peinture des murs', 'Non commencé', 'Lot 1 – Peinture'],
+      ['2', 'Plafonds', '9', 'Lot 1 – Peinture'],
+      ['3', 'Boiseries', 'À vérifier', '6'],
+    ]);
+    expect(await lire(frame, 'D4', undefined, true)).toEqual([['SUM(A2:A4)']]);
+  });
+});

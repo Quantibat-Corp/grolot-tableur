@@ -1,5 +1,6 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
+import { Annulation } from './annulation';
 import { intervalles } from './contexte';
 import {
   absorberFeuilles,
@@ -11,7 +12,8 @@ import {
 } from './controle-ecriture';
 import { poserFusions, poserNiveau, poserTaille, poserVolets } from './disposition';
 import { cle, ecrireCellules, feuilles, type CelluleEcrite, type CelluleLue, type Ecriture } from './editeur';
-import { casesQuittees, poserMatricielles } from './matrices';
+import { poserMatricielles } from './matrices';
+import { changeLesRangs, renomme } from './gestes-ouverts';
 import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
@@ -71,8 +73,11 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
   const avant = new Map(ombre.feuilles.map((feuille) => [feuille, feuille.cellules]));
   let ecrites = new Map<FeuilleOmbre, Ecrite>();
   let gardees = true;
+  let commencee = false;
+  const annulation = new Annulation(win.AscCommon.History);
   try {
     const ecriture = (builder: any) => {
+      commencee = true;
       const actif = builder.GetActiveSheet?.();
       ecrire(win, builder, ombre, operations, suivi);
       actif?.SetActive?.();
@@ -88,14 +93,16 @@ export async function appliquer(win: any, ombre: Ombre, operations: Operation[],
     if (ecran.defaire()) gardees = false;
     if (touchees.size || supprimees.length) {
       const retiree = gardees && suivreLaSelection(win, deplacements);
-      // Un menu ouvert sur ce qui vient de partir agirait sur ce qui a pris sa place.
-      if (retiree || supprimees.length) win.Common?.UI?.Menu?.Manager?.hideAll?.();
+      // Un menu ouvert sur ce qui vient de partir ou de changer de rang agirait sur ce qui a pris sa place.
+      if (retiree || operations.some(changeLesRangs)) win.Common?.UI?.Menu?.Manager?.hideAll?.();
       win.Asc.editor.wb.drawWS();
     }
     const deplacees = new Set(deplacements.map(({ wsId }) => wsId));
     if (!absorberFeuilles(win, ombre, touchees, ecrites, { cases, contenus: demandees, deplacees })) gardees = false;
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
+    const deplacee = deplacements.length > 0 || operations.some((op) => changeLesRangs(op) || renomme(op));
+    annulation.terminer(commencee && (deplacee || !gardees));
   }
   if (gardees) return;
   // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.
@@ -126,13 +133,7 @@ class Matricielles {
   ecrire(win: any, sheet: any, feuille: FeuilleOmbre, ecritures: Ecriture[]): void {
     const cleDe = ({ ligne, colonne }: Ecriture) => ident(feuille.lignes[ligne], feuille.colonnes[colonne]);
     for (const ecriture of ecritures) this.restantes.delete(`${feuille.id}|${cleDe(ecriture)}`);
-    const quittee = casesQuittees(ecritures);
-    const siennes = ecritures.map((ecriture) =>
-      quittee(ecriture)
-        ? { ...ecriture, cellule: { ...ecriture.cellule, t: 's' as const, v: '', f: undefined } }
-        : ecriture,
-    );
-    for (const ecriture of ecrireCellules(win, wsDe(win, feuille.wsId), sheet, siennes)) {
+    for (const ecriture of ecrireCellules(win, wsDe(win, feuille.wsId), sheet, ecritures)) {
       const id = cleDe(ecriture);
       this.restantes.set(`${feuille.id}|${id}`, { feuille, id, cellule: ecriture.cellule });
     }
@@ -149,8 +150,8 @@ class Matricielles {
   }
 }
 
-const recritLesFormules = ({ op, nom }: Operation) =>
-  /^(lignes|colonnes)\.|^feuille\.supprimer$/.test(op) || (op === 'feuille.modifier' && Boolean(nom));
+const recritLesFormules = (operation: Operation) =>
+  /^(lignes|colonnes)\.|^feuille\.supprimer$/.test(operation.op) || renomme(operation);
 
 /** Écrit les opérations dans l'éditeur, action ouverte. Une opération inconnue vient d'une version plus récente de Grolot. */
 function ecrire(
@@ -172,7 +173,8 @@ function ecrire(
       if (!ws) throw new EcriturePerdue();
       const feuille = feuilleVide(op.id, String(ws.getId()), nom, (op.role as Role) || 'libre');
       ombre.feuilles.splice(feuilles(win).indexOf(ws), 0, feuille);
-      if (typeof op.position === 'number') ranger(builder, ombre, feuille, op.position);
+      if (typeof op.position === 'number') ranger(win, ombre, feuille, op.position);
+      if (op.masquee) builder.GetSheet(nom).SetVisible(false);
       touchees.add(feuille);
       continue;
     }
@@ -186,7 +188,7 @@ function ecrire(
           renommer(builder, win, feuille, op.nom);
         }
         const { op: _op, feuille: _feuille, position, ...reste } = op;
-        const rangee = typeof position === 'number' && ranger(builder, ombre, feuille, position);
+        const rangee = typeof position === 'number' && ranger(win, ombre, feuille, position);
         if (op.masquee !== undefined) sheet.SetVisible(!op.masquee);
         const ws = wsDe(win, feuille.wsId);
         if (ws && Array.isArray(op.fusions)) poserFusions(ws, ombre.plages(feuille, op.fusions));
