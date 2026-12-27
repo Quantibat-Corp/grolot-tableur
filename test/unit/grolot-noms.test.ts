@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nommerLesFeuillesCitees, renommages } from '../../lib/grolot/noms';
+import { nommerLesFeuillesCitees, nomNumerote, renommages } from '../../lib/grolot/noms';
 import { feuilleVide, type Operation } from '../../lib/grolot/ombre';
 
 const feuilles = (...noms: string[]) => noms.map((nom) => feuilleVide(`id-${nom}`, `ws-${nom}`, nom));
@@ -31,6 +31,11 @@ describe('renommages', () => {
     expect(enregistrer(['Un', 'Deux', 'Trois'], ['deux', 'TROIS', 'un'])).toBe(4);
     const long = ['a'.repeat(31), 'b'.repeat(31)];
     expect(enregistrer(long, [...long].reverse())).toBe(3);
+  });
+
+  it('ne coupe pas un emoji en deux', () => {
+    expect(nomNumerote(`${'a'.repeat(26)}😀suite`, () => false)).toBe(`${'a'.repeat(26)} (2)`);
+    expect(nomNumerote(`${'a'.repeat(25)}😀suite`, () => false)).toBe(`${'a'.repeat(25)}😀 (2)`);
   });
 
   it('change la casse seule et ne touche pas aux autres feuilles', () => {

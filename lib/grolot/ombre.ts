@@ -24,6 +24,8 @@ export type CelluleDb = {
   s?: StyleDb | null;
   n?: string | null;
   h?: string | null;
+  /** Part de la case que l'utilisateur n'a pas touchée. */
+  r?: 'contenu' | 'forme';
 };
 
 /** Rôle d'une feuille dans le classeur : cadre de l'acheteur, feuilles tenues par Grolot, feuilles ajoutées. */
@@ -172,16 +174,14 @@ export function depuisDb({ t, v, f, s, n, h }: CelluleDb): CelluleLue {
  * Cellule envoyée à Grolot. Une mise en forme, une note ou un lien que la cellule avait (``precedente``) et n'a
  * plus est envoyé vide, pour être retiré ; sinon la clé est omise et Grolot garde ce qu'il a.
  */
-function versDb(ligne: string, colonne: string, cellule: CelluleLue | null, precedente?: CelluleLue): CelluleDb {
-  const db: CelluleDb = cellule
-    ? { l: ligne, c: colonne, t: cellule.t, v: cellule.v }
-    : { l: ligne, c: colonne, t: 's', v: '' };
-  if (cellule?.f) db.f = cellule.f;
-  if (cellule?.s || cellule?.m) db.s = { ...cellule.s, ...(cellule.m ? { mat: cellule.m } : {}) };
+function versDb(ligne: string, colonne: string, cellule: CelluleLue, precedente?: CelluleLue): CelluleDb {
+  const db: CelluleDb = { l: ligne, c: colonne, t: cellule.t, v: cellule.v };
+  if (cellule.f) db.f = cellule.f;
+  if (cellule.s || cellule.m) db.s = { ...cellule.s, ...(cellule.m ? { mat: cellule.m } : {}) };
   else if (precedente?.s || precedente?.m) db.s = {};
-  if (cellule?.n) db.n = cellule.n;
+  if (cellule.n) db.n = cellule.n;
   else if (precedente?.n) db.n = '';
-  if (cellule?.h) db.h = cellule.h;
+  if (cellule.h) db.h = cellule.h;
   else if (precedente?.h) db.h = '';
   return db;
 }
@@ -317,6 +317,29 @@ export class Ombre {
       return { ...cellule, ...tenu };
     feuille.tenus.delete(id);
     return cellule;
+  }
+
+  /**
+   * Case saisie, avec la part que l'utilisateur n'a pas touchée (`r`) : le contenu sous une mise en forme ou dans une
+   * formule que l'éditeur a récrite, la mise en forme sous une saisie. Cette part cède, chez Grolot, à ce qu'un autre a
+   * écrit dans la case entre-temps. L'étendue d'une formule part avec elle.
+   */
+  private ecriture(ligne: string, colonne: string, cellule: CelluleLue, precedente: CelluleLue = VIDE): CelluleDb {
+    const db = versDb(ligne, colonne, cellule, precedente);
+    const forme = sansContenu(cellule);
+    const memeForme = celluleEgale(sansContenu(precedente), forme);
+    if (!this.memeContenu(precedente, cellule)) return forme && memeForme && !cellule.m ? { ...db, r: 'forme' } : db;
+    if (!memeForme || cellule.m || precedente.m) return { ...db, r: 'contenu' };
+    // Formule récrite : la mise en forme n'est pas redite.
+    const { s: _s, n: _n, h: _h, ...reste } = db;
+    return { ...reste, r: 'contenu' };
+  }
+
+  private memeContenu(avant: CelluleLue, apres: CelluleLue): boolean {
+    if (!avant.f && !apres.f) return (!avant.v && !apres.v) || celluleEgale(contenu(avant), contenu(apres));
+    if (!avant.f || !apres.f) return false;
+    if (!this.reecrites) return memeFormule(avant.f, apres.f);
+    return memeFormuleDecalee(avant.f, apres.f) || apres.f.includes(REFERENCE_PERDUE);
   }
 
   /** Cases que Grolot enregistre comme remplies par une de ces formules. */
@@ -526,7 +549,9 @@ export class Ombre {
         : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
-        ecritures.push(versDb(ligne, colonne, this.avecResultatTenu(feuille, id, cellule, precedente), precedente));
+        ecritures.push(
+          this.ecriture(ligne, colonne, this.avecResultatTenu(feuille, id, cellule, precedente), precedente),
+        );
         continue;
       }
       if (!cellule.f && !precedente?.f) continue;
@@ -539,7 +564,7 @@ export class Ombre {
       feuille.cellules.set(id, cellule);
       const connu = precedente?.m === A_RENDRE ? cellule : (precedente ?? VIDE);
       const enForme = { ...sansContenu(cellule), ...contenu(connu), ...feuille.tenus.get(id) };
-      ecritures.push(versDb(ligne, colonne, enForme, precedente));
+      ecritures.push(this.ecriture(ligne, colonne, enForme, precedente));
     }
     const rangs = [feuille.lignes, feuille.colonnes].map((liste) => new Map(liste.map((id, rang) => [id, rang])));
     for (const [id, precedente] of feuille.cellules) {
@@ -548,7 +573,7 @@ export class Ombre {
       feuille.cellules.delete(id);
       const recalculee =
         precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1);
-      if (saisie && !recalculee) ecritures.push(versDb(l, c, null, precedente));
+      if (saisie && !recalculee) ecritures.push(this.ecriture(l, c, VIDE, precedente));
       else resultats.push(resultatDb(l, c, VIDE));
     }
     for (const [op, cellules] of [

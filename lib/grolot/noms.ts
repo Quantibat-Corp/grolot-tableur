@@ -11,7 +11,8 @@ export const memeNom = (a: string, b: string): boolean => a.toLowerCase() === b.
 export function nomNumerote(nom: string, pris: (nom: string) => boolean): string {
   for (let numero = 2; ; numero += 1) {
     const suffixe = ` (${numero})`;
-    const libre = nom.slice(0, NOM_MAX - suffixe.length) + suffixe;
+    // Un emoji coupé en deux n'est pas un nom que Grolot enregistre.
+    const libre = nom.slice(0, NOM_MAX - suffixe.length).replace(/[\uD800-\uDBFF]$/, '') + suffixe;
     if (!pris(libre)) return libre;
   }
 }

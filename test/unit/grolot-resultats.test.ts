@@ -173,7 +173,7 @@ describe('résultats recalculés', () => {
     const ecran = feuilleLue(debordee('1', '2'));
     ecran.cellules.set('1:0', { ...ecran.cellules.get('1:0')!, s: { g: 1 } } as CelluleLue);
     expect(envois(ecran)).toEqual([
-      ['cellules.ecrire', [1, 0, { t: 's', v: '', s: { g: 1 } }]],
+      ['cellules.ecrire', [1, 0, { t: 's', v: '', s: { g: 1 }, r: 'contenu' }]],
       [
         'cellules.resultats',
         [0, 0, { t: 'n', v: '1', f: '=SEQUENCE(B1)', m: '2x1d' }],

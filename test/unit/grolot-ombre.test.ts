@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CelluleLue } from '../../lib/grolot/editeur';
 import { celluleEgale, depuisDb, Ombre } from '../../lib/grolot/ombre';
 import { feuilleLue } from './feuille-lue';
 
@@ -60,8 +61,70 @@ describe('Grolot shadow workbook', () => {
     );
     const ops = ombre.ecarts(feuille, feuilleLue({ '0:0': { t: 's', v: 'a' } }, { lignes: 1, colonnes: 2 }));
     const [a, b] = ops[0].cellules;
-    expect(a).toEqual({ l: feuille.lignes[0], c: feuille.colonnes[0], t: 's', v: 'a', s: {}, n: '', h: '' });
+    expect(a).toEqual({
+      l: feuille.lignes[0],
+      c: feuille.colonnes[0],
+      t: 's',
+      v: 'a',
+      s: {},
+      n: '',
+      h: '',
+      r: 'contenu',
+    });
     expect(b).toEqual({ l: feuille.lignes[0], c: feuille.colonnes[1], t: 's', v: '', s: {} });
+  });
+
+  it('says which part of a cell nobody touched', () => {
+    const gras = { b: true };
+    const envoi = (avant: CelluleLue | null, apres: CelluleLue | null, reecrites = false) => {
+      const ombre = new Ombre();
+      const { feuille } = ombre.creer(feuilleLue(avant ? { '0:0': avant } : {}, { lignes: 1, colonnes: 1 }), 0);
+      ombre.reecrites = reecrites;
+      const [op] = ombre.ecarts(feuille, feuilleLue(apres ? { '0:0': apres } : {}, { lignes: 1, colonnes: 1 }));
+      const { l: _l, c: _c, ...reste } = op.cellules[0];
+      return reste;
+    };
+    const formule = (f: string, suite = {}): CelluleLue => ({ t: 'n', v: '1', f, ...suite });
+    // Mise en forme seule, même quand le résultat de la formule vient de changer.
+    expect(envoi({ t: 'n', v: '20' }, { t: 'n', v: '20', s: gras })).toEqual({
+      t: 'n',
+      v: '20',
+      s: gras,
+      r: 'contenu',
+    });
+    expect(envoi(null, { t: 's', v: '', s: gras })).toEqual({ t: 's', v: '', s: gras, r: 'contenu' });
+    expect(envoi(formule('=B1'), { ...formule('=B1'), v: '2', n: 'vu' })).toMatchObject({ n: 'vu', r: 'contenu' });
+    const etendue = formule('=SEQUENCE(1)', { m: '1x1d' });
+    expect(envoi(etendue, { ...etendue, s: gras })).toMatchObject({ s: { b: true, mat: '1x1d' }, r: 'contenu' });
+    // Formule récrite par l'éditeur : sa mise en forme n'est pas redite. La même, tapée, est une saisie.
+    expect(envoi(formule('=B5*2', { s: gras }), formule('=B6*2', { s: gras }), true)).toEqual({
+      t: 'n',
+      v: '1',
+      f: '=B6*2',
+      r: 'contenu',
+    });
+    expect(envoi(formule('=B5*2'), formule('=#REF!*2'), true)).toMatchObject({ r: 'contenu' });
+    expect(envoi(formule('=B5*2', { s: gras }), formule('=B6*2', { s: gras }))).toMatchObject({ s: gras, r: 'forme' });
+    expect(envoi(formule('=B5*2'), formule('=B6*3'), true)).not.toHaveProperty('r');
+    // Saisie : la mise en forme qu'elle garde, quand il y en a une.
+    const note = { n: 'vu', h: 'https://exemple.fr' };
+    expect(envoi({ t: 'n', v: '1', ...note }, { t: 'n', v: '2', ...note })).toEqual({
+      t: 'n',
+      v: '2',
+      ...note,
+      r: 'forme',
+    });
+    expect(envoi({ t: 'n', v: '1', s: gras }, { t: 's', v: '', s: gras })).toEqual({
+      t: 's',
+      v: '',
+      s: gras,
+      r: 'forme',
+    });
+    expect(envoi({ t: 'n', v: '1' }, { t: 'n', v: '2' })).toEqual({ t: 'n', v: '2' });
+    expect(envoi({ t: 'n', v: '1' }, { t: 'n', v: '2', s: gras })).toEqual({ t: 'n', v: '2', s: gras });
+    expect(envoi({ t: 'n', v: '1', s: gras }, null)).toEqual({ t: 's', v: '', s: {} });
+    // L'étendue part avec sa formule, et la mise en forme avec elle.
+    expect(envoi({ t: 'n', v: '1', s: gras }, { ...etendue, s: gras })).not.toHaveProperty('r');
   });
 
   it('sends notes, links and the full style of a changed cell', () => {
