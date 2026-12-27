@@ -3,6 +3,7 @@ import { expect, test } from './lib/l0';
 import { buildDocx, toBase64 } from './lib/ooxml';
 import { buildXlsx, buildPptx } from './actions/fixtures';
 import { waitForEditorReady, focusEditor, saveAndCapture, editorHealth, SAVE_FORMAT_CODE } from './actions/editor';
+import { prng } from './lib/prng';
 
 /**
  * Seeded monkey (strategy section 9.1 step 4).
@@ -26,18 +27,6 @@ import { waitForEditorReady, focusEditor, saveAndCapture, editorHealth, SAVE_FOR
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SEED = Number(process.env.MONKEY_SEED || 20260815);
 const STEPS = Number(process.env.MONKEY_STEPS || 150);
-
-// mulberry32: tiny, deterministic, good enough for action selection.
-function prng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type Kind = 'word' | 'cell' | 'slide';
 

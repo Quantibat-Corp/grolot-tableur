@@ -1,0 +1,415 @@
+import type { Browser, Frame, Page, TestInfo } from '@playwright/test';
+import {
+  envoyees,
+  FICHIER_VIDE,
+  feuilleNeuve,
+  lierA,
+  ouvrir,
+  point,
+  reponse,
+  viderRecus,
+  type Feuille,
+} from './grolot-hote';
+import { L0Collector } from './l0';
+
+/**
+ * Plusieurs postes sur un même classeur : ce que l'un envoie s'enregistre dans la base et part aux autres. Quel que soit le
+ * geste, la base et tous les écrans montrent les mêmes cases, et un écran qui reçoit ne renvoie jamais une saisie.
+ */
+
+type Case = { t: string; v: string; f?: string; s: Record<string, unknown>; n: string; h: string };
+type FeuilleDeBase = { id: string; nom: string; lignes: string[]; colonnes: string[]; cases: Map<string, Case> };
+export type Operation = Record<string, any> & { op: string };
+
+/** Une feuille : par adresse, « =FORMULE→valeur », la valeur ou la note. */
+export type Photo = { nom: string; cases: Record<string, string> };
+
+const VIDE: Case = { t: 's', v: '', s: {}, n: '', h: '' };
+const adresse = (ligne: number, colonne: number) => String.fromCharCode(65 + colonne) + (ligne + 1);
+
+/** Même écriture pour la base et pour l'éditeur : préfixes d'Excel, apostrophes et derniers chiffres mis à part. */
+function montrer({ f, v, n, s }: { f?: string; v: string; n?: string; s?: Record<string, unknown> }): string {
+  const nombre = /^-?\d+(\.\d+)?(e[+-]\d+)?$/i.test(v) ? String(Math.round(Number(v) * 1e6) / 1e6) : v;
+  const formule = f
+    ?.replace(/^=/, '')
+    .replace(/_xlfn\.(_xlws\.)?/gi, '')
+    .replace(/'([^']+)'!/g, '$1!');
+  const contenu = formule ? `=${formule.toUpperCase()}→${nombre}` : nombre;
+  return [contenu, s?.b ? 'gras' : '', n ? `note ${n}` : ''].filter(Boolean).join(' ');
+}
+
+/** Deux feuilles « A » et « B » : nombres en A, textes en B, formules en D qui lisent toutes la feuille « A ». */
+export function depart(): Feuille[] {
+  return ['A', 'B'].map((nom, position) => {
+    const cases: Record<string, Record<string, unknown>> = {};
+    for (let i = 1; i <= 6; i += 1) {
+      cases[`${i}:1`] = { t: 'n', v: String(i * 10) };
+      cases[`${i}:2`] = { v: `${nom}${i}` };
+    }
+    const lue = nom === 'B' ? 'A!' : '';
+    for (let i = 1; i <= 4; i += 1) cases[`${i}:4`] = { t: 'n', v: String(i * 20), f: `=${lue}A${i}*2` };
+    cases['6:4'] = { t: 'n', v: '210', f: `=SUM(${lue}A1:A6)` };
+    return feuilleNeuve(nom, nom.toLowerCase(), position, cases, { lignes: 10, colonnes: 5 });
+  });
+}
+
+/** Classeur enregistré par Grolot, réduit à l'ordre des lignes, des colonnes et au contenu des cases. */
+export class Base {
+  private feuilles: FeuilleDeBase[];
+
+  constructor(depuis: Feuille[]) {
+    this.feuilles = depuis.map(({ id, nom, lignes, colonnes, cellules }) => ({
+      id,
+      nom,
+      lignes: lignes.map((ligne) => ligne.id),
+      colonnes: colonnes.map((colonne) => colonne.id),
+      cases: new Map(cellules.map(({ l, c, ...contenu }) => [`${l}|${c}`, { ...VIDE, ...contenu }])),
+    }));
+  }
+
+  appliquer(operations: Operation[]): void {
+    for (const operation of operations) this.appliquerUne(operation);
+  }
+
+  photo(): Photo[] {
+    return this.feuilles.map(({ nom, lignes, colonnes, cases }) => {
+      const vues: Record<string, string> = {};
+      for (const [cle, contenu] of cases) {
+        const [l, c] = cle.split('|');
+        const montree = montrer(contenu);
+        if (montree) vues[adresse(lignes.indexOf(l), colonnes.indexOf(c))] = montree;
+      }
+      return { nom, cases: vues };
+    });
+  }
+
+  private appliquerUne({ op, ...operation }: Operation): void {
+    if (op === 'feuille.creer') {
+      const { id, nom, position = this.feuilles.length } = operation;
+      this.feuilles.splice(position, 0, { id, nom, lignes: [], colonnes: [], cases: new Map() });
+      return;
+    }
+    // Tailles et masquage : sans effet sur les cases.
+    if (op === 'ligne.modifier' || op === 'colonne.modifier') return;
+    const feuille = this.feuilles.find(({ id }) => id === operation.feuille);
+    if (!feuille) throw new Error(`${op} : feuille ${operation.feuille} inconnue de la base`);
+    if (op === 'feuille.supprimer') this.feuilles = this.feuilles.filter((autre) => autre !== feuille);
+    else if (op === 'feuille.modifier') this.modifier(feuille, operation);
+    else if (op === 'cellules.ecrire' || op === 'cellules.resultats')
+      for (const { l, c, ...recue } of operation.cellules) {
+        const cle = `${l}|${c}`;
+        const avant = feuille.cases.get(cle) ?? VIDE;
+        feuille.cases.set(cle, op === 'cellules.ecrire' ? ecrite(avant, recue) : calculee(avant, recue));
+      }
+    else {
+      const [axe, geste] = op.split('.') as ['lignes' | 'colonnes', 'inserer' | 'supprimer'];
+      if (geste === 'inserer') feuille[axe].splice(operation.position, 0, ...operation.ids);
+      else retirer(feuille, axe, new Set(operation.ids));
+    }
+  }
+
+  private modifier(feuille: FeuilleDeBase, { nom, position }: Record<string, any>): void {
+    if (nom) feuille.nom = nom;
+    if (position === undefined) return;
+    this.feuilles = this.feuilles.filter((autre) => autre !== feuille);
+    this.feuilles.splice(position, 0, feuille);
+  }
+}
+
+const ecrite = (avant: Case, { t, v, f, s, n, h }: any): Case => ({
+  t: t ?? avant.t,
+  v: v ?? '',
+  f: f || undefined,
+  s: s ?? avant.s,
+  n: n ?? avant.n,
+  h: h ?? avant.h,
+});
+
+/** Résultat recalculé : la formule reste, sauf remplacée ou quittée par une étendue. */
+const calculee = (avant: Case, { t, v, f }: any): Case => {
+  const quittee = f === undefined && v === '' && t === 's';
+  return { ...avant, t: t ?? avant.t, v: v ?? '', f: quittee ? undefined : (f ?? avant.f) || undefined };
+};
+
+function retirer(feuille: FeuilleDeBase, axe: 'lignes' | 'colonnes', ids: Set<string>): void {
+  feuille[axe] = feuille[axe].filter((id) => !ids.has(id));
+  for (const cle of feuille.cases.keys()) if (cle.split('|').some((id) => ids.has(id))) feuille.cases.delete(cle);
+}
+
+/** Différences entre deux états, « feuille!case : l'un / l'autre ». */
+export function ecarts(un: Photo[], autre: Photo[]): string[] {
+  const noms = (photos: Photo[]) => photos.map(({ nom }) => nom).join();
+  if (noms(un) !== noms(autre)) return [`feuilles : ${noms(un)} / ${noms(autre)}`];
+  return un.flatMap(({ nom, cases }, rang) => {
+    const autres = autre[rang].cases;
+    return [...new Set([...Object.keys(cases), ...Object.keys(autres)])].flatMap((place) => {
+      const [a, b] = [cases[place] ?? 'vide', autres[place] ?? 'vide'];
+      // Une formule qui se lit elle-même : l'éditeur rend 0 ou #NUM! selon la case d'où part son calcul.
+      const boucle = a.includes('#NUM!') || b.includes('#NUM!');
+      return a === b || boucle ? [] : [`${nom}!${place} : ${a} / ${b}`];
+    });
+  });
+}
+
+const sansPartNonTouchee = (operation: Operation): Operation =>
+  operation.cellules
+    ? { ...operation, cellules: operation.cellules.map((cellule: object) => ({ ...cellule, r: undefined })) }
+    : operation;
+
+const plageDe = (texte: string) => {
+  const [debut, fin = debut] = texte.split(':');
+  const place = (nom: string) => [Number(nom.slice(1)) - 1, nom.charCodeAt(0) - 65];
+  const [[l1, c1], [l2, c2]] = [place(debut), place(fin)];
+  return { l1, c1, l2, c2 };
+};
+
+/** Commande de l'éditeur, comme le bouton ou le menu qui la porte. */
+const commande = ({ frame }: Poste, corps: string) =>
+  frame.evaluate((code) => {
+    const { Asc } = window as any;
+    return new Function('Asc', 'api', code)(Asc, Asc.editor);
+  }, corps);
+
+const surLaPlage = (corps: string) => async (poste: Poste, plage: string) => {
+  await poste.choisir(plage);
+  await commande(poste, corps);
+};
+const auClavier =
+  (touches: string, attente = 0) =>
+  async (poste: Poste, plage: string) => {
+    await poste.choisir(plage);
+    await poste.page.keyboard.press(touches);
+    if (attente) await poste.page.waitForTimeout(attente);
+  };
+
+const GESTES = {
+  tape: async (poste: Poste, plage: string, texte: string) => {
+    await poste.choisir(plage);
+    await poste.page.keyboard.type(texte);
+    await poste.page.keyboard.press('Enter');
+  },
+  efface: auClavier('Delete'),
+  gras: auClavier('ControlOrMeta+b'),
+  copie: auClavier('ControlOrMeta+c', 150),
+  coupe: auClavier('ControlOrMeta+x', 150),
+  colle: auClavier('ControlOrMeta+v', 300),
+  recopie: auClavier('ControlOrMeta+d'),
+  trie: async (poste: Poste, plage: string) => {
+    await poste.choisir(plage);
+    await poste.frame.locator('.btn-sort-up:visible').first().click();
+    await poste.page.waitForTimeout(300);
+    await poste.reprendreLaMain();
+  },
+  fusionne: surLaPlage('api.asc_mergeCells(Asc.c_oAscMergeOptions.Merge)'),
+  note: async (poste: Poste, plage: string, texte: string) => {
+    await poste.choisir(plage);
+    await commande(
+      poste,
+      `const note = new Asc.asc_CCommentData(null);
+       note.asc_putText(${JSON.stringify(texte)});
+       note.asc_putTime(String(Date.now()));
+       note.asc_putUserName('Moi');
+       note.asc_putDocumentFlag(false);
+       api.asc_addComment(note)`,
+    );
+  },
+  'ajoute une ligne': surLaPlage('api.asc_insertCells(Asc.c_oAscInsertOptions.InsertRows)'),
+  'retire la ligne': surLaPlage('api.asc_deleteCells(Asc.c_oAscDeleteOptions.DeleteRows)'),
+  'ajoute une colonne': surLaPlage('api.asc_insertCells(Asc.c_oAscInsertOptions.InsertColumns)'),
+  'retire la colonne': surLaPlage('api.asc_deleteCells(Asc.c_oAscDeleteOptions.DeleteColumns)'),
+  'pousse vers le bas': surLaPlage('api.asc_insertCells(Asc.c_oAscInsertOptions.InsertCellsAndShiftDown)'),
+  'remonte les cases': surLaPlage('api.asc_deleteCells(Asc.c_oAscDeleteOptions.DeleteCellsAndShiftTop)'),
+  ouvre: (poste: Poste, rang: string) => commande(poste, `api.asc_showWorksheet(${Number(rang)})`),
+  renomme: (poste: Poste, nom: string) => commande(poste, `api.asc_renameWorksheet(${JSON.stringify(nom)})`),
+  'retire la feuille': (poste: Poste) => commande(poste, 'api.asc_deleteWorksheet([api.wbModel.getActive()])'),
+  annule: ({ page }: Poste) => page.keyboard.press('ControlOrMeta+z'),
+  rétablit: ({ page }: Poste) => page.keyboard.press('ControlOrMeta+Shift+z'),
+} satisfies Record<string, (poste: Poste, ...details: string[]) => Promise<unknown>>;
+export type Geste = keyof typeof GESTES;
+
+/** Un éditeur ouvert sur le classeur. */
+export class Poste {
+  private constructor(
+    readonly page: Page,
+    readonly frame: Frame,
+    private readonly l0: L0Collector,
+  ) {}
+
+  static async ouvrir(browser: Browser, baseURL: string | undefined): Promise<Poste> {
+    const contexte = await browser.newContext({
+      baseURL,
+      viewport: { width: 1280, height: 900 },
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    const page = await contexte.newPage();
+    const l0 = new L0Collector(page);
+    await l0.attach();
+    // Cadre isolé où l'éditeur lit ce qu'il colle.
+    l0.allowConsole(/Blocked script execution/);
+    return new Poste(page, await ouvrir(page, FICHIER_VIDE), l0);
+  }
+
+  /** L'app ouvre un fichier neuf avant de lier : la saisie laissée ouverte par la partie d'avant est abandonnée. */
+  async lier(feuilles: Feuille[]): Promise<void> {
+    await this.frame.evaluate(() => (window as any).Asc.editor.asc_closeCellEditor(true));
+    const { type } = await lierA(this.page, feuilles);
+    if (type !== 'sheet:bound') throw new Error(`classeur non lié : ${type}`);
+    await this.partis();
+    await this.frame.evaluate(() => {
+      const w = window as any;
+      w.Asc.editor.asc_showWorksheet(0);
+      w.AscCommon.History.Clear();
+    });
+    await this.reprendreLaMain();
+  }
+
+  async faire(geste: Geste, ...details: string[]): Promise<void> {
+    await (GESTES[geste] as (poste: Poste, ...textes: string[]) => Promise<unknown>)(this, ...details);
+  }
+
+  async choisir(plage: string): Promise<void> {
+    const { l1, c1, l2, c2 } = plageDe(plage);
+    await this.frame.evaluate(
+      ([ligne, colonne, derniere, fin]) => {
+        const { Asc } = window as any;
+        Asc.editor.wb.getWorksheet().setSelection(new Asc.Range(colonne, ligne, fin, derniere));
+      },
+      [l1, c1, l2, c2],
+    );
+  }
+
+  /** Rend le clavier à la grille, sur une case hors du classeur. */
+  async reprendreLaMain(): Promise<void> {
+    const { x, y } = await point(this.page, this.frame, 12, 6);
+    await this.page.mouse.click(x, y);
+  }
+
+  /** Ce que l'écran a envoyé depuis le dernier relevé, une fois ses questions confirmées. */
+  async partis(): Promise<Operation[]> {
+    await this.page.waitForTimeout(40);
+    for (let essai = 0; essai < 4 && (await this.questionOuverte()); essai += 1) {
+      const oui = this.frame.locator('.asc-window button', { hasText: /^\s*(OK|Yes|Oui|Delete)\s*$/ });
+      const visible = oui.locator('visible=true');
+      if (await visible.count()) await visible.last().click();
+      else await this.page.keyboard.press('Escape');
+      await this.page.waitForTimeout(150);
+    }
+    await this.frame.waitForFunction(() => {
+      const { editor } = (window as any).Asc;
+      return !editor.isLongAction() && !editor.isCellEdited;
+    });
+    const operations = await envoyees(this.page);
+    await viderRecus(this.page);
+    return operations;
+  }
+
+  async recevoir(operations: Operation[], origine: 'ailleurs' | 'remise' = 'ailleurs'): Promise<Operation[]> {
+    const { type, payload } = await reponse(this.page, 'sheet:apply', { operations, origine });
+    if (type !== 'sheet:applied') throw new Error(`écriture refusée : ${type} ${JSON.stringify(payload)}`);
+    return this.partis();
+  }
+
+  async photo(): Promise<Photo[]> {
+    const feuilles = await this.frame.evaluate(() =>
+      (window as any).Asc.editor.wbModel.aWorksheets.map((ws: any) => {
+        const cases: { place: [number, number]; f?: string; v: string; s: { b: boolean }; n?: string }[] = [];
+        const notes = new Map((ws.aComments ?? []).map((note: any) => [`${note.nRow}:${note.nCol}`, note.sText]));
+        for (let l = 0; l < 16; l += 1)
+          for (let c = 0; c < 9; c += 1)
+            ws._getCellNoEmpty(l, c, (cell: any) => {
+              if (!cell) return;
+              const plage = ws.getCell3(l, c);
+              cases.push({
+                place: [l, c],
+                f: cell.getFormulaParsed() ? plage.getFormula() : undefined,
+                v: cell.getValueWithoutFormat(),
+                s: { b: Boolean(plage.getFont().getBold()) },
+                n: notes.get(`${l}:${c}`) as string | undefined,
+              });
+            });
+        return { nom: ws.getName() as string, cases };
+      }),
+    );
+    return feuilles.map(({ nom, cases }: any) => ({
+      nom,
+      cases: Object.fromEntries(
+        cases.flatMap(({ place: [l, c], ...contenu }: any) => {
+          const montree = montrer(contenu);
+          return montree ? [[adresse(l, c), montree]] : [];
+        }),
+      ),
+    }));
+  }
+
+  /** Gestes que l'éditeur propose encore de défaire, puis de refaire. */
+  pile(): Promise<[annuler: boolean, retablir: boolean]> {
+    return this.frame.evaluate(() => {
+      const { History } = (window as any).AscCommon;
+      return [History.Can_Undo(), History.Can_Redo()];
+    });
+  }
+
+  async fermer(testInfo: TestInfo): Promise<void> {
+    await this.l0.assertClean(testInfo);
+    await this.page.context().close();
+  }
+
+  private questionOuverte(): Promise<boolean> {
+    return this.frame.evaluate(() => Number(document.querySelector('.modals-mask')?.getAttribute('counter')) > 0);
+  }
+}
+
+/** Le classeur, ses postes et sa base, tenus à jour geste après geste. */
+export class Classeur {
+  readonly base: Base;
+
+  private constructor(
+    readonly postes: Poste[],
+    feuilles: Feuille[],
+  ) {
+    this.base = new Base(feuilles);
+  }
+
+  static async lier(postes: Poste[]): Promise<Classeur> {
+    const feuilles = depart();
+    for (const poste of postes) await poste.lier(feuilles);
+    return new Classeur(postes, feuilles);
+  }
+
+  /** Un geste du poste `rang` : enregistré, reçu par les autres. Rend ce qui diffère alors entre la base et un écran. */
+  async jouer(rang: number, geste: Geste, ...details: string[]): Promise<string[]> {
+    const auteur = this.postes[rang];
+    await auteur.faire(geste, ...details);
+    const partis = await auteur.partis();
+    this.base.appliquer(partis);
+    const vus = await this.differences(rang);
+    return [...vus, ...(await this.diffuser(partis, rang))];
+  }
+
+  /** Écriture venue d'ailleurs que des postes ouverts. */
+  async recevoir(operations: Operation[]): Promise<string[]> {
+    this.base.appliquer(operations);
+    return this.diffuser(operations);
+  }
+
+  private async diffuser(operations: Operation[], sauf?: number): Promise<string[]> {
+    // `r` ne dit qu'à la base ce que le geste n'a pas touché ; chacun calcule ses résultats.
+    const ecritures = operations.filter(({ op }) => op !== 'cellules.resultats').map(sansPartNonTouchee);
+    if (!ecritures.length) return [];
+    const vus: string[] = [];
+    for (const [rang, poste] of this.postes.entries()) {
+      if (rang === sauf) continue;
+      const renvoyees = await poste.recevoir(ecritures);
+      const saisies = renvoyees.filter(({ op }) => op !== 'cellules.resultats');
+      if (saisies.length) vus.push(`le poste ${rang + 1} renvoie ${JSON.stringify(saisies)}`);
+      this.base.appliquer(renvoyees.filter((operation) => !saisies.includes(operation)));
+      vus.push(...(await this.differences(rang)));
+    }
+    return vus;
+  }
+
+  private async differences(rang: number): Promise<string[]> {
+    const vus = ecarts(this.base.photo(), await this.postes[rang].photo());
+    return vus.map((ecart) => `base et poste ${rang + 1}, ${ecart}`);
+  }
+}
