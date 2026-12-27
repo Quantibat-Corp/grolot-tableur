@@ -58,27 +58,49 @@ test.describe('Grolot : annuler et rétablir', () => {
     ]);
   });
 
-  test('ANN-10 : une ligne insérée ou une feuille renommée ailleurs ne se défait pas d’ici, ni ne décale un geste', async ({
+  test('ANN-10 : une ligne insérée ou retirée, une feuille ajoutée ou renommée ailleurs restent, le geste d’ici se défait à sa place', async ({
     page,
   }) => {
     const frame = await ouvrir(page);
     await lier(page, frame);
     for (const operation of [
       { op: 'lignes.inserer', feuille: 'metre', position: 0, ids: ['neuve'] },
+      { op: 'lignes.supprimer', feuille: 'metre', ids: ['neuve'] },
       { op: 'feuille.modifier', feuille: 'metre', nom: 'Autre nom' },
       { op: 'feuille.creer', id: 'e', nom: 'E', position: 0, masquee: false, role: 'libre' },
     ]) {
-      await saisir(page, frame, [2, 1], `Avant ${operation.op}`);
-      await cellules(page);
-      expect(await appliquer(page, [operation])).toBe('sheet:applied');
+      // Assez court pour ne pas élargir la colonne : l'éditeur en ferait un geste à part.
+      await saisir(page, frame, [2, 1], 'Avant');
+      const [[saisie]] = (await envoyees(page)).map(({ cellules: envoi }) => envoi as { l: string; v: string }[]);
+      await viderRecus(page);
+      expect(await appliquer(page, [operation], 'ailleurs')).toBe('sheet:applied');
       const ecran = await lire(frame, 'A1:D5');
-      expect(await annulables(frame)).toEqual([false, false]);
+      expect(await annulables(frame)).toEqual([true, false]);
       await raccourci(page, 'ControlOrMeta+z');
-      expect(await lire(frame, 'A1:D5')).toEqual(ecran);
-      expect(await envoyees(page)).toEqual([]);
+      const desaccord = (await lire(frame, 'A1:D5')).flatMap((ligne, l) =>
+        ligne.flatMap((valeur, c) => (valeur === ecran[l][c] ? [] : [[ecran[l][c], valeur]])),
+      );
+      const avant = saisie.l === 'l3' ? 'Plafonds' : 'Peinture des murs';
+      expect(desaccord, operation.op).toEqual([['Avant', avant]]);
+      expect(await cellules(page)).toEqual([`${saisie.l}c2=${avant}`]);
     }
+  });
+
+  test('ANN-10 : la ligne du geste retirée ailleurs, il n’y a plus rien à défaire', async ({ page }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await saisir(page, frame, [2, 1], 'Avant');
+    await viderRecus(page);
+    expect(await appliquer(page, [{ op: 'lignes.supprimer', feuille: 'metre', ids: ['l3'] }], 'ailleurs')).toBe(
+      'sheet:applied',
+    );
+    const ecran = await lire(frame, 'A1:D5');
+    expect(await annulables(frame)).toEqual([false, false]);
+    await raccourci(page, 'ControlOrMeta+z');
+    expect(await lire(frame, 'A1:D5')).toEqual(ecran);
+    expect(await envoyees(page)).toEqual([]);
     // Les gestes suivants se défont de nouveau.
-    await saisir(page, frame, [3, 1], 'Après');
+    await saisir(page, frame, [2, 1], 'Après');
     await cellules(page);
     const avant = await annulables(frame);
     await raccourci(page, 'ControlOrMeta+z');

@@ -85,8 +85,9 @@ export async function appliquer(
   let commencee = false;
   const annulation = new Annulation(win.AscCommon.History);
   const deplacement = effetDunDeplacement(operations, ombre);
+  // Venu d'ailleurs, même le retrait d'une ligne vide sort de la pile, sauf si les gestes d'avant ne peuvent pas suivre.
   const suivre =
-    deplacement === 'effacer'
+    deplacement === 'effacer' || origine === 'ailleurs'
       ? ouRien(() => suivreLesGestes(win, annulation.points, recus.textesGardes(), remaniees(operations, ombre)))
       : null;
   const disposee = origine === 'ailleurs' && annulation.concernent(win, feuillesDisposees(operations, ombre));
