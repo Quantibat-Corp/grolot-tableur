@@ -3,7 +3,7 @@
 
 import type { CelluleLue } from './editeur';
 import { memeFormule } from './formules';
-import { casesRemplies } from './matrices';
+import { casesRemplies, plageDe } from './matrices';
 
 /** Première case d'une formule sur plusieurs cases, à sa place dans la feuille. */
 export type Tete = { ligne: number; colonne: number; cellule: CelluleLue };
@@ -48,14 +48,24 @@ export function matricesDe(cellules: ReadonlyMap<string, CelluleLue>): Occupee {
 export function debordements(
   connues: Tete[],
   montrees: ReadonlyMap<string, CelluleLue>,
-): { gagnee: Occupee; perdue: Occupee } {
+): { gagnee: Occupee; perdue: (ligne: number, colonne: number, portait?: CelluleLue) => boolean } {
   const gardees = connues.flatMap((connue) => {
     if (!suitLeResultat(connue.cellule.m)) return [];
     const montree = montrees.get(`${connue.ligne}:${connue.colonne}`);
-    return montree?.f && memeFormule(montree.f, connue.cellule.f ?? '') ? [{ connue, montree }] : [];
+    // Sans étendue à elle, sa case est maintenant remplie par une autre : une saisie, pas un résultat.
+    return montree?.f && montree.m && memeFormule(montree.f, connue.cellule.f ?? '') ? [{ connue, montree }] : [];
   });
+  const perdue = occupees(gardees.map(({ connue }) => connue));
   return {
     gagnee: occupees(gardees.map(({ connue, montree }) => ({ ...connue, cellule: montree }))),
-    perdue: occupees(gardees.map(({ connue }) => connue)),
+    perdue: (ligne, colonne, portait) =>
+      perdue(ligne, colonne) || gardees.some(({ connue }) => ecartee(connue, ligne, colonne, portait)),
   };
+}
+
+/** Case remplie par cette formule, qu'une ligne ou une colonne rendue au milieu vient d'écarter de son étendue. */
+function ecartee({ cellule, ...tete }: Tete, ligne: number, colonne: number, portait?: CelluleLue): boolean {
+  if (!portait?.f || portait.m || !memeFormule(portait.f, cellule.f ?? '')) return false;
+  const { r1, c1, r2, c2 } = plageDe(cellule.m, tete.ligne, tete.colonne);
+  return r1 <= ligne && c1 <= colonne && (ligne <= r2 || colonne <= c2);
 }

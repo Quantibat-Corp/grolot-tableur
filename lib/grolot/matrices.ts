@@ -95,13 +95,38 @@ export function avecEtendueGardee<T extends Matricielle>(ws: any, ecriture: T, e
 }
 
 /**
- * Cases à écrire que leur formule remplit déjà depuis une autre case, à l'écran ou `enAttente` d'être posée, et que cette
- * demande n'écrit pas : posée là, elle en deviendrait une seconde dès que son résultat rétrécit.
+ * Formules de la feuille que des cases occupées empêchent de s'étendre, avec l'étendue qu'elles prendront dès qu'elles le
+ * pourront. L'éditeur les tient à part, et en garde qui ont quitté leur case.
  */
-export function casesDejaRemplies(ws: any, ecritures: Matricielle[], enAttente: Matricielle[]): Set<string> {
+function geneesDe(win: any, ws: any): Matricielle[] {
+  const tenues: any[] = Object.values(ws.workbook?.dependencyFormulas?.getVolatileArrays?.() ?? {});
+  return tenues.flatMap((formule) => {
+    if (formule.ws !== ws || !formule.parent) return [];
+    const { nRow: ligne, nCol: colonne } = formule.parent;
+    const f = `=${formule.getFormula()}`;
+    if (!matricielleLa(caseDe(ws, ligne, colonne), f)?.etendue) return [];
+    const voulue = enAnglais(win, () => etendueSaisie(win, ws, ligne, colonne, f));
+    if (!voulue) return [];
+    const m = `${voulue.r2 - voulue.r1 + 1}x${voulue.c2 - voulue.c1 + 1}d`;
+    return [{ ligne, colonne, cellule: { f, m } }];
+  });
+}
+
+/**
+ * Cases à écrire que leur formule remplit déjà depuis une autre case, à l'écran ou `enAttente` d'être posée, ou remplira
+ * dès qu'elle ne sera plus gênée, et que cette demande n'écrit pas : posée là, elle en deviendrait une seconde.
+ */
+export function casesDejaRemplies(win: any, ws: any, ecritures: Matricielle[], enAttente: Matricielle[]): Set<string> {
   const cle = (ligne: number, colonne: number) => `${ligne}:${colonne}`;
   const ecrites = new Set(ecritures.map(({ ligne, colonne }) => cle(ligne, colonne)));
   const attendue = rempliesParLeurFormule(enAttente);
+  let liberee: ((ecriture: Matricielle) => boolean) | undefined;
+  const bientotRemplie = (ecriture: Matricielle) => {
+    liberee ??= rempliesParLeurFormule(
+      geneesDe(win, ws).filter(({ ligne, colonne }) => !ecrites.has(cle(ligne, colonne))),
+    );
+    return liberee(ecriture);
+  };
   const remplie = (ecriture: Matricielle) => {
     const {
       ligne,
@@ -111,7 +136,8 @@ export function casesDejaRemplies(ws: any, ecritures: Matricielle[], enAttente: 
     if (!f || m) return false;
     if (attendue(ecriture)) return true;
     const montree = matricielleLa(caseDe(ws, ligne, colonne), f);
-    return montree !== null && !montree.etendue && !ecrites.has(cle(montree.ref.r1, montree.ref.c1));
+    if (montree) return !montree.etendue && !ecrites.has(cle(montree.ref.r1, montree.ref.c1));
+    return bientotRemplie(ecriture);
   };
   return new Set(ecritures.filter(remplie).map(({ ligne, colonne }) => cle(ligne, colonne)));
 }
@@ -210,7 +236,9 @@ function poserMatricielle(win: any, ws: any, ligne: number, colonne: number, for
   const deja = matricielleLa(seule, formule);
   // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue.
   if (deja && (!etendue || deja.etendue === etendue)) return;
-  if (deja) ws.getRange3(deja.ref.r1, deja.ref.c1, deja.ref.r2, deja.ref.c2).cleanText();
+  // Remplie depuis une autre case, elle n'emporte pas la formule qui la remplissait.
+  const { r1, c1, r2, c2 } = deja?.etendue ? deja.ref : { r1: ligne, c1: colonne, r2: ligne, c2: colonne };
+  if (deja) ws.getRange3(r1, c1, r2, c2).cleanText();
   enAnglais(win, () => {
     const poser = (p: Plage, options?: unknown) => {
       const bbox = new win.Asc.Range(p.c1, p.r1, p.c2, p.r2);
@@ -287,4 +315,16 @@ export function poserMatricielles(win: any, aPoser: (Matricielle & { ws: any })[
   recalculer(win);
   for (const { ws, ligne, colonne, cellule } of aPoser)
     poserMatricielle(win, ws, ligne, colonne, cellule.f ?? '', cellule.m);
+}
+
+/** Case de tête de la formule qui remplit celle-ci depuis une autre case ; null sinon. */
+export function teteDe(ws: any, ligne: number, colonne: number): [ligne: number, colonne: number] | null {
+  const ref = matriciellesDe(ws, { r1: ligne, c1: colonne, r2: ligne, c2: colonne })[0]?.ref;
+  return ref && (ref.r1 !== ligne || ref.c1 !== colonne) ? [ref.r1, ref.c1] : null;
+}
+
+/** Vide toutes les cases de la formule sur plusieurs cases qui passe ici : reposée, elle les reprend toutes. */
+export function viderEtendue(ws: any, ligne: number, colonne: number): void {
+  for (const { ref } of matriciellesDe(ws, { r1: ligne, c1: colonne, r2: ligne, c2: colonne }))
+    ws.getRange3(ref.r1, ref.c1, ref.r2, ref.c2).cleanText();
 }

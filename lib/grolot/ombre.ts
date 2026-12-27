@@ -159,6 +159,10 @@ export function memeResultat(a: CelluleLue, b: CelluleLue): boolean {
 /** Contenu d'une cellule, sans sa mise en forme. */
 const contenu = ({ t, v, f, m }: CelluleLue): CelluleLue => ({ t, v, ...(f ? { f } : {}), ...(m ? { m } : {}) });
 
+/** Case dont la formule, à elle dans la copie, est à l'écran celle d'une autre case qui la remplit. */
+const liberee = (precedente: CelluleLue | undefined, cellule: CelluleLue) =>
+  Boolean(precedente?.m && precedente.m !== A_RENDRE && !cellule.m);
+
 /** Mise en forme, note et lien d'une cellule, sans son contenu ; rien si elle n'en a pas. */
 function sansContenu({ s, n, h }: CelluleLue): CelluleLue | undefined {
   return s || n || h ? { t: 's', v: '', ...(s ? { s } : {}), ...(n ? { n } : {}), ...(h ? { h } : {}) } : undefined;
@@ -586,17 +590,24 @@ export class Ombre {
       if (!ligne || !colonne) continue;
       const id = ident(ligne, colonne);
       vues.add(id);
-      const precedente = feuille.cellules.get(id);
+      let precedente = feuille.cellules.get(id);
       if (celluleEgale(precedente, cellule)) {
         if (!cellule.f || memeResultat(precedente!, cellule)) continue;
         feuille.cellules.set(id, cellule);
         resultats.push({ l: ligne, c: colonne, t: cellule.t, v: cellule.v });
         continue;
       }
+      // Vidée de la même formule, qui était à elle, puis remplie par celle d'une autre : les autres postes n'ont qu'à la
+      // vider, la voisine s'y étend d'elle-même.
+      if (saisie && gagnee(r, c) && liberee(precedente, cellule)) {
+        const videe = { ...VIDE, ...sansContenu(cellule) };
+        ecritures.push(this.ecriture(feuille, ligne, colonne, videe, precedente));
+        precedente = videe;
+      }
       // Case qu'une formule vient de remplir, vide jusque-là ou déjà à elle, ou qu'elle a quittée.
       const recalculee = cellule.f
         ? gagnee(r, c) && (precedente?.f ? memeFormule(precedente.f, cellule.f) : !precedente?.v)
-        : Boolean(precedente?.f) && !cellule.v && perdue(r, c);
+        : Boolean(precedente?.f) && !cellule.v && perdue(r, c, precedente);
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
         const tenue = { ...cellule, ...feuille.tenus.get(id) };
@@ -621,7 +632,7 @@ export class Ombre {
       const [l, c] = id.split('|');
       feuille.cellules.delete(id);
       const recalculee =
-        precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1);
+        precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1, precedente);
       if (saisie && !recalculee) ecritures.push(this.ecriture(feuille, l, c, VIDE, precedente));
       else resultats.push(resultatDb(l, c, VIDE));
     }

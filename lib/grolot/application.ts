@@ -1,6 +1,6 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
-import { Annulation, changeLaDisposition, effetDunDeplacement } from './annulation';
+import { Annulation, effetDunDeplacement, feuillesDisposees } from './annulation';
 import { intervalles } from './contexte';
 import type { ContenusRecus, Origine } from './contenus-recus';
 import {
@@ -12,9 +12,10 @@ import {
   type Ecrite,
 } from './controle-ecriture';
 import { poserFusions, poserNiveau, poserTaille, poserVolets, rendreNeuves } from './disposition';
-import { cle, ecrireCellules, feuilles, type CelluleLue, type Ecriture } from './editeur';
-import { avecEtendueGardee, poserMatricielles, rempliesParLeurFormule, rendreSimples } from './matrices';
+import { cle, feuilles, type CelluleLue, type Ecriture } from './editeur';
+import { Matricielles } from './pose-matricielles';
 import { changeLesRangs, renomme } from './gestes-ouverts';
+import { suivreLesGestes, type Remaniees } from './gestes-suivis';
 import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
@@ -84,11 +85,11 @@ export async function appliquer(
   let commencee = false;
   const annulation = new Annulation(win.AscCommon.History);
   const deplacement = effetDunDeplacement(operations, ombre);
-  // Taille, fusion, volet ou liste changés ailleurs : un geste d'avant qui n'écrit pas que des cases rendrait les siens.
-  const disposee =
-    origine === 'ailleurs' &&
-    operations.some(changeLaDisposition) &&
-    annulation.points.some(({ Items }) => Items.some(({ Class }) => Class !== win.AscCommonExcel.g_oUndoRedoCell));
+  const suivre =
+    deplacement === 'effacer'
+      ? ouRien(() => suivreLesGestes(win, annulation.points, recus.textesGardes(), remaniees(operations, ombre)))
+      : null;
+  const disposee = origine === 'ailleurs' && annulation.concernent(win, feuillesDisposees(operations, ombre));
   try {
     const ecriture = (builder: any) => {
       commencee = true;
@@ -119,16 +120,42 @@ export async function appliquer(
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
     if (!commencee || (gardees && !deplacee && !disposee)) annulation.terminer('sortir');
-    else annulation.terminer(gardees && !disposee ? deplacement : 'effacer');
-    if (win.AscCommon.History.Points.length)
+    else if (gardees && !disposee && suivre) {
+      annulation.oublier(suivre(deplacements));
+      annulation.terminer('sortir');
+    } else annulation.terminer(gardees && !disposee ? deplacement : 'effacer');
+    if (win.AscCommon.History.Points.length) {
       for (const feuille of touchees)
-        recus.noter(feuille, avant.get(feuille) ?? new Map(), demandees, annulation.points, origine);
-    else recus.vider();
+        recus.noter(win, feuille, avant.get(feuille) ?? new Map(), demandees, annulation.points, origine);
+      if (origine === 'ailleurs') recus.noterLesTailles(ombre.feuilles, operations, annulation.points);
+    } else recus.vider();
   }
   if (gardees) return;
   // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.
   ombre.recalculees.clear();
   throw new EcriturePerdue();
+}
+
+/** La pile d'annulation ne fait jamais refuser une écriture : ce qu'elle ne sait pas suivre l'efface. */
+function ouRien<T>(relever: () => T): T | null {
+  try {
+    return relever();
+  } catch (erreur) {
+    console.error('Annulation non suivie', erreur);
+    return null;
+  }
+}
+
+/** Feuilles de l'éditeur dont ces opérations déplacent les lignes ou les colonnes, ou qu'elles retirent. */
+function remaniees(operations: Operation[], ombre: Ombre): Remaniees {
+  const visees = (motif: RegExp) =>
+    new Set(operations.flatMap(({ op, feuille }) => (motif.test(op) ? (ombre.parId(feuille)?.wsId ?? []) : [])));
+  return {
+    deplacees: visees(/^(lignes|colonnes)\./),
+    retirees: visees(/^feuille\.supprimer$/),
+    // Une feuille créée prend parfois le nom d'une autre, qui en change.
+    renommage: operations.some((operation) => operation.op === 'feuille.creer' || renomme(operation)),
+  };
 }
 
 /** Ce qu'une demande a touché, pour en contrôler le résultat. */
@@ -142,41 +169,6 @@ type Suivi = {
   cases: Map<FeuilleOmbre, Set<string>>;
   ecran: OrdreEcran;
 };
-
-/**
- * Formules matricielles d'une demande, posées une fois écrites les valeurs qui les suivent : à la fin, ou avant ce qui
- * décale ou récrit les formules de l'écran (lignes, colonnes, nom de feuille).
- */
-class Matricielles {
-  private restantes = new Map<FeuilleOmbre, Map<string, Ecriture>>();
-
-  /** Écrit des cellules ; une case récrite plus loin dans la demande ne garde que son dernier contenu. */
-  ecrire(win: any, sheet: any, feuille: FeuilleOmbre, ecritures: Ecriture[]): void {
-    const ws = wsDe(win, feuille.wsId);
-    const attente = this.restantes.get(feuille) ?? new Map<string, Ecriture>();
-    this.restantes.set(feuille, attente);
-    const remplie = rempliesParLeurFormule(ecritures);
-    const suivies = ecritures.map((ecriture) => {
-      const place = cle(ecriture.ligne, ecriture.colonne);
-      const suivie = remplie(ecriture) ? ecriture : avecEtendueGardee(ws, ecriture, attente.get(place));
-      attente.delete(place);
-      return suivie;
-    });
-    rendreSimples(ws, suivies, remplie);
-    for (const ecriture of ecrireCellules(win, ws, sheet, suivies, [...attente.values()]))
-      attente.set(cle(ecriture.ligne, ecriture.colonne), ecriture);
-  }
-
-  /** Avant ce qui change une place : celles des formules en attente valent encore. */
-  poser(win: any): void {
-    const aPoser = [...this.restantes].flatMap(([feuille, attente]) => {
-      const ws = wsDe(win, feuille.wsId);
-      return ws ? [...attente.values()].map((ecriture) => ({ ws, ...ecriture })) : [];
-    });
-    this.restantes.clear();
-    poserMatricielles(win, aPoser);
-  }
-}
 
 const recritLesFormules = (operation: Operation) =>
   /^(lignes|colonnes)\.|^feuille\.supprimer$/.test(operation.op) || renomme(operation);
@@ -286,16 +278,17 @@ function ecrire(
       case 'cellules.ecrire': {
         if (!feuille || !sheet) break;
         const ecritures: Ecriture[] = [];
+        const ids: string[] = [];
         for (const cellule of op.cellules as CelluleDb[]) {
           const [ligne, colonne] = [feuille.lignes.indexOf(cellule.l), feuille.colonnes.indexOf(cellule.c)];
           if (ligne < 0 || colonne < 0) continue;
-          const contenu = depuisDb(cellule);
-          demandees.set(ident(cellule.l, cellule.c), contenu);
-          ecritures.push({ ligne, colonne, cellule: contenu });
+          ids.push(ident(cellule.l, cellule.c));
+          ecritures.push({ ligne, colonne, cellule: depuisDb(cellule) });
         }
         const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
         cases.set(feuille, new Set([...(cases.get(feuille) ?? []), ...places]));
-        matricielles.ecrire(win, sheet, feuille, ecritures);
+        const ecrites = matricielles.ecrire(win, sheet, feuille.wsId, ecritures);
+        ecrites.forEach(({ cellule }, rang) => demandees.set(ids[rang], cellule));
         touchees.add(feuille);
         break;
       }

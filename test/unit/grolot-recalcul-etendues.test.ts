@@ -8,25 +8,41 @@ class Range {
     public c2: number,
     public r2: number,
   ) {}
+  contains(c: number, r: number) {
+    return this.c1 <= c && c <= this.c2 && this.r1 <= r && r <= this.r2;
+  }
+  containsRange(p: Range) {
+    return this.contains(p.c1, p.r1) && this.contains(p.c2, p.r2);
+  }
+  isEqual(p: Range) {
+    return this.containsRange(p) && p.containsRange(this);
+  }
 }
 
+/** Case d'une feuille : sa formule, ou sa valeur. */
+type Case = { formule?: any; valeur?: string };
+
 /**
- * Moteur réduit : `resultats` donne la hauteur demandée par la formule à chaque passage du calcul ; `journal` garde les
- * plages signalées aux formules qui les lisent, « calcul » à chaque passage ; `videes`, les cases vidées avec l'étendue
- * que la formule portait alors, celle que garde l'historique ; `oubliees`, les formules retirées de la liste des gênées ;
- * `reposees`, les feuilles où le moteur les repose, avec les siennes.
+ * Moteur réduit, une formule en ligne 1, colonne 1 : `resultats` donne la hauteur qu'elle demande à chaque passage du
+ * calcul ; `journal` garde les plages signalées aux formules qui les lisent, « calcul » à chaque passage ; `videes`, les
+ * cases vidées avec l'étendue que la formule portait alors, celle que garde l'historique ; `oubliees`, les formules
+ * retirées de la liste des gênées ; `reposees`, les feuilles où le moteur les repose, avec les siennes.
  */
 function moteur(resultats: number[], { libre = true } = {}) {
   const journal: string[] = [];
   const videes: string[] = [];
   const oubliees: string[] = [];
   const reposees: string[] = [];
-  let gestion: { ws: any; auPassage?: () => void };
   class Gestion {
     auPassage?: () => void;
+    allFormulasCountMap: Record<string, number> | null = null;
     constructor(public ws: any) {}
     isAutoExpandBBox() {
       return libre;
+    }
+    checkVm() {}
+    deleteDynamicFormula(description: string) {
+      this.allFormulasCountMap![description] -= 1;
     }
     getDynamicRangeByFormula(saisie: any) {
       return saisie.resultat ?? null;
@@ -37,22 +53,59 @@ function moteur(resultats: number[], { libre = true } = {}) {
       this.auPassage?.();
     }
   }
-  const cellule: any = { getFormulaParsed: () => cellule.formule, setIsDirty: () => journal.push('à recalculer') };
-  const ws: any = {
-    getId: () => 'f',
-    _getCellNoEmpty: (_r: number, _c: number, suite: (c: any) => void) => suite(cellule),
-    _getCell: (r: number, _c: number, suite: (c: any) => void) =>
-      suite({ setValue: () => videes.push(`${r} sous ${cellule.formule.ref.r1}:${cellule.formule.ref.r2}`) }),
-  };
-  gestion = new Gestion(ws);
-  ws.dynamicArrayManager = gestion;
+  class Feuille {
+    cases = new Map<string, Case>();
+    workbook: any;
+    dynamicArrayManager = new Gestion(this);
+    constructor(private id: string) {}
+    getId() {
+      return this.id;
+    }
+    cellule(nRow: number, nCol: number): any {
+      const cle = `${nRow}:${nCol}`;
+      const { cases } = this;
+      return {
+        nRow,
+        nCol,
+        getFormulaParsed: () => cases.get(cle)?.formule ?? null,
+        setFormulaParsed: (posee: any) => cases.set(cle, { formule: posee }),
+        setIsDirty: () => journal.push('à recalculer'),
+        setValue: (valeur: string) => {
+          videes.push(`${nRow} sous ${formule.ref.r1}:${formule.ref.r2}`);
+          cases.set(cle, { valeur });
+        },
+      };
+    }
+    _getCellNoEmpty(r: number, c: number, suite: (cellule: any) => void) {
+      suite(this.cases.has(`${r}:${c}`) ? this.cellule(r, c) : null);
+    }
+    _getCell(r: number, c: number, suite: (cellule: any) => void) {
+      suite(this.cellule(r, c));
+    }
+    getRange3(r1: number, c1: number, r2: number, c2: number) {
+      const bbox = new Range(c1, r1, c2, r2);
+      return {
+        bbox,
+        _foreachNoEmpty: (suite: (cellule: any) => void) => {
+          for (const cle of Array.from(this.cases.keys())) {
+            const [r, c] = cle.split(':').map(Number);
+            if (bbox.contains(c, r)) suite(this.cellule(r, c));
+          }
+        },
+      };
+    }
+  }
+  const ws = new Feuille('f');
   class parserFormula {
-    ws = ws;
+    ws: any = ws;
     parent = { nCol: 1, nRow: 1 };
     ref = new Range(1, 1, 1, 1);
     value: any = null;
-    _resizeDynamicArray(nouvelle: Range, _ancienne: Range) {
+    _resizeDynamicArray(nouvelle: Range, _ancienne: Range | null) {
       this.ref = nouvelle;
+    }
+    _collapseDynamicArray(_ancienne: Range | null) {
+      this.ref = new Range(1, 1, 1, 1);
     }
     vm: number | null = null;
     aca = false;
@@ -60,11 +113,23 @@ function moteur(resultats: number[], { libre = true } = {}) {
     setVm(marque: number | null) {
       this.vm = marque;
     }
+    getVm() {
+      return this.vm;
+    }
     getListenerId() {
       return 'g';
     }
+    getFormula() {
+      return 'SUITE()';
+    }
     getDynamicRef() {
       return this.ref;
+    }
+    getArrayFormulaRef() {
+      return this.ref;
+    }
+    setArrayFormulaRef(ref: Range) {
+      this.ref = ref;
     }
     /** Comme le moteur : rien si la formule tient dans une case. */
     _checkAndHandleDynamicArraySizeChange(etendue: Range) {
@@ -74,10 +139,15 @@ function moteur(resultats: number[], { libre = true } = {}) {
     }
   }
   const formule = new parserFormula();
-  cellule.formule = formule;
+  /** Pose la formule sur ses cases, de la ligne 1 à celle-ci. */
+  const etendre = (fin: number) => {
+    formule.ref = new Range(1, 1, 1, fin);
+    for (let r = 1; r <= fin; r += 1) ws.cases.set(`${r}:1`, { formule });
+  };
+  etendre(1);
   class DependencyGraph {
     verrou = false;
-    wb = { bUndoChanges: false, bRedoChanges: false };
+    wb = { bUndoChanges: false, bRedoChanges: false, getWorksheetById: (id: string) => (id === 'f' ? ws : null) };
     genees: Record<string, any> = {};
     getVolatileArrays() {
       return this.genees;
@@ -112,13 +182,14 @@ function moteur(resultats: number[], { libre = true } = {}) {
     }
   }
   const graphe = new DependencyGraph();
-  ws.workbook = { dependencyFormulas: graphe, getWorksheetById: (id: string) => (id === 'f' ? ws : null) };
+  ws.workbook = Object.assign(graphe.wb, { dependencyFormulas: graphe });
   const win = {
     Asc: { Range, editor: { wbModel: { aWorksheets: [ws] } } },
     AscCommon: { gc_nMaxRow0: 99, gc_nMaxCol0: 9 },
     AscCommonExcel: { parserFormula, DependencyGraph, Workbook, cElementType: { array: 'array' } },
   };
-  return { win, graphe, formule, cellule, ws, gestion, journal, videes, oubliees, reposees };
+  const gestion = ws.dynamicArrayManager;
+  return { win, graphe, formule, etendre, ws, gestion, journal, videes, oubliees, reposees };
 }
 
 describe('installerRecalculEtendues', () => {
@@ -144,9 +215,9 @@ describe('installerRecalculEtendues', () => {
   });
 
   it('vide les anciennes cases sous leur étendue, que l’annulation rendra', () => {
-    const { win, graphe, formule, videes } = moteur([1]);
+    const { win, graphe, formule, etendre, videes } = moteur([1]);
     installerRecalculEtendues(win);
-    formule.ref = new Range(1, 1, 1, 3);
+    etendre(3);
     graphe.calcTree();
     expect(formule.ref).toMatchObject({ r1: 1, r2: 1 });
     expect(videes).toEqual(['1 sous 1:3', '2 sous 1:3', '3 sous 1:3']);
@@ -167,11 +238,11 @@ describe('installerRecalculEtendues', () => {
   });
 
   it('oublie une formule gênée que l’annulation a remplacée', () => {
-    const { win, graphe, formule, cellule, oubliees } = moteur([]);
+    const { win, graphe, formule, ws, oubliees } = moteur([]);
     installerRecalculEtendues(win);
     formule.setVm(1);
     Object.assign(formule, { aca: true, ca: true });
-    cellule.formule = {};
+    ws.cases.set('1:1', { formule: {} });
     graphe.calcTree();
     expect([formule.vm, oubliees]).toEqual([1, ['g']]);
   });
@@ -218,6 +289,25 @@ describe('installerRecalculEtendues', () => {
     expect(saisie(['FILTER', null, 'IFERROR'])).toEqual(new Range(4, 2, 4, 2));
     expect(saisie(['FILTER'], { resultat: 'la sienne' })).toBe('la sienne');
     expect([saisie(['SUM']), saisie([null]), saisie(['FILTER'], { isParsed: false })]).toEqual([null, null, null]);
+  });
+
+  it('une formule qui a pris la place d’une case occupée ne garde que sa première case', () => {
+    const { win, formule, etendre, gestion, videes } = moteur([]);
+    let vue: unknown;
+    gestion.constructor.prototype.checkVm = (saisie: any) => (vue = saisie.getDynamicRef());
+    installerRecalculEtendues(win);
+    etendre(3);
+    (gestion as any).checkVm(formule, new Range(1, 1, 1, 4));
+    // Le moteur viderait toutes les cases qu'il croit à elle, celle qu'on vient de remplir comprise.
+    expect(vue).toEqual(new Range(1, 1, 1, 1));
+    expect(videes).toEqual(['2 sous 1:3', '3 sous 1:3']);
+    expect(formule.getDynamicRef()).toMatchObject({ r2: 3 });
+  });
+
+  it('retirer une formule d’une feuille où aucune n’a été saisie ne s’arrête pas', () => {
+    const { win, gestion } = moteur([]);
+    installerRecalculEtendues(win);
+    expect(() => gestion.deleteDynamicFormula('d')).not.toThrow();
   });
 
   it('garde la description partagée des formules dynamiques', () => {

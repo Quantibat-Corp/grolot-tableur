@@ -414,7 +414,7 @@ export function ecrireCellules(
   enAttente: Ecriture[] = [],
 ): Ecriture[] {
   viderRemplacees(ws, ecritures);
-  const differees = casesDejaRemplies(ws, ecritures, enAttente);
+  const differees = casesDejaRemplies(win, ws, ecritures, enAttente);
   const aPoser = matricielles(win, ws, ecritures, differees);
   for (const { ligne, colonne } of aPoser) differees.add(cle(ligne, colonne));
   const remplie = casesRemplies(aPoser);

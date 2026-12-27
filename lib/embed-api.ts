@@ -16,6 +16,7 @@ import { InsertionGrille } from './grolot/insertion';
 import { CommandesTableur } from './grolot/commandes';
 import { installerAnnulationMatrices } from './grolot/annulation-matrices';
 import { installerControleBoucle } from './grolot/controle-boucle';
+import { installerEtenduesDeplacees } from './grolot/etendues-deplacees';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
 import { installerRecalculEtendues } from './grolot/recalcul-etendues';
 import { installerRecalculTableaux } from './grolot/recalcul-tableaux';
@@ -377,6 +378,7 @@ export function initEmbedApi(): void {
     installerNomsCites(cadre());
     installerAnnulationMatrices(cadre());
     installerRecalculEtendues(cadre());
+    installerEtenduesDeplacees(cadre());
     installerRecalculTableaux(cadre());
   });
 

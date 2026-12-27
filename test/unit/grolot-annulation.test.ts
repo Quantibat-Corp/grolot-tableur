@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   Annulation,
-  changeLaDisposition,
   effetDunDeplacement,
+  feuillesDisposees,
   garderCeQuiSeRetablit,
+  renoncer,
 } from '../../lib/grolot/annulation';
 import type { Operation } from '../../lib/grolot/ombre';
 
@@ -106,15 +107,64 @@ describe('gestes à rétablir', () => {
   });
 });
 
-describe('écriture qui change autre chose que des cases', () => {
+describe('feuilles dont une écriture change les fusions, les volets, les listes ou le masquage', () => {
+  const ombre = { parId: (id: string) => (id === 'f' ? { wsId: '1' } : undefined) } as never;
+
+  it.each<[Operation, string[]]>([
+    [{ op: 'feuille.modifier', feuille: 'f', fusions: [] }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'f', volets: null }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'f', validations: [] }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'f', masquee: false }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'inconnue', fusions: [] }, []],
+    [{ op: 'feuille.modifier', feuille: 'f', nom: 'N' }, []],
+    [{ op: 'ligne.modifier', ligne: 'l', masquee: true }, []],
+    [{ op: 'cellules.ecrire', feuille: 'f', cellules: [] }, []],
+  ])('%j : %j', (operation, attendues) => {
+    expect([...feuillesDisposees([operation], ombre)]).toEqual(attendues);
+  });
+});
+
+describe('gestes faits avant une écriture de Grolot', () => {
+  const Case = {};
+  const win = { AscCommonExcel: { g_oUndoRedoCell: Case } };
+  const geste = (Class: object, SheetId: string | null) => ({ Items: [{ Class, SheetId }] });
+  const releves = (...Points: object[]) => new Annulation({ Points, Index: Points.length - 1 });
+
   it.each([
-    [{ op: 'ligne.modifier', ligne: 'l', hauteur: null }, true],
-    [{ op: 'colonne.modifier', colonne: 'c', masquee: true }, true],
-    [{ op: 'feuille.modifier', feuille: 'f', fusions: [] }, true],
-    [{ op: 'feuille.modifier', feuille: 'f', nom: 'N' }, false],
-    [{ op: 'ligne.modifier', ligne: 'l', lien_type: 'article' }, false],
-    [{ op: 'cellules.ecrire', feuille: 'f', cellules: [] }, false],
-  ])('%j : %s', (operation, attendu) => {
-    expect(changeLaDisposition(operation as Operation)).toBe(attendu);
+    ['une case de cette feuille', geste(Case, '1'), false],
+    ['une fusion de cette feuille', geste({}, '1'), true],
+    ['une fusion d’une autre feuille', geste({}, '2'), false],
+    ['le classeur', geste({}, null), true],
+  ])('concernent sa disposition : %s', (_titre, fait, attendu) => {
+    expect(releves(fait).concernent(win, new Set(['1']))).toBe(attendu);
+    expect(releves(fait).concernent(win, new Set())).toBe(false);
+  });
+
+  it('sortent de la pile sans effet, à défaire comme à refaire', () => {
+    const [un, deux, refaire, vide] = [1, 2, 3, 4].map((rang) => ({ Items: [], rang }));
+    const historique = { Points: [un, vide, deux, refaire], Index: 2, _sendCanUndoRedo: vi.fn() };
+    const annulation = new Annulation(historique);
+    annulation.oublier(new Set([vide, refaire]));
+    annulation.terminer('sortir');
+    expect([historique.Points, historique.Index]).toEqual([[un, deux], 1]);
+  });
+});
+
+describe('geste auquel on renonce', () => {
+  const pile = () => ({
+    Points: ['un', 'deux', 'trois', 'quatre'],
+    Index: 1,
+    ForceSave: false,
+    _sendCanUndoRedo: vi.fn(),
+  });
+
+  it.each<[string, boolean, string[], number]>([
+    ['ne se défait plus : ceux à refaire restent', true, ['trois', 'quatre'], -1],
+    ['ne se refait plus : ceux à défaire restent', false, ['un', 'deux'], 1],
+  ])('%s', (_titre, annuler, gestes, rang) => {
+    const historique = pile();
+    renoncer(historique, annuler);
+    expect([historique.Points, historique.Index, historique.ForceSave]).toEqual([gestes, rang, true]);
+    expect(historique._sendCanUndoRedo).toHaveBeenCalledOnce();
   });
 });

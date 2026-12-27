@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { emporte } from '../../lib/grolot/contenus-recus';
+import { deplacentDesCases, emporte, zonesLues, type Zone } from '../../lib/grolot/gestes-rejoues';
 
-const TYPES = ['AddRows', 'RemoveRows', 'AddCols', 'RemoveCols', 'MoveRange', 'Sort', 'ShiftCellsTop'];
+const TYPES = [
+  'AddRows',
+  'RemoveRows',
+  'AddCols',
+  'RemoveCols',
+  'MoveRange',
+  'Sort',
+  'ShiftCellsTop',
+  'ShiftCellsBottom',
+];
 const [feuille, classeur, cellule] = [{}, {}, {}];
 const win = {
   AscCH: {
     ...Object.fromEntries(TYPES.map((nom, rang) => [`historyitem_Worksheet_${nom}`, rang + 1])),
     historyitem_Workbook_SheetAdd: 1,
     historyitem_Workbook_SheetRemove: 2,
+  },
+  AscCommon: { gc_nMaxRow0: 99, gc_nMaxCol0: 9 },
+  Asc: {
+    editor: { wbModel: { getWorksheetByName: (nom: string) => (nom === 'Autre' ? { getId: () => 'g' } : null) } },
   },
   AscCommonExcel: { g_oUndoRedoWorksheet: feuille, g_oUndoRedoWorkbook: classeur, g_oUndoRedoCell: cellule },
 };
@@ -23,7 +36,7 @@ const plage = (r1: number, c1: number, r2: number, c2: number) => ({ r1, c1, r2,
 const lignes = (nom: 'AddRows' | 'RemoveRows', from: number, to = from) => geste(nom, { from, to });
 
 describe('un geste défait ou refait emporterait-il la case reçue, ligne 4, colonne 2 ?', () => {
-  const CASE: [number, number] = [4, 2];
+  const CASE: Zone = { ws: 'f', ...plage(4, 2, 4, 2) };
   it.each<[string, unknown[], boolean, boolean]>([
     ['sa ligne ajoutée ici', [lignes('AddRows', 4)], true, false],
     ['plusieurs, dont la sienne', [lignes('AddRows', 3, 5)], true, false],
@@ -44,7 +57,7 @@ describe('un geste défait ou refait emporterait-il la case reçue, ligne 4, col
       false,
       false,
     ],
-    ['des cases décalées', [geste('ShiftCellsTop', {}, { Range: plage(2, 2, 99, 2) })], true, true],
+    ['des cases décalées', [geste('ShiftCellsTop', plage(2, 2, 2, 2), { Range: plage(2, 2, 99, 2) })], true, true],
     [
       'un couper-coller parti d’elle',
       [geste('MoveRange', { from: plage(4, 2, 5, 2), to: plage(8, 0, 9, 0), sheetIdTo: 'f' })],
@@ -62,11 +75,62 @@ describe('un geste défait ou refait emporterait-il la case reçue, ligne 4, col
     ['sa feuille ajoutée ici', [{ Class: classeur, Type: 1, Data: { sheetid: 'f' }, SheetId: null }], true, false],
     ['une autre feuille ajoutée', [{ Class: classeur, Type: 1, Data: { sheetid: 'g' }, SheetId: null }], false, false],
   ])('%s', (_titre, Items, defait, refait) => {
-    expect(emporte(win, [{ Items }], true, 'f', [CASE])).toBe(defait);
-    expect(emporte(win, [{ Items }], false, 'f', [CASE])).toBe(refait);
+    expect(emporte(win, [{ Items }], true, [CASE])).toBe(defait);
+    expect(emporte(win, [{ Items }], false, [CASE])).toBe(refait);
   });
 
   it('sans case reçue, jamais', () => {
-    expect(emporte(win, [{ Items: [lignes('AddRows', 0, 9)] }], true, 'f', [])).toBe(false);
+    expect(emporte(win, [{ Items: [lignes('AddRows', 0, 9)] }], true, [])).toBe(false);
+  });
+});
+
+describe('un geste défait ou refait retirerait-il ce que lit une formule reçue, lignes 3 à 5 de la colonne 1 ?', () => {
+  const LUE: Zone = { ws: 'f', lue: true, ...plage(3, 1, 5, 1) };
+  it.each<[string, unknown[], boolean, boolean]>([
+    ['une de ses lignes ajoutée ici', [lignes('AddRows', 4)], false, false],
+    ['toutes ses lignes ajoutées ici', [lignes('AddRows', 2, 6)], true, false],
+    ['toutes ses lignes retirées ici', [lignes('RemoveRows', 3, 5)], false, true],
+    ['ses lignes ajoutées en deux fois', [lignes('AddRows', 3, 4), lignes('AddRows', 5)], true, false],
+    ['un tri qui la couvre', [geste('Sort', { bbox: plage(0, 0, 9, 3) })], false, false],
+    [
+      'ses cases collées ici depuis ailleurs, qui repartent avec elle',
+      [geste('MoveRange', { from: plage(3, 7, 5, 7), to: plage(3, 1, 5, 1), sheetIdTo: 'f' })],
+      false,
+      true,
+    ],
+    [
+      'ses cases copiées ici',
+      [geste('MoveRange', { from: plage(3, 7, 5, 7), to: plage(3, 1, 5, 1), sheetIdTo: 'f', copyRange: true })],
+      false,
+      false,
+    ],
+    [
+      'ses cases décalées, ajoutées ici',
+      [geste('ShiftCellsBottom', plage(3, 1, 5, 1), { Range: plage(3, 1, 99, 1) })],
+      true,
+      false,
+    ],
+    [
+      'une seule de ses colonnes décalée',
+      [geste('ShiftCellsBottom', plage(3, 0, 5, 0), { Range: plage(3, 0, 99, 0) })],
+      false,
+      false,
+    ],
+  ])('%s', (_titre, Items, defait, refait) => {
+    expect(emporte(win, [{ Items }], true, [LUE])).toBe(defait);
+    expect(emporte(win, [{ Items }], false, [LUE])).toBe(refait);
+  });
+
+  it('plages lues : dans sa feuille, une autre, une colonne entière ; une feuille inconnue n’en donne aucune', () => {
+    expect(zonesLues(win, 'f', '=B6:A2+Autre!C1+D:D+Perdue!A1')).toEqual([
+      { ws: 'f', lue: true, ...plage(1, 0, 5, 1) },
+      { ws: 'g', lue: true, ...plage(0, 2, 0, 2) },
+      { ws: 'f', lue: true, ...plage(0, 3, 99, 3) },
+    ]);
+  });
+
+  it('écrire des cases n’en déplace aucune', () => {
+    expect(deplacentDesCases(win, [{ Items: [{ Class: cellule }, { Class: null }] }])).toBe(false);
+    expect(deplacentDesCases(win, [{ Items: [{ Class: cellule }, lignes('AddRows', 0)] }])).toBe(true);
   });
 });

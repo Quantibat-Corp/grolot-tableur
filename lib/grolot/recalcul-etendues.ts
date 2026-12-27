@@ -8,10 +8,15 @@
 //   elle n'était même pas gardée comme dynamique.
 // - Annuler ou rétablir rendait des cases d'une autre étendue, ou une formule gênée qui ne l'était plus ; à plusieurs,
 //   ces formules redevenaient des formules simples.
+// - Une formule dont la place vient d'être prise vidait toutes ses anciennes cases, y compris celle qu'on venait de coller
+//   dedans : la saisie était perdue. Elle ne vide plus que celles qui la portent encore.
+// - Une étendue agrandie par une source changée ailleurs laissait ses nouvelles cases à l'écran quand on annulait sa saisie :
+//   l'annulation ne rend que celles d'alors.
 // - Une formule gênée, reposée à la saisie suivante, s'écrivait dans la feuille de cette saisie : sur les prix d'une
 //   autre feuille que la sienne.
 
 import type { Plage } from './disposition';
+import { aRecalculer, estPosee, premiereCase, vider } from './etendues';
 import { luDynamique } from './matrices';
 
 const MARQUE = Symbol.for('grolot.recalcul-etendues');
@@ -27,16 +32,27 @@ export function installerRecalculEtendues(win: any): boolean {
   const graphe = win?.AscCommonExcel?.DependencyGraph?.prototype;
   const gestion = win?.Asc?.editor?.wbModel?.aWorksheets?.[0]?.dynamicArrayManager?.constructor?.prototype;
   if (!formule?._resizeDynamicArray || !formule._checkAndHandleDynamicArraySizeChange) return false;
-  if (!graphe?.calcTree || !gestion?.recalculateVolatileArrays) return false;
+  if (!formule._collapseDynamicArray) return false;
+  if (!graphe?.calcTree || !gestion?.recalculateVolatileArrays || !gestion.checkVm) return false;
   if (graphe[MARQUE]) return true;
   let changees: { feuille: string; plage: Plage }[] = [];
   const signaler = ({ ws }: any, plage?: Plage | null) => plage && ws && changees.push({ feuille: ws.getId(), plage });
+  /** Feuilles où une étendue a changé de taille : une annulation peut y laisser des cases d'une ancienne. */
+  const retaillees = new Set<string>();
 
   const poser = formule._resizeDynamicArray;
   formule._resizeDynamicArray = function (this: any, nouvelle: Plage, ancienne: Plage | null) {
-    if (ancienne && this.ws && this.parent) vider(this.ws, ancienne);
-    poser.call(this, nouvelle, ancienne);
+    if (ancienne && this.ws && this.parent) vider(this, ancienne);
+    if (this.ws) retaillees.add(this.ws.getId());
+    poser.call(this, nouvelle, ancienne && premiereCase(win, this));
     signaler(this, nouvelle);
+    signaler(this, ancienne);
+  };
+
+  const refermer = formule._collapseDynamicArray;
+  formule._collapseDynamicArray = function (this: any, ancienne: Plage | null) {
+    if (ancienne && this.ws && this.parent) vider(this, ancienne, true);
+    refermer.call(this, null);
     signaler(this, ancienne);
   };
 
@@ -64,6 +80,20 @@ export function installerRecalculEtendues(win: any): boolean {
     return marquer.call(this, marque);
   };
 
+  // Marquée, elle vide ses anciennes cases sans regarder ce qu'elles portent : on ne lui laisse que la première.
+  const constater = gestion.checkVm;
+  gestion.checkVm = function (this: any, saisie: any, voulue: Plage | null) {
+    const ancienne = saisie?.getDynamicRef();
+    if (!ancienne || !voulue || saisie.getVm() != null) return constater.call(this, saisie, voulue);
+    vider(saisie, ancienne, true);
+    saisie.getDynamicRef = () => premiereCase(win, saisie);
+    try {
+      return constater.call(this, saisie, voulue);
+    } finally {
+      delete saisie.getDynamicRef;
+    }
+  };
+
   const etendueSaisie = gestion.getDynamicRangeByFormula;
   gestion.getDynamicRangeByFormula = function (this: any, saisie: any, ...reste: unknown[]) {
     const etendue = etendueSaisie.call(this, saisie, ...reste);
@@ -85,6 +115,14 @@ export function installerRecalculEtendues(win: any): boolean {
     }
   };
 
+  // Dans une feuille où aucune n'a été saisie, une formule arrivée d'une autre feuille n'est pas comptée : la retirer
+  // échouait, et le geste avec elle.
+  const decompter = gestion.deleteDynamicFormula;
+  gestion.deleteDynamicFormula = function (this: any, ...args: unknown[]) {
+    this.allFormulasCountMap ??= {};
+    return decompter.apply(this, args);
+  };
+
   // Les formules dynamiques partagent une description dans le classeur, retirée quand le moteur n'en compte plus aucune.
   // Il se trompe dans ce compte pendant une annulation. Gardée sans formule, elle ne change rien ; la suivante la reprend.
   win.AscCommonExcel.Workbook.prototype.checkRemoveMetadataByCmIndex = () => null;
@@ -95,6 +133,11 @@ export function installerRecalculEtendues(win: any): boolean {
     if (enCours || this.isLockRecal()) return calculer.apply(this, args);
     enCours = true;
     changees = [];
+    if (this.wb.bUndoChanges || this.wb.bRedoChanges)
+      for (const id of retaillees) {
+        const ws = this.wb.getWorksheetById(id);
+        for (const plage of ws ? viderOrphelines(ws, win.AscCommon) : []) this.addToChangedRange(id, plage);
+      }
     try {
       const resultat = calculer.apply(this, args);
       for (const genee of genees) {
@@ -142,28 +185,26 @@ function geneesParFeuille(calcul: any): Map<any, Record<string, any>> {
   return feuilles;
 }
 
-/**
- * Vide les cases que la formule remplissait, tant qu'elle porte encore leur étendue : le moteur le fait après l'avoir
- * changée, et une annulation rendait alors à chaque case une formule à elle, en erreur.
- */
-function vider(ws: any, { r1, r2, c1, c2 }: Plage): void {
-  for (let r = r1; r <= r2; r += 1)
-    for (let c = c1; c <= c2; c += 1) ws._getCell(r, c, (cellule: any) => cellule?.setValue(''));
-}
-
-/** La formule est-elle encore celle de sa case, dans une feuille du classeur ? Annuler ou rétablir en pose une neuve. */
-function estPosee(formule: any): boolean {
-  const { ws, parent } = formule;
-  if (!ws || !parent || ws.workbook.getWorksheetById(ws.getId()) !== ws) return false;
-  let posee = false;
-  ws._getCellNoEmpty(parent.nRow, parent.nCol, (cellule: any) => {
-    posee = cellule?.getFormulaParsed() === formule;
+/** Vide les cases qui portent une étendue que sa première case n'a plus, ou plus jusqu'à elles ; rend leurs places. */
+function viderOrphelines(ws: any, { gc_nMaxRow0, gc_nMaxCol0 }: any): any[] {
+  const suites: { ligne: number; colonne: number; formule: any; ref: any }[] = [];
+  ws.getRange3(0, 0, gc_nMaxRow0, gc_nMaxCol0)._foreachNoEmpty((cellule: any) => {
+    const formule = cellule.getFormulaParsed?.();
+    const ref = formule?.getArrayFormulaRef?.();
+    const { nRow: ligne, nCol: colonne } = cellule;
+    if (ref && (ref.r1 !== ligne || ref.c1 !== colonne)) suites.push({ ligne, colonne, formule, ref });
   });
-  return posee;
-}
-
-function aRecalculer({ ws, parent }: any): void {
-  ws._getCellNoEmpty(parent.nRow, parent.nCol, (cellule: any) => cellule?.setIsDirty(true));
+  return suites.flatMap(({ ligne, colonne, formule, ref }) => {
+    let tenue = false;
+    ws._getCellNoEmpty(ref.r1, ref.c1, (premiere: any) => {
+      const tete = premiere?.getFormulaParsed?.();
+      const couvre = tete?.getArrayFormulaRef?.()?.contains(colonne, ligne);
+      tenue = Boolean(couvre) && tete.getFormula() === formule.getFormula();
+    });
+    if (tenue) return [];
+    ws._getCell(ligne, colonne, (cellule: any) => cellule.setValue(''));
+    return [ws.getRange3(ligne, colonne, ligne, colonne).bbox];
+  });
 }
 
 /** Étendue que demande le résultat d'une formule, à partir de sa case. */

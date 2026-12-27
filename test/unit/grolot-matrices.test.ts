@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { casesRemplies, lireEtendue, matricielles, plageDe, rempliesParLeurFormule } from '../../lib/grolot/matrices';
+import {
+  casesDejaRemplies,
+  casesRemplies,
+  lireEtendue,
+  matricielles,
+  plageDe,
+  rempliesParLeurFormule,
+} from '../../lib/grolot/matrices';
 
 const win = {
   Asc: { c_oAscError: { ID: { FrmlWrongFunctionName: 1, FrmlParenthesesCorrectCount: 2 } } },
@@ -114,5 +121,53 @@ describe('formules matricielles', () => {
     expect(etendue([ecriture(f, '4x1', 0, 1)], { '1:1': f, '2:1': '999' })).toEqual(['2x1']);
     expect(etendue([ecriture(f, '2x3', 0, 1)], { '0:3': '=B1' })).toEqual(['2x2']);
     expect(etendue([ecriture(f, '4x1d', 0, 1)], { '1:1': '999' })).toEqual(['4x1d']);
+  });
+
+  describe('cases déjà remplies par leur formule', () => {
+    const f = '=_xlfn.SEQUENCE(3)';
+    /** Feuille où une formule de trois lignes tient en B1, étendue ou gênée par une case occupée. */
+    const ecran = ({ genee = false, quittee = false } = {}) => {
+      const ref = { r1: 0, c1: 1, r2: genee ? 0 : 2, c2: 1 };
+      const formule: any = {
+        parent: { nRow: 0, nCol: 1 },
+        getFormula: () => '_xlfn.SEQUENCE(3)',
+        getArrayFormulaRef: () => ref,
+        getCm: () => 1,
+      };
+      const ws: any = {
+        workbook: { dependencyFormulas: { getVolatileArrays: () => (genee ? { g: formule } : {}) } },
+        dynamicArrayManager: { getDynamicRangeByFormula: () => ({ r1: 0, c1: 1, r2: 2, c2: 1 }) },
+        getRange3: (nRow: number, nCol: number) => ({
+          getFormula: () => '_xlfn.SEQUENCE(3)',
+          _foreachNoEmpty: (voir: (cellule: any) => void) => {
+            if (nCol === 1 && nRow <= ref.r2 && !quittee) voir({ nRow, nCol, getFormulaParsed: () => formule });
+          },
+        }),
+      };
+      formule.ws = ws;
+      return ws;
+    };
+    const moteur = { ...win, AscCommonExcel: { ...win.AscCommonExcel, CCellWithFormula: class {} } };
+    const deja = (ws: unknown, ecritures: ReturnType<typeof ecriture>[], enAttente: typeof ecritures = []) => [
+      ...casesDejaRemplies(moteur, ws, ecritures, enAttente),
+    ];
+    const suite = ecriture(f, undefined, 1, 1);
+
+    it('à l’écran, sauf si cette demande récrit la première', () => {
+      expect(deja(ecran(), [suite, ecriture(f, undefined, 0, 1)])).toEqual([]);
+      expect(deja(ecran(), [suite])).toEqual(['1:1']);
+      expect(deja(ecran(), [ecriture('=A1', undefined, 1, 1), ecriture(f, '3x1d', 2, 1)])).toEqual([]);
+    });
+
+    it('par une formule encore à poser', () => {
+      expect(deja(ecran({ quittee: true }), [suite], [ecriture(f, '3x1d', 0, 1)])).toEqual(['1:1']);
+      expect(deja(ecran({ quittee: true }), [suite])).toEqual([]);
+    });
+
+    it('par une formule gênée, qui s’étendra dès qu’elle le pourra', () => {
+      expect(deja(ecran({ genee: true }), [suite, ecriture(f, undefined, 3, 1)])).toEqual(['1:1']);
+      expect(deja(ecran({ genee: true, quittee: true }), [suite])).toEqual([]);
+      expect(deja(ecran({ genee: true }), [suite, ecriture(undefined, undefined, 0, 1)])).toEqual([]);
+    });
   });
 });

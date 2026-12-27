@@ -140,3 +140,21 @@ export function rendreNeuves(win: any, ws: any, axe: Axe, plage: Plage): void {
   const [debut, fin] = axe === 'lignes' ? [plage.r1, plage.r2] : [plage.c1, plage.c2];
   for (let position = debut; position <= fin; position += 1) poserNiveau(ws, axe, position, 0);
 }
+
+/** Ce que Grolot garde d'une ligne ou d'une colonne : sa taille (0 : celle d'origine), son masquage et son niveau de plan. */
+export type Taille = { taille: number; masquee: boolean; niveau: number };
+
+export function lireTaille(ws: any, axe: Axe, rang: number): Taille {
+  if (axe === 'lignes')
+    return { taille: hauteurLigne(ws, rang), masquee: Boolean(ws.getRowHidden(rang)), niveau: niveauLigne(ws, rang) };
+  return { taille: largeurColonne(ws, rang), masquee: Boolean(ws.getColHidden(rang)), niveau: niveauColonne(ws, rang) };
+}
+
+/** Rend à une ligne ou à une colonne la taille `voulue` ; ce qu'elle a déjà (`montree`) n'est pas touché. */
+export function poserLaTaille(win: any, ws: any, axe: Axe, rang: number, voulue: Taille, montree: Taille): void {
+  const sheet = win.AscBuilder.Cell.Api.GetSheet(ws.getName());
+  const taille = voulue.taille === montree.taille ? undefined : voulue.taille || null;
+  const masquee = voulue.masquee === montree.masquee ? undefined : voulue.masquee;
+  if (taille !== undefined || masquee !== undefined) poserTaille(win, sheet, axe, rang, taille, masquee);
+  poserNiveau(ws, axe, rang, voulue.niveau);
+}

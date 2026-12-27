@@ -9,15 +9,34 @@ import type { Ombre, Operation } from './ombre';
  */
 export type Effet = 'sortir' | 'rester' | 'effacer';
 
+type Geste = { Items: { Class: unknown; SheetId: unknown }[] };
+
 /** Gestes à défaire et à refaire, relevés avant une écriture de Grolot. */
 export class Annulation {
   /** Gestes faits ou défaits avant l'écriture, tels que le moteur les garde. */
-  readonly points: readonly { Items: { Class: unknown }[] }[];
+  points: readonly Geste[];
   private index: number;
 
   constructor(private historique: any) {
     this.points = [...historique.Points];
     this.index = historique.Index;
+  }
+
+  /** Un de ces gestes change-t-il, dans une de ces feuilles ou dans le classeur, autre chose que des cases ? */
+  concernent(win: any, feuilles: ReadonlySet<string>): boolean {
+    if (!feuilles.size) return false;
+    return this.points.some(({ Items }) =>
+      Items.some(
+        ({ Class, SheetId }) =>
+          Class !== win.AscCommonExcel.g_oUndoRedoCell && (SheetId == null || feuilles.has(String(SheetId))),
+      ),
+    );
+  }
+
+  /** Retire des gestes devenus sans effet : « Annuler » passe au précédent. */
+  oublier(vides: ReadonlySet<object>): void {
+    this.index -= this.points.slice(0, this.index + 1).filter((geste) => vides.has(geste)).length;
+    this.points = this.points.filter((geste) => !vides.has(geste));
   }
 
   terminer(effet: Effet): void {
@@ -31,6 +50,18 @@ export class Annulation {
     // Le fichier a changé, même sans geste à défaire.
     historique.ForceSave = true;
   }
+}
+
+/**
+ * Un geste ne peut plus être défait, ou refait : il sort de la pile avec ceux qu'il cache. Ceux de l'autre sens partent de
+ * l'état présent et restent.
+ */
+export function renoncer(historique: any, annuler: boolean): void {
+  const { Points: gestes, Index: rang } = historique;
+  historique.Points = annuler ? gestes.slice(rang + 1) : gestes.slice(0, rang + 1);
+  if (annuler) historique.Index = -1;
+  historique.ForceSave = true;
+  historique._sendCanUndoRedo();
 }
 
 /**
@@ -67,8 +98,14 @@ export function effetDunDeplacement(operations: Operation[], ombre: Ombre): Effe
   return 'rester';
 }
 
-const DISPOSITION = ['hauteur', 'largeur', 'masquee', 'o', 'fusions', 'volets', 'validations'];
+const DISPOSITION = ['masquee', 'fusions', 'volets', 'validations'];
 
-/** Change-t-elle autre chose que des cases : tailles, masquages, niveaux, fusions, volets ou listes ? */
-export const changeLaDisposition = (operation: Operation): boolean =>
-  /^(ligne|colonne|feuille)\.modifier$/.test(operation.op) && DISPOSITION.some((cle) => cle in operation);
+/** Feuilles de l'éditeur dont ces opérations changent les fusions, les volets, les listes ou le masquage. */
+export const feuillesDisposees = (operations: Operation[], ombre: Ombre): Set<string> =>
+  new Set(
+    operations.flatMap((operation) =>
+      operation.op === 'feuille.modifier' && DISPOSITION.some((cle) => cle in operation)
+        ? (ombre.parId(operation.feuille)?.wsId ?? [])
+        : [],
+    ),
+  );

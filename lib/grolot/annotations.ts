@@ -18,11 +18,17 @@ export function nommerUtilisateur(win: any): void {
   win?.AscCommon?.UserInfoParser?.setCurrentName?.(AUTEUR_EN_COURS);
 }
 
+/** Une note de la feuille, et non un fil de commentaires de Grolot. */
+const estNote = (note: any): boolean => Boolean(note) && !note.bDocument && !note.oParent && !filDe(note);
+
+const notesDe = (ws: any, ligne: number, colonne: number): any[] =>
+  (ws.aComments ?? []).filter((note: any) => estNote(note) && note.nRow === ligne && note.nCol === colonne);
+
 /** Notes de la feuille par position `ligne:colonne`. */
 export function lireNotes(ws: any): Map<string, string> {
   const notes = new Map<string, string>();
   for (const note of ws.aComments ?? []) {
-    if (!note || note.bDocument || note.oParent || filDe(note)) continue;
+    if (!estNote(note)) continue;
     const texte = note.asc_getText?.() ?? note.sText;
     if (typeof texte === 'string' && texte !== '') notes.set(cle(note.nRow, note.nCol), texte);
   }
@@ -51,12 +57,27 @@ export function lireLiens(ws: any): Map<string, string> {
   return liens;
 }
 
-/** Note d'une cellule remplacée par `texte` ; une chaîne vide la retire. */
+/**
+ * Note d'une cellule remplacée par `texte` ; une chaîne vide la retire. Une note déjà là change de texte sans être
+ * remplacée : Ctrl+Z retrouve par son identifiant celle que l'utilisateur a posée.
+ */
 export function poserNote(win: any, ws: any, ligne: number, colonne: number, texte: string): void {
   const commentateur = win.Asc.editor.wb?.getWorksheet?.(ws.getIndex())?.cellCommentator;
   if (!commentateur) return;
-  const actuelle = lireNotes(ws).get(cle(ligne, colonne)) ?? '';
-  if (actuelle === texte) return;
+  // « Rétablir » rend la sienne à côté de celle remise depuis : une seule reste.
+  const [posee, ...enTrop] = notesDe(ws, ligne, colonne);
+  if (!enTrop.length && (posee?.asc_getText() ?? '') === texte) return;
+  if (posee && texte) {
+    for (const autre of enTrop) {
+      // Rendue par « Rétablir » sans son emplacement, que l'éditeur lit pour la retirer.
+      autre.coords ??= posee.coords;
+      commentateur.removeComment(autre.asc_getId(), true);
+    }
+    const changee = posee.clone();
+    changee.asc_putText(texte);
+    commentateur.changeComment(posee.asc_getId(), changee, false, false, true);
+    return;
+  }
   commentateur.deleteCommentsRange(new win.Asc.Range(colonne, ligne, colonne, ligne));
   if (!texte) return;
   const note = new win.Asc.asc_CCommentData();

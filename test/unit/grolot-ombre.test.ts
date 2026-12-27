@@ -252,6 +252,56 @@ describe('Grolot shadow workbook', () => {
   });
 });
 
+describe('cases qu’une formule sur plusieurs cases remplit', () => {
+  const SUITE = '=SUITE(3)';
+  const suite = (v: string, m?: string): CelluleLue => ({ t: 'n', v, f: SUITE, ...(m ? { m } : {}) });
+  /** Ce qui part, par opération et par ligne : la formule, son étendue, ou le contenu de la case. */
+  const envoi = (avant: Record<string, CelluleLue>, apres: Record<string, CelluleLue>) => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(feuilleLue(avant, { lignes: 4, colonnes: 1 }));
+    return ombre
+      .ecarts(feuille, feuilleLue(apres, { lignes: 4, colonnes: 1 }))
+      .map(({ op, cellules }) => [
+        op,
+        (cellules as any[]).map(({ l, v, f, s, m }) => [feuille.lignes.indexOf(l), f ?? v, s?.mat || m || undefined]),
+      ]);
+  };
+
+  it('vides jusque-là, elles partent comme un résultat', () => {
+    expect(envoi({ '0:0': suite('1', '1x1d') }, { '0:0': suite('1', '2x1d'), '1:0': suite('2') })).toEqual([
+      [
+        'cellules.resultats',
+        [
+          [0, SUITE, '2x1d'],
+          [1, SUITE, undefined],
+        ],
+      ],
+    ]);
+  });
+
+  it('libérées d’une même formule à elles, elles partent vidées, puis comme un résultat', () => {
+    const avant = { '0:0': suite('#SPILL!', '1x1d'), '1:0': suite('1', '1x1'), '2:0': suite('1', '1x1d') };
+    const apres = { '0:0': suite('1', '3x1d'), '1:0': suite('2'), '2:0': suite('3') };
+    expect(envoi(avant, apres)).toEqual([
+      [
+        'cellules.ecrire',
+        [
+          [1, '', undefined],
+          [2, '', undefined],
+        ],
+      ],
+      [
+        'cellules.resultats',
+        [
+          [0, SUITE, '3x1d'],
+          [1, SUITE, undefined],
+          [2, SUITE, undefined],
+        ],
+      ],
+    ]);
+  });
+});
+
 describe('tailles et styles déjà connus', () => {
   it('une hauteur et une largeur changées partent une fois, puis leur retour à la taille d’origine', () => {
     const ombre = new Ombre();

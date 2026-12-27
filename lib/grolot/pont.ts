@@ -22,7 +22,7 @@
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, type Instantane } from './alignement';
-import { garderCeQuiSeRetablit } from './annulation';
+import { garderCeQuiSeRetablit, renoncer } from './annulation';
 import { appliquer } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
 import { cadre, ecarterCasesVides, EDITEUR_OCCUPE, feuilles, lireFeuille } from './editeur';
@@ -169,7 +169,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
 
   /** Défait ou refait un geste d'ici sans emporter ce qui a été reçu depuis ; l'emporterait-il, il ne se défait plus. */
   private rejouer(win: any, annuler: boolean, tous: boolean, jouer: () => unknown): unknown {
-    const { Points: gestes, Index: rang, Clear: effacer } = win.AscCommon.History;
+    const { Points: gestes, Index: rang } = win.AscCommon.History;
     const points = annuler ? gestes.slice(tous ? 0 : Math.max(rang, 0), rang + 1) : gestes.slice(rang + 1, rang + 2);
     // Une ligne ou une feuille tout juste rendue n'a pas encore ses identifiants : ce qui y a été reçu ne la suivrait pas.
     if (
@@ -179,10 +179,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       this.vider();
     const remettre = this.muet()
       ? () => {}
-      : this.recus.proteger(win, this.ombre.feuilles, this.structures, points, annuler);
+      : this.recus.proteger(win, this.ombre.feuilles, this.structures, points, annuler, (...recrite) =>
+          this.recritures.noter(...recrite),
+        );
     if (!remettre) {
-      effacer.call(win.AscCommon.History);
-      win.AscCommon.History.ForceSave = true;
+      renoncer(win.AscCommon.History, annuler);
       return false;
     }
     this.rejoues = points;
