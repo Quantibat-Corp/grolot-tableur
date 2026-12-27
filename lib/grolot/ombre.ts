@@ -481,11 +481,10 @@ export class Ombre {
     return ops;
   }
 
-  /** Lignes et colonnes en bout de feuille, nom, fusions, volets et listes. */
+  /** Lignes et colonnes en bout de feuille, fusions, volets et listes. */
   private ecartsDeFeuille(feuille: FeuilleOmbre, lue: FeuilleLue, ops: Operation[]): void {
     this.etendre(feuille, lue, ops);
     const modif: Operation = { op: 'feuille.modifier', feuille: feuille.id };
-    if (lue.nom !== feuille.nom) modif.nom = feuille.nom = lue.nom;
     if (lue.masquee !== feuille.masquee) modif.masquee = feuille.masquee = lue.masquee;
     const fusions = this.fusionsDb(feuille, lue);
     if (!memesFusions(fusions, feuille.fusions)) modif.fusions = feuille.fusions = fusions;

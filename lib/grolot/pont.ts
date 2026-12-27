@@ -28,6 +28,7 @@ import { identifiants, intervalles, type Contexte } from './contexte';
 import { Ecritures } from './ecritures';
 import type { CaseEditeur, LocalisationCases } from './fils-commentaires';
 import type { ClasseurImport } from './import-feuilles';
+import { nommerLesFeuillesCitees, renommages } from './noms';
 import { Ombre, type Operation, type Role, type Structure } from './ombre';
 import { chargerPolices } from './polices';
 
@@ -250,11 +251,17 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       if (feuille.wsId === this.depart) op.si_vide = true;
       ops.push(op);
     }
+    // Les noms, puis les feuilles ajoutées : les formules qui suivent les citent.
+    ops.push(...renommages(this.ombre.feuilles, new Map(presentes.map((ws) => [String(ws.getId()), ws.getName()]))));
+    let place = ops.length;
     presentes.forEach((ws, index) => {
       const wsId = String(ws.getId());
       const feuille = this.ombre.parWs(wsId);
       if (!feuille) {
-        ops.push(...this.ombre.creer(lireFeuille(ws, win), index).ops);
+        const [creation, ...contenu] = this.ombre.creer(lireFeuille(ws, win), index).ops;
+        ops.splice(place, 0, creation);
+        place += 1;
+        ops.push(...contenu);
         return;
       }
       const saisie = this.toutSale || this.sales.has(wsId);
@@ -271,6 +278,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.sales.clear();
     this.ombre.recalculees.clear();
     this.toutSale = false;
+    nommerLesFeuillesCitees(ops, this.ombre.feuilles);
     if (ops.length) {
       this.envoyer('sheet:changes', { operations: ops });
       // Un renommage change le nom visé par le grisé.

@@ -406,6 +406,12 @@ Une valeur logique est enregistrée `VRAI` ou `FAUX`, et une erreur en anglais (
 l'éditeur. Quand le moteur change de version, l'API refait son jeu de référence (`calcul_du_tableur.json`, décision API du
 18 décembre 2026, point 26).
 
+Noms de feuilles (`lib/grolot/noms.ts`) : un envoi donne d'abord les renommages, dans un ordre où aucun nom n'est encore
+porté chez Grolot, puis les feuilles ajoutées, puis les cases. Une opération de cellules dont les formules citent des
+feuilles porte `noms`, du nom cité vers l'identifiant de la feuille : quand un autre poste a donné le même nom, l'écran
+garde le sien jusqu'à la réponse de Grolot, et la formule vise quand même la bonne feuille. L'API ne garde pas `noms`, et
+un résultat rendu avec un autre nom de feuille ne change pas la formule enregistrée.
+
 Listes de validation (`validations` de la feuille et de `feuille.modifier`) : `[{ l1, c1, l2, c2, valeurs }]`, plages
 en identifiants de lignes et de colonnes comme les fusions, comparées par leur sens (mêmes cases, mêmes valeurs dans
 le même ordre). Seules les listes sont lues et posées ; les autres validations du fichier restent en place. Une

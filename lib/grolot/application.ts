@@ -13,6 +13,7 @@ import { poserFusions, poserNiveau, poserTaille, poserVolets } from './dispositi
 import { cle, ecrireCellules, feuilles, type CelluleEcrite, type CelluleLue, type Ecriture } from './editeur';
 import { poserMatricielles } from './matrices';
 import { inserer, supprimer } from './mouvements';
+import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
 import type { Ombre, Operation, Role, Structure } from './ombre';
 import { OrdreEcran } from './ordre-ecran';
@@ -27,24 +28,20 @@ function suivreLien(feuille: FeuilleOmbre, ligne: string, op: Record<string, any
   else feuille.liees.delete(ligne);
 }
 
-/** Nom le plus long d'une feuille. */
-const NOM_MAX = 31;
-
 /**
  * Laisse `nom` à la feuille `id` venue de Grolot, où chaque nom est unique : une feuille nommée pareil ici n'a donc pas
  * encore ce nom chez Grolot. Elle prend le premier numéro libre, comme Grolot le fera en l'enregistrant.
  */
 function libererNom(builder: any, win: any, ombre: Ombre, nom: string, id: string): void {
-  const nommee = (cherche: string) => ombre.feuilles.find((f) => f.nom.toLowerCase() === cherche.toLowerCase());
+  const nommee = (cherche: string) => ombre.feuilles.find((f) => memeNom(f.nom, cherche));
   const autre = nommee(nom);
   if (!autre || autre.id === id) return;
-  for (let numero = 2; ; numero += 1) {
-    const suffixe = ` (${numero})`;
-    const libre = nom.slice(0, NOM_MAX - suffixe.length) + suffixe;
-    if (nommee(libre)) continue;
-    renommer(builder, win, autre, libre);
-    return;
-  }
+  renommer(
+    builder,
+    win,
+    autre,
+    nomNumerote(nom, (libre) => Boolean(nommee(libre))),
+  );
 }
 
 /** Renomme une feuille ; un nom refusé par l'éditeur arrête la demande. */
