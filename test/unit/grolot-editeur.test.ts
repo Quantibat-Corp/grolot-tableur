@@ -196,8 +196,10 @@ describe('formule anglaise posée dans un éditeur français', () => {
         ]);
         if (texte === '=PANNE') throw new Error('formule refusée');
       }
+      duplicate() {}
     }
     class Range {
+      setValue() {}
       promote(texte: string) {
         new Cell().setValue(texte, null, null);
         return 'recopiée';

@@ -17,7 +17,9 @@ import { CommandesTableur } from './grolot/commandes';
 import { installerAnnulationMatrices } from './grolot/annulation-matrices';
 import { installerControleBoucle } from './grolot/controle-boucle';
 import { installerEtenduesDeplacees } from './grolot/etendues-deplacees';
+import { installerEtenduesTraversees } from './grolot/etendues-traversees';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
+import { installerFormulesVolatiles } from './grolot/formules-volatiles';
 import { installerRecalculEtendues } from './grolot/recalcul-etendues';
 import { installerRecopieMatrices } from './grolot/recopie-matrices';
 import { installerSaisieEtendues } from './grolot/saisie-etendues';
@@ -380,9 +382,11 @@ export function initEmbedApi(): void {
     installerNomsCites(cadre());
     installerAnnulationMatrices(cadre());
     installerRecopieMatrices(cadre());
+    installerFormulesVolatiles(cadre());
     installerRecalculEtendues(cadre());
     installerSaisieEtendues(cadre());
     installerEtenduesDeplacees(cadre());
+    installerEtenduesTraversees(cadre());
     installerRecalculTableaux(cadre());
   });
 

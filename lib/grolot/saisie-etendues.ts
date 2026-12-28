@@ -1,6 +1,9 @@
-// Formule dynamique (FILTRE, SEQUENCE, `=A2:A4*2`) tapée sans la place de s'étendre, dans une case qu'une autre remplit. Le
-// moteur l'écrivait sur toutes les cases de l'autre, comme on modifie une étendue fixe : la première formule était perdue,
-// et ses cases gardaient des copies de la nouvelle. Elle reste sur la case tapée, comme dans Excel.
+// Formule tapée dans une case qu'une formule dynamique (FILTRE, SEQUENCE, `=A2:A4*2`) remplit. Le moteur l'écrivait sur toutes
+// les cases de l'autre, comme on modifie une étendue fixe : la première formule était perdue, et chacune de ses cases gardait
+// la nouvelle, un total compté autant de fois. Elle reste sur la case tapée, comme dans Excel.
+//
+// - Dynamique elle aussi, sans la place de s'étendre.
+// - Validée par Ctrl+Maj+Entrée.
 
 import type { Plage } from './disposition';
 
@@ -11,15 +14,39 @@ type Options = { range: Plage; beforeSpillRange?: Plage | null } | null | undefi
 /** Corrige la saisie du moteur chargé dans `win` ; sans effet si c'est déjà fait. */
 export function installerSaisieEtendues(win: any): boolean {
   const plages = win?.AscCommonExcel?.Range?.prototype;
-  if (!plages?.setValue) return false;
+  const vues = win?.AscCommonExcel?.WorksheetView?.prototype;
+  if (!plages?.setValue || !vues?._saveCellValueAfterEdit) return false;
   if (plages[MARQUE]) return true;
+  let matrice: Plage | null = null;
+  const valider = vues._saveCellValueAfterEdit;
+  vues._saveCellValueAfterEdit = function (this: any, ...args: any[]) {
+    const [{ bbox }, , touches] = args;
+    matrice =
+      touches?.ctrlKey && touches.shiftKey && bbox.isOneCell() && remplieParUneDynamique(this.model, bbox)
+        ? bbox
+        : null;
+    try {
+      return valider.apply(this, args);
+    } finally {
+      matrice = null;
+    }
+  };
   const ecrire = plages.setValue;
   plages.setValue = function (this: any, ...args: any[]) {
-    const { range: tapee, beforeSpillRange: voulue } = (args[5] as Options) ?? {};
-    if (!tapee || !voulue || this.bbox.isEqual(tapee)) return ecrire.apply(this, args);
+    const { range, beforeSpillRange } = (args[5] as Options) ?? {};
+    const tapee = args[3] && beforeSpillRange ? range : args[3] && matrice;
+    if (!tapee || this.bbox.isEqual(tapee)) return ecrire.apply(this, args);
     args[3] = tapee;
     return ecrire.apply(this.worksheet.getRange3(tapee.r1, tapee.c1, tapee.r2, tapee.c2), args);
   };
   plages[MARQUE] = true;
   return true;
+}
+
+function remplieParUneDynamique(ws: any, { r1, c1 }: Plage): boolean {
+  let dynamique = false;
+  ws._getCellNoEmpty(r1, c1, (cellule: any) => {
+    dynamique = (cellule?.getFormulaParsed()?.getCm() ?? null) !== null;
+  });
+  return dynamique;
 }

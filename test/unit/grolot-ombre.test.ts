@@ -137,7 +137,22 @@ describe('Grolot shadow workbook', () => {
     });
     expect(envoi({ t: 'n', v: '1' }, etendue)).toMatchObject({ s: { mat: '1x1d' }, r: 'forme' });
     expect(envoi(etendue, { t: 'n', v: '5' })).toEqual({ t: 'n', v: '5', s: {}, r: 'forme' });
-    expect(envoi(etendue, { ...etendue, n: 'vu' })).toEqual({ t: 'n', v: '1', f: etendue.f, n: 'vu', r: 'contenu' });
+    // Sans mise en forme à dire, elle part seule : Grolot l'oublierait avec l'ancienne écriture de la formule.
+    const seule = { t: 'n', v: '1', f: etendue.f, m: '1x1d', r: 'contenu' };
+    expect(envoi(etendue, { ...etendue, n: 'vu' })).toEqual({ ...seule, n: 'vu' });
+    for (const m of ['3x1', '3x1d'])
+      expect(envoi(formule('=B5:B7*2', { m, s: gras }), formule('=B6:B8*2', { m, s: gras }), 'inserer')).toEqual({
+        ...seule,
+        f: '=B6:B8*2',
+        m,
+      });
+    expect(envoi(formule('=B5:B7*2', { m: '3x1' }), formule('=B6:B8*2'), 'inserer')).toEqual({
+      t: 'n',
+      v: '1',
+      f: '=B6:B8*2',
+      s: {},
+      r: 'contenu',
+    });
     // Une note posée ne redit ni la mise en forme ni le lien.
     expect(envoi({ t: 'n', v: '1', s: gras, h: note.h }, { t: 'n', v: '1', s: gras, ...note })).toEqual({
       t: 'n',
@@ -302,6 +317,47 @@ describe('cases qu’une formule sur plusieurs cases remplit', () => {
   });
 });
 
+describe('étendue récrite, dont la même formule remplit les cases depuis une autre', () => {
+  const f = '=SEQUENCE(3)';
+  const n = (v: string, m?: string): CelluleLue => ({ t: 'n', v, f, ...(m ? { m } : {}) });
+  const colonne = (...cases: [ligne: number, cellule: CelluleLue][]) =>
+    feuilleLue(Object.fromEntries(cases.map(([l, cellule]) => [`${l}:0`, cellule])), { lignes: 5, colonnes: 1 });
+  /** Écarts par opération : pour chaque ligne envoyée, sa formule si elle est dite, puis sa valeur. */
+  const envoi = (avant: ReturnType<typeof colonne>, apres: ReturnType<typeof colonne>) => {
+    const ombre = new Ombre();
+    const { feuille } = ombre.creer(avant);
+    const ops = ombre.ecarts(feuille, apres);
+    return Object.fromEntries(
+      ops.map(({ op, cellules }) => [
+        op.replace('cellules.', ''),
+        Object.fromEntries(
+          cellules.map(({ l, f: formule, v }: any) => [feuille.lignes.indexOf(l), [formule ?? 'même formule', v]]),
+        ),
+      ]),
+    );
+  };
+
+  it('effacée : ses autres cases, que Grolot vide avec elle, repartent avec leur formule', () => {
+    const avant = colonne([0, n('#SPILL!', '1x1d')], [1, n('1', '3x1d')], [2, n('2')], [3, n('3')]);
+    const { ecrire, resultats } = envoi(avant, colonne([0, n('1', '3x1d')], [1, n('2')], [2, n('3')]));
+    expect(Object.keys(ecrire)).toEqual(['1']);
+    expect(resultats).toEqual({ 0: [f, '1'], 1: [f, '2'], 2: [f, '3'], 3: ['', ''] });
+  });
+
+  it('même quand leur valeur n’a pas changé', () => {
+    const egale = (m?: string): CelluleLue => ({ ...n('7', m), f: '=SEQUENCE(3,1,7,0)' });
+    const avant = colonne([0, egale('1x1d')], [1, egale('3x1d')], [2, egale()], [3, egale()]);
+    const { resultats } = envoi(avant, colonne([0, egale('3x1d')], [1, egale()], [2, egale()]));
+    expect(resultats[2]).toEqual(['=SEQUENCE(3,1,7,0)', '7']);
+  });
+
+  it('seulement recalculée, elle n’en redit que les valeurs', () => {
+    const avant = colonne([0, n('1', '3x1d')], [1, n('2')], [2, n('3')]);
+    const envoyes = envoi(avant, colonne([0, n('1', '3x1d')], [1, n('5')], [2, n('9')], [4, { t: 's', v: 'x' }]));
+    expect(envoyes.resultats).toEqual({ 1: ['même formule', '5'], 2: ['même formule', '9'] });
+  });
+});
+
 describe('tailles et styles déjà connus', () => {
   it('une hauteur et une largeur changées partent une fois, puis leur retour à la taille d’origine', () => {
     const ombre = new Ombre();
@@ -324,6 +380,11 @@ describe('tailles et styles déjà connus', () => {
       colonnes: [{ id: c }],
     });
     expect(ombre.ecarts(feuille, lue)).toEqual([]);
+  });
+
+  it('lit une étendue dite seule, sans mise en forme', () => {
+    const lue = depuisDb({ l: 'l', c: 'c', t: 'n', v: '1', f: '=A1:A3*2', m: '3x1d' });
+    expect(lue).toEqual({ t: 'n', v: '1', f: '=A1:A3*2', m: '3x1d' });
   });
 
   it('ignore une étendue sans formule', () => {

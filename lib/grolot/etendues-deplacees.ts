@@ -1,6 +1,7 @@
 // Couper, copier, coller, glisser autour d'une formule dynamique (FILTRE, SEQUENCE, `=A2:A4*2`), comme Google Sheets.
 //
-// - Couper sa première case laissait le reste de l'étendue à l'ancienne place, et rien autour de la nouvelle.
+// - Couper sa première case laissait le reste de l'étendue à l'ancienne place, et rien autour de la nouvelle. Glissée avec
+//   Ctrl, une copie de cette case ne s'étendait pas, et l'annuler vidait les autres cases de l'étendue d'origine.
 // - Une autre de ses cases, coupée, laissait un trou et partait avec la formule ; copiée, elle la posait autour de la case
 //   visée, sur ce qui était écrit au-dessus. Elle part avec sa seule valeur, et la formule garde ses cases.
 // - Des cases vides collées dans son étendue y laissaient un trou.
@@ -31,7 +32,7 @@ export function installerEtenduesDeplacees(win: any): boolean {
     };
     if (bUndoChanges || bRedoChanges || (ou === this && depart.isEqual(arrivee))) return partir();
     // Celles qui partent, celles qui restent, et celles qui n'ont de cases qu'à l'arrivée.
-    const partantes = copie ? [] : entamees(this, depart, true);
+    const partantes = entamees(this, depart, true);
     const restantes = entamees(this, depart, false);
     const couvertes = entamees(ou, arrivee, false).filter(
       ({ tete }) => ![...partantes, ...restantes].some((autre) => autre.tete === tete),
@@ -41,9 +42,18 @@ export function installerEtenduesDeplacees(win: any): boolean {
     History.Create_NewPoint();
     History.StartTransaction();
     try {
-      for (const { tete, etendue } of partantes) reduire(win, tete, etendue);
+      const reduites = partantes.map(({ tete, etendue }) => reduire(win, tete, etendue));
       const laissees = restantes.map((restante) => detacher(win, depart, restante));
       const fait = partir();
+      if (copie)
+        for (const tete of reduites) {
+          const { nRow, nCol } = tete.parent;
+          for (const [ws, r, c] of [
+            [this, nRow, nCol],
+            [ou, nRow + arrivee.r1 - depart.r1, nCol + arrivee.c1 - depart.c1],
+          ])
+            ws._getCellNoEmpty(r, c, (cellule: any) => cellule?.getFormulaParsed() && cellule.setIsDirty(true));
+        }
       for (const { tete, places } of laissees) {
         if (copie) for (const { r, c } of places) if (ou !== this || !arrivee.contains(c, r)) videLaCase(this, r, c);
         if (estPosee(tete)) aRecalculer(tete);

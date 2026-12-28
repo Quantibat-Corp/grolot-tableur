@@ -273,6 +273,18 @@ describe('installerEtenduesDeplacees', () => {
     expect([ws.colonne(1), ws.colonne(2)]).toEqual([' [un] [deux] [trois]    ', '    haut deux bas ']);
   });
 
+  it('copiée avec sa première case : l’original et la copie s’étendent chacun', () => {
+    for (const ailleurs of [false, true])
+      for (const [depart, arrivee] of [
+        [plage(1, 1), plage(5, 5, 2)],
+        [plage(1, 2), plage(5, 6, 2)],
+      ]) {
+        const [ws, voisine] = deplacer(depart, arrivee, { copie: true, ailleurs });
+        const copie = (ailleurs ? voisine : ws).colonne(2);
+        expect([ws.colonne(1), copie]).toEqual([' [un] [deux] [trois]    ', '     [un] [deux] [trois]']);
+      }
+  });
+
   it('vers une autre feuille : la formule entière, ou la valeur seule', () => {
     const [une, autre] = deplacer(plage(1, 3), plage(4, 6), { ailleurs: true });
     expect([une.colonne(1), autre.colonne(1)]).toEqual(['       ', '    [un] [deux] [trois] ']);

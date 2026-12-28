@@ -22,6 +22,15 @@ export function vider(formule: any, { r1, r2, c1, c2 }: Plage, gardee = false): 
     }
 }
 
+/** La formule remplit-elle encore toutes les cases de son étendue ? Le moteur en vide parfois sans changer celle-ci. */
+export function estEntiere(formule: any, { r1, r2, c1, c2 }: Plage): boolean {
+  let portees = 0;
+  formule.ws.getRange3(r1, c1, r2, c2)._foreachNoEmpty((cellule: any) => {
+    if (porte(cellule.getFormulaParsed(), formule)) portees += 1;
+  });
+  return portees === (r2 - r1 + 1) * (c2 - c1 + 1);
+}
+
 /** La case porte-t-elle cette formule ? Annuler en rend une copie à chacune des cases de l'étendue. */
 export function porte(posee: any, formule: any): boolean {
   if (!posee || posee === formule) return Boolean(posee);

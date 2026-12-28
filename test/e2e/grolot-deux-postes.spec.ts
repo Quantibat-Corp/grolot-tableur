@@ -25,6 +25,8 @@ const ecrire = (cases: Record<string, Record<string, unknown>>, feuille = 'a') =
   cellules: Object.entries(cases).map(([place, contenu]) => cellule(place, contenu, feuille)),
 });
 const SUITE = '=SEQUENCE(3)';
+const PAIRE = '=_xlfn.SEQUENCE(1,2)';
+const DOUBLES = '=A2:A5*2.5';
 /** Étendue sur une ligne, dont la taille se lit dans la feuille « B ». */
 const large = (feuille: string, mat?: string) => {
   const f = `=_xlfn.SEQUENCE(${feuille}!A1,${feuille}!A2)`;
@@ -222,12 +224,12 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
     'recopiée sur ses propres cases, puis défaite': [
       [1, 'tape', 'E6', SUITE],
       [1, 'recopie', 'E6:E8'],
-      { E6: '#SPILL!', E7: '1', E8: '1' },
+      { E6: '#SPILL!', E7: '#SPILL!', E8: '1', E10: '3' },
       [1, 'annule'],
       { E6: '1', E7: '2', E8: '3' },
       [2, 'gras', 'A1'],
       [1, 'rétablit'],
-      { E6: '#SPILL!', E7: '1', E8: '1' },
+      { E6: '#SPILL!', E7: '#SPILL!', E8: '1', E10: '3' },
     ],
     'gênée par la même, que l’autre efface': [
       [1, 'tape', 'E7', SUITE],
@@ -557,6 +559,130 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       { E3: '3', F4: '4', G5: '5' },
       [2, 'annule'],
       { E1: '1', E2: '', F2: '2', F3: '', G3: '3', G4: '' },
+    ],
+  },
+  'ETE-09 : étendue récrite, copiée ou libérée, puis une source change': {
+    'une ligne ajoutée au-dessus récrit sa formule': [
+      [1, 'tape', 'E3', '=A3:A5*1.5'],
+      [1, 'ajoute une ligne', 'A2'],
+      { E3: '', E4: '45', E6: '75' },
+    ],
+    'gênée, libérée puis effacée : la suivante prend sa place et se calcule': [
+      [1, 'tape', 'F3', 'texte'],
+      [1, 'tape', 'E3', '=SEQUENCE(1,3)'],
+      [1, 'efface', 'F3'],
+      [1, 'efface', 'E3'],
+      [1, 'tape', 'E1', '=SEQUENCE(4)'],
+      [1, 'tape', 'G1', '=E1:E3*2.5'],
+      { G1: '2.5', G2: '5', G3: '7.5' },
+      [1, 'tape', 'E3', '100'],
+      { E1: '#SPILL!', E2: '', E3: '100', G3: '250' },
+      [2, 'tape', 'A8', '1'],
+      { E1: '#SPILL!', G3: '250' },
+    ],
+    'collée, annulée puis rétablie, elle suit encore son résultat': [
+      [1, 'tape', 'H1', '3'],
+      [1, 'tape', 'E1', '=SEQUENCE($H$1)'],
+      [1, 'copie', 'E1:E3'],
+      [1, 'colle', 'G5'],
+      [1, 'annule'],
+      { G5: '', G7: '' },
+      [1, 'rétablit'],
+      { G5: '1', G7: '3' },
+      [2, 'tape', 'H1', '4'],
+      { E4: '4', G8: '4' },
+    ],
+    'une copie de sa première case glissée ailleurs': [
+      [1, 'tape', 'E1', '=SEQUENCE(3)'],
+      [1, 'glisse une copie', 'E1', 'G5'],
+      { E1: '1', E3: '3', G5: '1', G7: '3' },
+      [1, 'annule'],
+      { E1: '1', E3: '3', G5: '', G7: '' },
+    ],
+    'recopiée vers le bas : chaque copie s’étend si elle le peut': [
+      [1, 'tape', 'F1', '=SEQUENCE(2,2)'],
+      [1, 'recopie', 'F1:G3'],
+      { F1: '#SPILL!', F2: '#SPILL!', F3: '1', G3: '2', F4: '3', G4: '4' },
+      [1, 'annule'],
+      { F1: '1', G1: '2', F2: '3', G2: '4', F3: '', G4: '' },
+    ],
+  },
+  'ETE-10 : étendues tapées au même moment, reçues ensemble': {
+    'la formule d’ici reprend sa place sur celle d’ailleurs': [
+      [1, 'tape', 'D8', '=SEQUENCE(1,2)'],
+      {
+        recue: [
+          ecrire({
+            E7: { v: '50', f: DOUBLES, s: { mat: '4x1d' } },
+            E8: { f: DOUBLES },
+            E9: { f: DOUBLES },
+            E10: { f: DOUBLES },
+          }),
+          ecrire({ D8: { v: '1', f: PAIRE, s: { mat: '1x2d' } }, E8: { v: '2', f: PAIRE } }),
+        ],
+      },
+      { D8: '1', E7: '#SPILL!', E8: '2', E9: '', E10: '' },
+      [1, 'efface', 'D8'],
+      { D8: '', E7: '50', E8: '75', E9: '100', E10: '125' },
+    ],
+    'celle d’ailleurs reste sur celle d’ici': [
+      [1, 'tape', 'E7', '=A2:A5*2.5'],
+      {
+        recue: [
+          ecrire({ D8: { v: '1', f: PAIRE, s: { mat: '1x2d' } }, E8: { v: '2', f: PAIRE } }),
+          ecrire({
+            E7: { v: '50', f: DOUBLES, s: { mat: '4x1d' } },
+            E8: { v: '75', f: DOUBLES },
+            E9: { v: '100', f: DOUBLES },
+            E10: { v: '125', f: DOUBLES },
+          }),
+        ],
+      },
+      { D8: '#SPILL!', E7: '50', E8: '75', E9: '100', E10: '125' },
+      [2, 'tape', 'A3', '0'],
+      { D8: '#SPILL!', E7: '50', E8: '0' },
+    ],
+  },
+  'ETE-11 : ligne ou colonne au milieu d’une étendue': {
+    'une ligne ajoutée, annulée puis rétablie': [
+      [1, 'tape', 'E1', '=A1:A4*2'],
+      [1, 'ajoute une ligne', 'A3'],
+      { E1: '20', E3: '0', E4: '60', E5: '80' },
+      [1, 'annule'],
+      { E3: '60', E4: '80', E5: '' },
+      [1, 'rétablit'],
+      { E3: '0', E5: '80' },
+      [2, 'tape', 'A3', '7'],
+      { E3: '14', E5: '80' },
+    ],
+    'une ligne retirée, puis la première': [
+      [1, 'tape', 'E1', '=A1:A4*2'],
+      [1, 'retire la ligne', 'A2'],
+      { E1: '20', E2: '60', E3: '80', E4: '' },
+      [2, 'retire la ligne', 'A1'],
+      { E1: '', E2: '' },
+      [2, 'annule'],
+      { E1: '20', E2: '60', E3: '80', E4: '' },
+    ],
+    'une colonne ajoutée puis annulée': [
+      [1, 'tape', 'E1', '=SEQUENCE(1,3)'],
+      [1, 'ajoute une colonne', 'F1'],
+      { E1: '1', F1: '2', G1: '3', H1: '' },
+      [1, 'annule'],
+      { E1: '1', F1: '2', G1: '3', H1: '' },
+    ],
+    'une étendue fixe refuse la ligne, comme dans Excel': [
+      [1, 'tape en matrice', 'E1:E3', '=A1:A3*2'],
+      [1, 'ajoute une ligne', 'A2'],
+      { A2: '20', E1: '20', E2: '40', E3: '60', E4: '' },
+    ],
+    'une somme validée en matrice reste sur sa case': [
+      [1, 'tape', 'E1', '=SEQUENCE(3)'],
+      [1, 'tape en matrice', 'E1', '=SUM(A1:A3*2)'],
+      { E1: '120', E2: '', E3: '' },
+      [1, 'annule'],
+      [2, 'tape en matrice', 'E2', '=SUM(A1:A3*2)'],
+      { E1: '#SPILL!', E2: '120', E3: '' },
     ],
   },
 };

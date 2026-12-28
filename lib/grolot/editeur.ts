@@ -6,6 +6,8 @@ import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { poserFormule, recalculer } from './formules';
 import {
   casesDejaRemplies,
+  cederLaPlace,
+  deloger,
   lireEtendue,
   matricielles,
   rempliesParLeurFormule,
@@ -418,9 +420,16 @@ export function ecrireCellules(
   const aPoser = matricielles(win, ws, ecritures, differees);
   for (const { ligne, colonne } of aPoser) differees.add(cle(ligne, colonne));
   const remplie = rempliesParLeurFormule(aPoser);
+  const ecrites = new Set([...ecritures, ...enAttente].map(({ ligne, colonne }) => cle(ligne, colonne)));
+  const reservee = (ecriture: Ecriture) => differees.has(cle(ecriture.ligne, ecriture.colonne)) || remplie(ecriture);
+  const delogees = deloger(ws, ecritures.filter(reservee));
   for (const ecriture of ecritures) {
     const { ligne, colonne, cellule } = ecriture;
-    ecrireCellule(win, sheet, ligne, colonne, cellule, differees.has(cle(ligne, colonne)) || remplie(ecriture));
+    ecrireCellule(win, sheet, ligne, colonne, cellule, reservee(ecriture));
   }
-  return aPoser;
+  const aReposer = delogees.filter(({ ligne, colonne }) => !ecrites.has(cle(ligne, colonne)));
+  return [
+    ...cederLaPlace(aPoser, ecritures),
+    ...aReposer.map((e) => ({ ...e, cellule: { t: 'n', v: '', ...e.cellule } as const })),
+  ];
 }

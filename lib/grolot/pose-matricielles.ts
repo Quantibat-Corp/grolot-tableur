@@ -2,7 +2,7 @@
 // a défait.
 
 import { cle, ecrireCellules, type Ecriture } from './editeur';
-import { avecEtendueGardee, poserMatricielles, rempliesParLeurFormule, rendreSimples } from './matrices';
+import { avecEtendueGardee, cederLaPlace, poserMatricielles, rempliesParLeurFormule, rendreSimples } from './matrices';
 
 /**
  * Formules matricielles d'une demande, posées une fois écrites les valeurs qui les suivent : à la fin, ou avant ce qui
@@ -19,13 +19,14 @@ export class Matricielles {
     const ws = win.Asc.editor.wbModel.getWorksheetById(wsId);
     const attente = this.restantes.get(wsId) ?? new Map<string, Ecriture>();
     this.restantes.set(wsId, attente);
-    const remplie = rempliesParLeurFormule(ecritures);
+    const remplie = rempliesParLeurFormule([...attente.values(), ...ecritures]);
     const suivies = ecritures.map((ecriture) => {
       const place = cle(ecriture.ligne, ecriture.colonne);
       const suivie = remplie(ecriture) ? ecriture : avecEtendueGardee(ws, ecriture, attente.get(place));
       attente.delete(place);
       return suivie;
     });
+    for (const [place, tete] of attente) attente.set(place, cederLaPlace([tete], suivies)[0]);
     rendreSimples(ws, suivies, remplie);
     for (const ecriture of ecrireCellules(win, ws, sheet, suivies, [...attente.values()]))
       attente.set(cle(ecriture.ligne, ecriture.colonne), ecriture);

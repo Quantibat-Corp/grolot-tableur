@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   casesDejaRemplies,
   casesRemplies,
+  cederLaPlace,
+  deloger,
   lireEtendue,
   matricielles,
   plageDe,
@@ -170,6 +172,59 @@ describe('formules matricielles', () => {
     expect(etendue([ecriture(f, '4x1', 0, 1)], { '1:1': f, '2:1': '999' })).toEqual(['2x1']);
     expect(etendue([ecriture(f, '2x3', 0, 1)], { '0:3': '=B1' })).toEqual(['2x2']);
     expect(etendue([ecriture(f, '4x1d', 0, 1)], { '1:1': '999' })).toEqual(['4x1d']);
+  });
+
+  describe('une étendue perd une case au profit d’une autre formule', () => {
+    const f = '=_xlfn.SEQUENCE(3)';
+    /** Feuille où une formule remplit B1:B3 ; `videes` garde les plages vidées. */
+    const ecran = (cm: number | null = 1) => {
+      const videes: string[] = [];
+      const ref = { r1: 0, c1: 1, r2: 2, c2: 1 };
+      const formule = { getFormula: () => f.slice(1), getArrayFormulaRef: () => ref, getCm: () => cm };
+      const ws = {
+        getRange3: (r1: number, c1: number, r2: number, c2: number) => ({
+          cleanText: () => videes.push(`${r1}:${c1} ${r2}:${c2}`),
+          _foreachNoEmpty: (voir: (cellule: any) => void) => {
+            for (let nRow = Math.max(r1, 0); nRow <= Math.min(r2, 2); nRow += 1)
+              if (c1 <= 1 && 1 <= c2) voir({ nRow, nCol: 1, getFormulaParsed: () => formule });
+          },
+        }),
+      };
+      return { ws, videes };
+    };
+
+    it('à l’écran : vidée, puis à reposer sur sa seule case', () => {
+      const { ws, videes } = ecran();
+      const prises = [ecriture('=A1:A3', undefined, 1, 1), ecriture('=A1:A3', undefined, 2, 1)];
+      expect(deloger(ws, prises)).toEqual([{ ligne: 0, colonne: 1, cellule: { f, m: '1x1d' } }]);
+      expect(new Set(videes)).toEqual(new Set(['0:1 2:1']));
+    });
+
+    it.each([
+      ['récrite dans sa première case', 1, ecriture('=A1:A3', undefined, 0, 1)],
+      ['la même formule', 1, ecriture('=SEQUENCE(3)', undefined, 1, 1)],
+      ['une étendue fixe', null, ecriture('=A1:A3', undefined, 1, 1)],
+      ['une case hors de l’étendue', 1, ecriture('=A1:A3', undefined, 3, 1)],
+    ])('%s : rien à reposer', (_titre, cm, prise) => {
+      const { ws, videes } = ecran(cm);
+      expect([deloger(ws, [prise]), videes]).toEqual([[], []]);
+    });
+
+    it('dans la même demande : dite sur sa seule case, l’autre passe avant elle', () => {
+      const tete = ecriture(f, '3x1d', 0, 1);
+      const etendue = (...autres: ReturnType<typeof ecriture>[]) => cederLaPlace([tete], autres)[0].cellule.m;
+      const valeur = { ligne: 2, colonne: 1, cellule: { t: 'n' as const, v: '7', f: undefined, m: undefined } };
+      const loin = Array.from({ length: 9 }, (_, rang) => ecriture('=A1', undefined, rang, 5));
+      for (const reste of [[], loin]) {
+        expect(etendue(ecriture('=A1:A3', undefined, 1, 1), ...reste)).toBe('1x1d');
+        expect(etendue(valeur, ...reste)).toBe('1x1d');
+        expect(etendue(ecriture('=SEQUENCE(3)', undefined, 1, 1), ...reste)).toBe('3x1d');
+        expect(etendue(ecriture(undefined, undefined, 1, 1), ...reste)).toBe('3x1d');
+        expect(etendue(ecriture('=A1', undefined, 3, 1), ...reste)).toBe('3x1d');
+      }
+      const fixe = ecriture(f, '3x1', 0, 1);
+      expect(cederLaPlace([fixe], [valeur])).toEqual([fixe]);
+    });
   });
 
   describe('cases déjà remplies par leur formule', () => {

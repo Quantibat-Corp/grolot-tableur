@@ -178,6 +178,7 @@ function moteur(resultats: number[], { libre = true } = {}) {
       delete this.genees[id];
       oubliees.push(id);
     }
+    endListeningVolatile() {}
     addToChangedRange(feuille: string, p: Range) {
       journal.push(`${feuille} ${p.r1}:${p.r2}`);
     }
@@ -251,6 +252,20 @@ describe('installerRecalculEtendues', () => {
     graphe.calcTree();
     expect([formule.vm, oubliees]).toEqual([null, ['g']]);
     expect(journal).toEqual(['calcul', 'à recalculer', 'calculée', 'f 1:1', 'calcul']);
+  });
+
+  it.each([
+    ['entière, elle garde son étendue', [], 3],
+    ['une case vidée pour une autre formule, elle repart de sa première', [2], 1],
+  ])('libérée : %s', (_cas, videes, fin) => {
+    const { win, graphe, formule, ws, etendre } = moteur([]);
+    installerRecalculEtendues(win);
+    etendre(3);
+    for (const ligne of videes) ws.cases.set(`${ligne}:1`, { valeur: '' });
+    formule.setVm(2);
+    graphe.addToVolatileArrays(formule);
+    graphe.calcTree();
+    expect([formule.vm, formule.ref]).toEqual([null, new Range(1, 1, 1, fin)]);
   });
 
   it('oublie une formule gênée que l’annulation a remplacée', () => {
@@ -339,9 +354,9 @@ describe('installerRecalculEtendues', () => {
       ['une case vidée', null],
     ])('%s : la formule reprend sa place ou dit qu’on la lui a prise', (_cas, posee) => {
       const { videes, journal, ws } = annuler(3, [[3, posee]]);
-      // Sa première case reste, à recalculer ; le texte aussi.
+      // Sa première case reste, calculée pendant l'annulation ; le texte aussi.
       expect(videes).toEqual(['2 sous 1:3']);
-      expect(journal).toEqual(['à recalculer', 'f 1:3', 'calcul']);
+      expect(journal).toEqual(['à recalculer', 'f 1:3', 'calcul', 'à recalculer', 'calculée']);
       expect(ws.cases.get('3:1')).toEqual(posee ?? undefined);
     });
 

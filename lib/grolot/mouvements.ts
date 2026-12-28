@@ -1,11 +1,11 @@
 // Lignes et colonnes insérées ou retirées par Grolot, avec ce que l'interface de l'éditeur fait suivre et que son API de
-// construction laisse en place : notes, listes de validation, cellules surveillées, images, volets figés et formules
-// matricielles traversées.
+// construction laisse en place : notes, listes de validation, cellules surveillées, images et volets figés. Les formules sur
+// plusieurs cases suivent d'elles-mêmes (``etendues-traversees``).
 
 import { lireVolets, poserVolets, voletsApres, type Axe, type Plage } from './disposition';
-import { traverser } from './matrices';
 
-function entieres(win: any, axe: Axe, position: number, nombre: number): Plage {
+/** Lignes ou colonnes entières. */
+export function entieres(win: any, axe: Axe, position: number, nombre: number): Plage {
   const fin = position + nombre - 1;
   const { gc_nMaxRow0: derniereLigne, gc_nMaxCol0: derniereColonne } = win.AscCommon;
   if (axe === 'lignes') return { r1: position, r2: fin, c1: 0, c2: derniereColonne };
@@ -35,9 +35,7 @@ export function inserer(win: any, ws: any, axe: Axe, position: number, nombre: n
   const plage = entieres(win, axe, position, nombre);
   const range = ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2);
   const volets = voletsApres(lireVolets(ws), axe, position, nombre, true);
-  const suite = traverser(win, ws, axe, plage, true);
   const inseree = axe === 'lignes' ? range.addCellsShiftBottom() : range.addCellsShiftRight();
-  suite(inseree);
   if (!inseree) return null;
   const { InsertRows, InsertColumns } = win.Asc.c_oAscInsertOptions;
   const option = axe === 'lignes' ? InsertRows : InsertColumns;
@@ -57,9 +55,7 @@ export function supprimer(win: any, ws: any, axe: Axe, position: number, nombre:
   const vue = vueUtile(win, ws);
   const avant = () => faireSuivre(win, ws, vue, false, option, plage);
   const volets = voletsApres(lireVolets(ws), axe, position, nombre, false);
-  const suite = traverser(win, ws, axe, plage, false);
   const retiree = axe === 'lignes' ? range.deleteCellsShiftUp(avant) : range.deleteCellsShiftLeft(avant);
-  suite(retiree);
   if (!retiree) return;
   images(win, vue, false, option, plage);
   poserVolets(win, ws, volets);

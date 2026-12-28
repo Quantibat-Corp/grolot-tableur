@@ -27,6 +27,8 @@ export type CelluleDb = {
   s?: StyleDb | null;
   n?: string | null;
   h?: string | null;
+  /** Étendue d'une formule dont la mise en forme n'est pas dite. */
+  m?: string;
   /** Part de la case que l'utilisateur n'a pas touchée. */
   r?: 'contenu' | 'forme';
 };
@@ -173,9 +175,9 @@ const VIDE: CelluleLue = { t: 's', v: '' };
 const NOM_INCONNU = '#NAME?';
 
 /** Cellule de Grolot au format du tableur : une clé absente le reste, `{}` ou `''` demandent un retrait. */
-export function depuisDb({ t, v, f, s, n, h }: CelluleDb): CelluleLue {
+export function depuisDb({ t, v, f, s, n, h, m }: CelluleDb): CelluleLue {
   const cellule: CelluleLue = { t: (t as TypeCellule) || 's', v: t === 'b' && v ? logique(v) : v || '' };
-  const { mat, ...style } = s ?? {};
+  const { mat = m, ...style } = s ?? {};
   if (f) cellule.f = f;
   if (f && mat) cellule.m = mat;
   if (s) cellule.s = style;
@@ -366,7 +368,8 @@ export class Ombre {
   /**
    * Case saisie, avec la part que l'utilisateur n'a pas touchée (`r`) : le contenu sous une mise en forme ou dans une
    * formule que l'éditeur a récrite, la mise en forme sous une saisie. Cette part cède, chez Grolot, à ce qu'un autre a
-   * écrit dans la case entre-temps. L'étendue d'une formule part avec elle, dans sa mise en forme.
+   * écrit dans la case entre-temps. L'étendue d'une formule part toujours avec elle : Grolot l'oublierait dès que l'éditeur
+   * récrit la formule (ligne ajoutée au-dessus des cases qu'elle lit).
    */
   private ecriture(
     feuille: FeuilleOmbre,
@@ -381,7 +384,10 @@ export class Ombre {
       return habillee && celluleEgale(sansContenu(precedente), sansContenu(cellule)) ? { ...db, r: 'forme' } : db;
     }
     // Ce qui n'a pas changé n'est pas redit : la note posée ici laisse le fond qu'un autre vient de donner à la case.
-    if ((cellule.m ?? '') === (precedente.m ?? '') && styleEgal(precedente.s, cellule.s)) delete db.s;
+    if ((cellule.m || !precedente.m) && styleEgal(precedente.s, cellule.s)) {
+      delete db.s;
+      if (cellule.m) db.m = cellule.m;
+    }
     for (const cle of ['n', 'h'] as const) if ((precedente[cle] || '') === (cellule[cle] || '')) delete db[cle];
     return { ...db, r: 'contenu' };
   }
@@ -581,9 +587,8 @@ export class Ombre {
     const ecritures: CelluleDb[] = [];
     const resultats: ResultatDb[] = [];
     const vues = new Set<string>();
-    const { gagnee, perdue } = saisie
-      ? debordements(this.formules(feuille), lue.cellules)
-      : { gagnee: () => true, perdue: () => true };
+    const tetes = saisie ? this.formules(feuille) : [];
+    const { gagnee, perdue } = saisie ? debordements(tetes, lue.cellules) : { gagnee: () => true, perdue: () => true };
     for (const [position, cellule] of lue.cellules) {
       const [r, c] = position.split(':').map(Number);
       const [ligne, colonne] = [feuille.lignes[r], feuille.colonnes[c]];
@@ -636,12 +641,35 @@ export class Ombre {
       if (saisie && !recalculee) ecritures.push(this.ecriture(feuille, l, c, VIDE, precedente));
       else resultats.push(resultatDb(l, c, VIDE));
     }
+    const reprises = ecritures.length ? this.reprises(feuille, tetes, ecritures) : new Map<string, ResultatDb>();
+    const recalcules = [...resultats.filter(({ l, c }) => !reprises.has(ident(l, c))), ...reprises.values()];
     for (const [op, cellules] of [
       ['cellules.ecrire', ecritures],
-      ['cellules.resultats', resultats],
+      ['cellules.resultats', recalcules],
     ] as const)
       for (let debut = 0; debut < cellules.length; debut += MAX_CELLULES)
         ops.push({ op, feuille: feuille.id, cellules: cellules.slice(debut, debut + MAX_CELLULES) });
+  }
+
+  /**
+   * Cases d'une formule récrite que la même formule remplit maintenant depuis une autre case. Grolot les vide avec la
+   * première : leur seule valeur, ou rien quand elle n'a pas changé, les y laisserait vides.
+   */
+  private reprises(feuille: FeuilleOmbre, tetes: Tete[], ecritures: CelluleDb[]): Map<string, ResultatDb> {
+    const ecrites = new Set(ecritures.map(({ l, c }) => ident(l, c)));
+    const reprises = new Map<string, ResultatDb>();
+    for (const { ligne, colonne, cellule } of tetes) {
+      const id = ident(feuille.lignes[ligne], feuille.colonnes[colonne]);
+      const ecrite = feuille.cellules.get(id);
+      if (!deborde(cellule) || !ecrites.has(id) || (ecrite?.m && memeFormule(ecrite.f ?? '', cellule.f))) continue;
+      const { r1, c1, r2, c2 } = plageDe(cellule.m, ligne, colonne);
+      for (const l of feuille.lignes.slice(r1, r2 + 1))
+        for (const c of feuille.colonnes.slice(c1, c2 + 1)) {
+          const remplie = feuille.cellules.get(ident(l, c));
+          if (remplie?.f && !ecrites.has(ident(l, c))) reprises.set(ident(l, c), resultatDb(l, c, remplie));
+        }
+    }
+    return reprises;
   }
 
   /** Formules de la copie qui ont une étendue, à leur place. */

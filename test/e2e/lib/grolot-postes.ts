@@ -27,14 +27,18 @@ export type Photo = { nom: string; cases: Record<string, string> };
 const VIDE: Case = { t: 's', v: '', s: {}, n: '', h: '' };
 const adresse = (ligne: number, colonne: number) => String.fromCharCode(65 + colonne) + (ligne + 1);
 
-/** Même écriture pour la base et pour l'éditeur : préfixes d'Excel, apostrophes et derniers chiffres mis à part. */
+/**
+ * Même écriture pour la base et pour l'éditeur : préfixes d'Excel, apostrophes et derniers chiffres mis à part. Une formule
+ * sur plusieurs cases dit son étendue : perdue par la base, elle ne se verrait qu'au prochain calcul d'un classeur rouvert.
+ */
 function montrer({ f, v, n, s }: { f?: string; v: string; n?: string; s?: Record<string, unknown> }): string {
   const nombre = /^-?\d+(\.\d+)?(e[+-]\d+)?$/i.test(v) ? String(Math.round(Number(v) * 1e6) / 1e6) : v;
   const formule = f
     ?.replace(/^=/, '')
     .replace(/_xlfn\.(_xlws\.)?/gi, '')
     .replace(/'([^']+)'!/g, '$1!');
-  const contenu = formule ? `=${formule.toUpperCase()}→${nombre}` : nombre;
+  const etendue = s?.mat && !/^1x1d?$/.test(String(s.mat)) ? ` {${s.mat}}` : '';
+  const contenu = formule ? `=${formule.toUpperCase()}${etendue}→${nombre}` : nombre;
   return [contenu, s?.b ? 'gras' : '', n ? `note ${n}` : ''].filter(Boolean).join(' ');
 }
 
@@ -67,8 +71,9 @@ export class Base {
     }));
   }
 
-  appliquer(operations: Operation[]): void {
-    for (const operation of operations) this.appliquerUne(operation);
+  /** Enregistre ces opérations, et les rend telles que l'API les donne aux autres postes. */
+  appliquer(operations: Operation[]): Operation[] {
+    return operations.map((operation) => this.appliquerUne(operation) ?? operation);
   }
 
   /** Les feuilles telles que Grolot les rend à la réouverture. */
@@ -96,7 +101,7 @@ export class Base {
     });
   }
 
-  private appliquerUne({ op, ...operation }: Operation): void {
+  private appliquerUne({ op, ...operation }: Operation): Operation | void {
     if (op === 'feuille.creer') {
       const { id, nom, position = this.feuilles.length } = operation;
       this.feuilles.splice(position, 0, { id, nom, lignes: [], colonnes: [], cases: new Map() });
@@ -108,11 +113,11 @@ export class Base {
     if (!feuille) throw new Error(`${op} : feuille ${operation.feuille} inconnue de la base`);
     if (op === 'feuille.supprimer') this.feuilles = this.feuilles.filter((autre) => autre !== feuille);
     else if (op === 'feuille.modifier') this.modifier(feuille, operation);
-    else if (op === 'cellules.ecrire' || op === 'cellules.resultats')
+    else if (op === 'cellules.ecrire') return { op, ...operation, cellules: ecrire(feuille, operation.cellules) };
+    else if (op === 'cellules.resultats')
       for (const { l, c, ...recue } of operation.cellules) {
         const cle = `${l}|${c}`;
-        const avant = feuille.cases.get(cle) ?? VIDE;
-        feuille.cases.set(cle, op === 'cellules.ecrire' ? ecrite(avant, recue) : calculee(avant, recue));
+        feuille.cases.set(cle, calculee(feuille.cases.get(cle) ?? VIDE, recue));
       }
     else {
       const [axe, geste] = op.split('.') as ['lignes' | 'colonnes', 'inserer' | 'supprimer'];
@@ -131,18 +136,67 @@ export class Base {
 
 const sansEtendue = ({ mat: _, ...style }: Case['s'] = {}): Case['s'] => style;
 
-/** Comme l'API (`style_ecrit`) : l'étendue suit la formule qu'elle décrit. */
-const ecrite = (avant: Case, { t, v, f, s, n, h }: any): Case => {
-  const garde = f && f === avant.f ? avant.s : sansEtendue(avant.s);
-  return {
-    t: t ?? avant.t,
-    v: v ?? '',
-    f: f || undefined,
-    s: s ? (f ? s : sansEtendue(s)) : garde,
-    n: n ?? avant.n,
-    h: h ?? avant.h,
-  };
+/**
+ * Comme l'API (`style_ecrit`) : l'étendue suit la formule qu'elle décrit, et une case `remplie` par une autre n'en a plus ;
+ * rien quand la case garde sa mise en forme.
+ */
+const styleEcrit = (avant: Case, { f, s, m }: any, remplie: boolean): Case['s'] | undefined => {
+  const style = m ? { ...(s ?? avant.s), mat: m } : s;
+  if (style) return f ? style : sansEtendue(style);
+  return avant.s.mat && (remplie || f !== avant.f) ? sansEtendue(avant.s) : undefined;
 };
+
+/** Cases que la même formule, écrite avec elles, remplit depuis une autre. */
+function remplieDepuisUneAutre({ lignes, colonnes }: FeuilleDeBase, cellules: any[]): (cellule: any) => boolean {
+  const etendue = ({ s, m }: any): string | undefined => m ?? s?.mat;
+  const place = ({ l, c }: any) => [lignes.indexOf(l), colonnes.indexOf(c)];
+  const tetes = cellules.filter((cellule) => cellule.f && etendue(cellule));
+  return (cellule) => {
+    const [ligne, colonne] = place(cellule);
+    return tetes.some((tete) => {
+      if (etendue(cellule) || tete.f !== cellule.f) return false;
+      const [hauteur, largeur] = etendue(tete)!.replace('d', '').split('x').map(Number);
+      const [bas, droite] = [ligne - place(tete)[0], colonne - place(tete)[1]];
+      return bas >= 0 && bas < hauteur && droite >= 0 && droite < largeur;
+    });
+  };
+}
+
+/** Comme l'API (`_cellules_ecrire`) : une formule remplacée vide ses autres cases, que les autres postes reçoivent aussi. */
+function ecrire(feuille: FeuilleDeBase, cellules: any[]): object[] {
+  const ecrites = new Set(cellules.map(({ l, c }) => `${l}|${c}`));
+  const videes: object[] = [];
+  const remplie = remplieDepuisUneAutre(feuille, cellules);
+  const acceptees = cellules.map(({ r: _, m, ...recue }) => {
+    const cle = `${recue.l}|${recue.c}`;
+    const avant = feuille.cases.get(cle) ?? VIDE;
+    const style = styleEcrit(avant, { ...recue, m }, remplie({ ...recue, m }));
+    const { t = avant.t, v = '', f, n = avant.n, h = avant.h } = recue;
+    feuille.cases.set(cle, { t, v, f: f || undefined, s: style ?? avant.s, n, h });
+    if (avant.s.mat && (f !== avant.f || remplie({ ...recue, m })))
+      for (const autre of remplies(feuille, cle, avant))
+        if (!ecrites.has(autre)) {
+          feuille.cases.set(autre, { ...feuille.cases.get(autre)!, t: 's', v: '', f: undefined });
+          const [l, c] = autre.split('|');
+          videes.push({ l, c, t: 's', v: '' });
+        }
+    return { ...recue, ...(style ? { s: style } : {}) };
+  });
+  return [...acceptees, ...videes];
+}
+
+/** Cases, hors la première, où cette formule est enregistrée. */
+function remplies({ lignes, colonnes, cases }: FeuilleDeBase, tete: string, { f, s }: Case): string[] {
+  const [l, c] = tete.split('|');
+  const [hauteur, largeur] = String(s.mat).replace('d', '').split('x').map(Number);
+  const [ligne, colonne] = [lignes.indexOf(l), colonnes.indexOf(c)];
+  return lignes.slice(ligne, ligne + hauteur).flatMap((autreLigne) =>
+    colonnes.slice(colonne, colonne + largeur).flatMap((autreColonne) => {
+      const autre = cases.get(`${autreLigne}|${autreColonne}`);
+      return autre?.f === f && !autre?.s.mat ? [`${autreLigne}|${autreColonne}`] : [];
+    }),
+  );
+}
 
 /** Comme l'API (`resultats.enregistrer`) : une valeur saisie reste, une formule arrive avec son étendue. */
 const calculee = (avant: Case, { t, v, f, m }: any): Case => {
@@ -171,11 +225,6 @@ export function ecarts(un: Photo[], autre: Photo[]): string[] {
     });
   });
 }
-
-const sansPartNonTouchee = (operation: Operation): Operation =>
-  operation.cellules
-    ? { ...operation, cellules: operation.cellules.map((cellule: object) => ({ ...cellule, r: undefined })) }
-    : operation;
 
 const plageDe = (texte: string) => {
   const [debut, fin = debut] = texte.split(':');
@@ -240,6 +289,19 @@ const GESTES = {
   coupe: auClavier('ControlOrMeta+x', 150),
   colle: auClavier('ControlOrMeta+v', 300),
   recopie: auClavier('ControlOrMeta+d'),
+  'glisse une copie': async (poste: Poste, plage: string, vers: string) => {
+    await poste.choisir(plage);
+    const [depart, arrivee] = [plageDe(plage), plageDe(vers)];
+    await commande(
+      poste,
+      `const vue = api.wb.getWorksheet();
+       const plage = (l1, c1, l2, c2) => new Asc.Range(c1, l1, c2, l2);
+       vue.moveRangeHandle(
+         plage(${depart.l1}, ${depart.c1}, ${depart.l2}, ${depart.c2}),
+         plage(${arrivee.l1}, ${arrivee.c1}, ${arrivee.l2}, ${arrivee.c2}),
+         true)`,
+    );
+  },
   'recopie à droite': auClavier('ControlOrMeta+r'),
   trie: async (poste: Poste, plage: string) => {
     await poste.choisir(plage);
@@ -365,7 +427,12 @@ export class Poste {
   async photo(): Promise<Photo[]> {
     const feuilles = await this.frame.evaluate(() =>
       (window as any).Asc.editor.wbModel.aWorksheets.map((ws: any) => {
-        const cases: { place: [number, number]; f?: string; v: string; s: { b: boolean }; n?: string }[] = [];
+        const cases: { place: [number, number]; f?: string; v: string; s: object; n?: string }[] = [];
+        const etendue = (formule: any, l: number, c: number) => {
+          const ref = formule?.getArrayFormulaRef();
+          if (!ref || ref.r1 !== l || ref.c1 !== c) return undefined;
+          return `${ref.r2 - l + 1}x${ref.c2 - c + 1}${(formule.getCm() ?? null) === null ? '' : 'd'}`;
+        };
         const notes = new Map((ws.aComments ?? []).map((note: any) => [`${note.nRow}:${note.nCol}`, note.sText]));
         for (let l = 0; l < 16; l += 1)
           for (let c = 0; c < 9; c += 1)
@@ -376,7 +443,7 @@ export class Poste {
                 place: [l, c],
                 f: cell.getFormulaParsed() ? plage.getFormula() : undefined,
                 v: cell.getValueWithoutFormat(),
-                s: { b: Boolean(plage.getFont().getBold()) },
+                s: { b: Boolean(plage.getFont().getBold()), mat: etendue(cell.getFormulaParsed(), l, c) },
                 n: notes.get(`${l}:${c}`) as string | undefined,
               });
             });
@@ -434,15 +501,14 @@ export class Classeur {
     const auteur = this.postes[rang];
     await auteur.faire(geste, ...details);
     const partis = await auteur.partis();
-    this.base.appliquer(partis);
+    const acceptees = this.base.appliquer(partis);
     const vus = await this.differences(rang);
-    return [...vus, ...(await this.diffuser(partis, rang))];
+    return [...vus, ...(await this.diffuser(acceptees, rang))];
   }
 
   /** Écriture venue d'ailleurs que des postes ouverts. */
   async recevoir(operations: Operation[]): Promise<string[]> {
-    this.base.appliquer(operations);
-    return this.diffuser(operations);
+    return this.diffuser(this.base.appliquer(operations));
   }
 
   /** Le classeur enregistré, rouvert sur le poste `rang` : le même, et rien n'en repart qu'un résultat. */
@@ -454,8 +520,8 @@ export class Classeur {
   }
 
   private async diffuser(operations: Operation[], sauf?: number): Promise<string[]> {
-    // `r` ne dit qu'à la base ce que le geste n'a pas touché ; chacun calcule ses résultats.
-    const ecritures = operations.filter(({ op }) => op !== 'cellules.resultats').map(sansPartNonTouchee);
+    // Chacun calcule ses résultats.
+    const ecritures = operations.filter(({ op }) => op !== 'cellules.resultats');
     if (!ecritures.length) return [];
     const vus: string[] = [];
     for (const [rang, poste] of this.postes.entries()) {

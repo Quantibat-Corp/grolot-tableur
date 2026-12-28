@@ -15,6 +15,8 @@
 //   l'annulation ne rend que celles d'alors.
 // - Une formule gênée, reposée à la saisie suivante, s'écrivait dans la feuille de cette saisie : sur les prix d'une
 //   autre feuille que la sienne.
+// - Une étendue dont une case se vidait pour en recevoir une autre gardait sa taille sur des cases vides, et son premier
+//   résultat sans dire qu'elle n'avait plus la place.
 // - Une étendue vide ses cases avant de les récrire : le calcul que ce vide lançait y étendait une autre formule gênée, à
 //   demi sous la première. Il attend qu'elle ait fini.
 // - Deux formules gênées par la même case se la disputent quand elle se libère : la première dans la feuille la prend, et
@@ -23,8 +25,9 @@
 //   l'éditeur : en français, `=SEQUENCE(A1;2;0,5)` disparaissait dès que A1 changeait.
 
 import type { Plage } from './disposition';
-import { aRecalculer, calculerMaintenant, estPosee, premiereCase, vider } from './etendues';
+import { aRecalculer, calculerMaintenant, estEntiere, estPosee, premiereCase, vider } from './etendues';
 import { enReposant } from './formules';
+import { nePlusEcouter } from './formules-volatiles';
 import { luDynamique } from './matrices';
 
 const MARQUE = Symbol.for('grolot.recalcul-etendues');
@@ -151,22 +154,31 @@ export function installerRecalculEtendues(win: any): boolean {
     if (enCours || this.isLockRecal()) return calculer.apply(this, args);
     enCours = true;
     changees = [];
+    const entamees: any[] = [];
     if (this.wb.bUndoChanges || this.wb.bRedoChanges)
       for (const id of dynamiques) {
         const ws = this.wb.getWorksheetById(id);
-        for (const plage of ws ? accorderEtendues(ws, win.AscCommon) : []) this.addToChangedRange(id, plage);
+        if (!ws) continue;
+        const accord = accorderEtendues(ws, win.AscCommon);
+        for (const plage of accord.touchees) this.addToChangedRange(id, plage);
+        entamees.push(...accord.entamees);
       }
     try {
       const resultat = calculer.apply(this, args);
+      // Sans attendre qu'on lise leur case : l'annulation finie, une formule gênée garderait l'étendue qu'elle n'a plus.
+      for (const formule of entamees) if (estPosee(formule)) calculerMaintenant(formule);
       for (const genee of [...genees].sort(ordreDeFeuille)) {
         const posee = estPosee(genee);
         if (posee && estGenee(genee)) continue;
         genees.delete(genee);
         this.endListeningVolatileArray(genee.getListenerId());
+        nePlusEcouter(this, genee);
         if (!posee) continue;
         if (genee.vm != null) {
           genee.setVm(null);
           signaler(genee, genee.ref);
+          const etendue = genee.getDynamicRef();
+          if (etendue && !estEntiere(genee, etendue)) genee.setDynamicRef(premiereCase(win, genee));
         }
         calculerMaintenant(genee);
       }
@@ -216,9 +228,10 @@ function geneesPosees(calcul: any): [id: string, formule: any][] {
 
 /**
  * Une annulation rend des cases, pas des étendues. Vide celles d'une étendue que sa première case n'a plus, ou plus jusqu'à
- * elles, et fait recalculer la formule dynamique dont une case porte maintenant autre chose. Rend les places touchées.
+ * elles, et celles d'une formule dynamique dont une case porte maintenant autre chose, à recalculer. Rend ces formules
+ * (``entamees``) et les places touchées.
  */
-function accorderEtendues(ws: any, { gc_nMaxRow0, gc_nMaxCol0 }: any): any[] {
+function accorderEtendues(ws: any, { gc_nMaxRow0, gc_nMaxCol0 }: any): { touchees: any[]; entamees: any[] } {
   const suites: { ligne: number; colonne: number; formule: any; ref: any }[] = [];
   const manquent = new Map<any, number>();
   ws.getRange3(0, 0, gc_nMaxRow0, gc_nMaxCol0)._foreachNoEmpty((cellule: any) => {
@@ -241,15 +254,15 @@ function accorderEtendues(ws: any, { gc_nMaxRow0, gc_nMaxCol0 }: any): any[] {
     ws._getCell(ligne, colonne, (cellule: any) => cellule.setValue(''));
     return [ws.getRange3(ligne, colonne, ligne, colonne).bbox];
   });
-  const entamees = [...manquent].flatMap(([formule, nombre]) => {
-    if (nombre <= 0) return [];
+  const entamees = [...manquent].flatMap(([formule, nombre]) => (nombre > 0 ? [formule] : []));
+  const videes = entamees.map((formule) => {
     const etendue = formule.getDynamicRef();
     // Une case qui la porte encore ferait dire au moteur que toute la place est à elle.
     vider(formule, etendue, true);
     aRecalculer(formule);
-    return [etendue];
+    return etendue;
   });
-  return [...orphelines, ...entamees];
+  return { touchees: [...orphelines, ...videes], entamees };
 }
 
 /** Étendue que demande le résultat d'une formule, à partir de sa case. */
