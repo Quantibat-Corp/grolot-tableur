@@ -692,12 +692,8 @@ export class Ombre {
     const recalcules = [...resultats.filter(({ l, c }) => !dejaDites.has(ident(l, c))), ...reprises.values()];
     const dites = new Set([...ecritures, ...recalcules].map(({ l, c }) => ident(l, c)));
     for (const [l, c, cellule] of casesGagnees(feuille, agrandies, dites)) recalcules.push(resultatDb(l, c, cellule));
-    for (const [op, cellules] of [
-      ['cellules.ecrire', ecritures],
-      ['cellules.resultats', recalcules],
-    ] as const)
-      for (let debut = 0; debut < cellules.length; debut += MAX_CELLULES)
-        ops.push({ op, feuille: feuille.id, cellules: cellules.slice(debut, debut + MAX_CELLULES) });
+    ops.push(...this.parLots('cellules.ecrire', feuille, ecritures));
+    ops.push(...this.parLots('cellules.resultats', feuille, recalcules));
   }
 
   /**
@@ -719,6 +715,42 @@ export class Ombre {
         }
     }
     return reprises;
+  }
+
+  /**
+   * Formules que ces opérations ne redisent pas, faute d'avoir changé ici, et que les autres postes n'auraient plus une fois
+   * les lignes, les colonnes et les feuilles de l'envoi retirées et ajoutées.
+   */
+  formulesPerduesAilleurs(ops: Operation[]): Operation[] {
+    const { reecriture } = this;
+    if (!reecriture) return [];
+    const dites = new Set(
+      ops.flatMap(({ op, feuille, cellules }) =>
+        op === 'cellules.ecrire' ? cellules.map(({ l, c }: CelluleDb) => `${feuille}|${ident(l, c)}`) : [],
+      ),
+    );
+    return this.feuilles.flatMap((feuille) => {
+      const remplie = casesRemplies(this.formules(feuille));
+      const cellules: CelluleDb[] = [];
+      for (const [id, cellule] of feuille.cellules) {
+        if (!cellule.f || dites.has(`${feuille.id}|${id}`) || !reecriture.differeAilleurs(cellule.f, feuille.id))
+          continue;
+        const [ligne, colonne] = this.position(feuille, id);
+        if (!cellule.m && remplie(ligne, colonne)) continue;
+        const [l, c] = id.split('|');
+        const tenue = { ...cellule, ...feuille.tenus.get(id) };
+        cellules.push(this.ecriture(feuille, l, c, tenue, tenue));
+      }
+      return this.parLots('cellules.ecrire', feuille, cellules);
+    });
+  }
+
+  private parLots(op: string, feuille: FeuilleOmbre, cellules: { l: string; c: string }[]): Operation[] {
+    return Array.from({ length: Math.ceil(cellules.length / MAX_CELLULES) }, (_, lot) => ({
+      op,
+      feuille: feuille.id,
+      cellules: cellules.slice(lot * MAX_CELLULES, (lot + 1) * MAX_CELLULES),
+    }));
   }
 
   /** Formules de la copie qui ont une étendue, à leur place. */

@@ -408,8 +408,8 @@ export class Poste {
     await this.page.mouse.click(x, y);
   }
 
-  /** Ce que l'écran a envoyé depuis le dernier relevé, une fois ses questions confirmées. */
-  async partis(): Promise<Operation[]> {
+  /** Confirme les questions ouvertes, et attend la fin du geste. */
+  async finirLeGeste(): Promise<void> {
     await this.page.waitForTimeout(40);
     for (let essai = 0; essai < 4 && (await this.questionOuverte()); essai += 1) {
       const oui = this.frame.locator('.asc-window button', { hasText: /^\s*(OK|Yes|Oui|Delete)\s*$/ });
@@ -422,6 +422,11 @@ export class Poste {
       const { editor } = (window as any).Asc;
       return !editor.isLongAction() && !editor.isCellEdited;
     });
+  }
+
+  /** Ce que l'écran a envoyé depuis le dernier relevé, une fois ses questions confirmées. */
+  async partis(): Promise<Operation[]> {
+    await this.finirLeGeste();
     const operations = await envoyees(this.page);
     await viderRecus(this.page);
     return operations;
@@ -478,6 +483,11 @@ export class Poste {
     });
   }
 
+  /** L'éditeur prévient qu'une formule se lit elle-même : un geste tiré au sort peut en taper une. */
+  permettreLesCirculaires(): void {
+    this.l0.allowAscError(({ id }) => id === '-320');
+  }
+
   async fermer(testInfo: TestInfo): Promise<void> {
     await this.l0.assertClean(testInfo);
     await this.page.context().close();
@@ -520,6 +530,17 @@ export class Classeur {
       vus.push(...(await this.differences(rang)));
     }
     return [...vus, ...(await this.diffuser(acceptees, rang))];
+  }
+
+  /** Plusieurs gestes du poste `rang` à la suite, sans attendre : l'écran les envoie ensemble, comme ils ont été faits. */
+  async jouerDunTrait(rang: number, gestes: Pas[]): Promise<string[]> {
+    const auteur = this.postes[rang];
+    for (const [geste, ...details] of gestes) {
+      await auteur.faire(geste, ...details);
+      await auteur.finirLeGeste();
+    }
+    const acceptees = this.base.appliquer(await auteur.partis());
+    return [...(await this.differences(rang)), ...(await this.diffuser(acceptees, rang))];
   }
 
   /** Écriture venue d'ailleurs que des postes ouverts. */

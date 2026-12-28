@@ -35,7 +35,8 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
     const feuilles = [un, deux];
     const reecriture = new Reecriture(feuilles, gestes);
     const suit = (avant: string, apres: string, ici = 'd') => reecriture.suit(avant, apres, ici);
-    return { un, deux, feuilles, suit };
+    const differe = (formule: string, ici = 'd') => reecriture.differeAilleurs(formule, ici);
+    return { un, deux, feuilles, suit, differe };
   };
   const inseree = (position: number, nombre = 1, ws = 'ws-u'): Structure => ({ type: 'lignes+', ws, position, nombre });
   const retiree = (debut: number, fin = debut, ws = 'ws-u'): Structure => ({ type: 'lignes-', ws, debut, fin });
@@ -89,6 +90,31 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
     expect(colonnes.suit('=SUM(Un!A:B)', '=SUM(Un!B:C)')).toBe(true);
     expect(colonnes.suit('=SUM(Un!A:B)', '=SUM(Un!A:C)')).toBe(false);
     expect(monter({ type: 'colonnes-', ws: 'ws-u', debut: 0, fin: 1 }).suit('=Un!D4', '=Un!B4')).toBe(true);
+  });
+
+  it.each([
+    ['=Un!B3*2', true],
+    ['=SUM(Un!B1:B3)', true],
+    ['=SUM(Un!B3:B5)', true],
+    ['=SUM(Un!B1:B5)', false],
+    ['=Un!B2+Un!B4', false],
+    ['=SUM(Un!B:B)', false],
+    ['=B3', false],
+    ['="Un!B3"', false],
+    ['=#REF!*2', false],
+    ['=Ailleurs!B3', false],
+  ])('la ligne 3 retirée puis rendue : %s, restée la même ici, diffère ailleurs, %s', (formule, attendu) => {
+    expect(monter(retiree(2), inseree(2)).differe(formule)).toBe(attendu);
+  });
+
+  it('diffère ailleurs : retapée après une ligne ajoutée, ou dans une feuille retirée puis rendue', () => {
+    expect(monter(inseree(1)).differe('=Un!B2')).toBe(true);
+    expect(monter(inseree(1)).differe('=Un!B1')).toBe(false);
+    const { feuilles, differe } = monter();
+    feuilles.shift();
+    feuilles.push(feuille('u2', 'Un'));
+    expect(differe('=Un!B2')).toBe(true);
+    expect(differe('=B2')).toBe(false);
   });
 
   it('suit un nom de feuille, et la feuille qu’il désigne', () => {

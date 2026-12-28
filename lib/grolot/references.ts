@@ -89,14 +89,14 @@ type Morceaux = { textes: string[]; references: (Lue | null)[] };
 type Lue = Reference & { figees: string };
 
 const PERDUE = /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?#REF!(?::#REF!)?/giu;
+const LUE_OU_PERDUE = new RegExp(`${PERDUE.source}|${LUE.source}`, 'giu');
 
 /** Formule coupée à ses références : le texte entre elles, et chacune à sa place ; vide pour une référence perdue. */
 function couper(formule: string): Morceaux {
   const { textes, references }: Morceaux = { textes: [''], references: [] };
   const ajouter = (texte: string) => (textes[textes.length - 1] += texte);
   let lu = 0;
-  const motif = new RegExp(`${PERDUE.source}|${LUE.source}`, 'giu');
-  for (const { 0: texte, index } of formule.matchAll(motif)) {
+  for (const { 0: texte, index } of formule.matchAll(LUE_OU_PERDUE)) {
     ajouter(formule.slice(lu, index).toUpperCase());
     lu = index + texte.length;
     if (texte.startsWith('"')) {
@@ -169,6 +169,7 @@ type Reperes = Pick<FeuilleOmbre, 'id' | 'wsId' | 'nom'>;
 export class Reecriture {
   /** Feuille que nommait chaque nom avant ces gestes. */
   private avant: Map<string, Reperes>;
+  private premiereLigne: number | undefined;
 
   /** `feuilles` : celles de la copie, qui prennent ensuite les nouveaux noms ; `gestes`, dans l'ordre. */
   constructor(
@@ -188,6 +189,33 @@ export class Reecriture {
       ancienne.textes.join('\0') === recrite.textes.join('\0') &&
       ancienne.references.every((lue, rang) => this.attendue(lue, ici) === this.lieu(recrite.references[rang], ici))
     );
+  }
+
+  /**
+   * `formule`, restée la même ici, en devient-elle une autre chez qui rejoue ces gestes ? Une ligne, une colonne ou une
+   * feuille retirée puis rendue du même envoi y laisse `#REF!`, ou un total sans sa dernière ligne.
+   */
+  differeAilleurs(formule: string, ici: string): boolean {
+    if (this.auDessus(formule)) return false;
+    return couper(formule).references.some((lue) => this.attendue(lue, ici) !== this.lieu(lue, ici));
+  }
+
+  /** Aucun nombre de la formule n'atteint la première ligne touchée : elle ne lit rien de ce que ces gestes déplacent. */
+  private auDessus(formule: string): boolean {
+    this.premiereLigne ??= this.lirePremiereLigne();
+    return (
+      this.premiereLigne > 0 && !formule.match(/\d+/g)?.some((nombre) => Number(nombre) > (this.premiereLigne ?? 0))
+    );
+  }
+
+  /** Lignes que ces gestes laissent en place en haut des feuilles : aucune si une colonne ou une feuille a bougé. */
+  private lirePremiereLigne(): number {
+    if (this.feuilles.some(({ id, nom }) => this.avant.get(nom.toLowerCase())?.id !== id)) return 0;
+    const debuts = this.gestes.map((geste) => {
+      if (!geste.type.startsWith('lignes')) return 0;
+      return 'position' in geste ? geste.position : geste.debut;
+    });
+    return Math.min(...debuts);
   }
 
   /** Cases que doit lire maintenant une référence d'avant les gestes ; rien quand elles sont retirées. */

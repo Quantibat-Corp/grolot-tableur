@@ -8,12 +8,14 @@ import { prng } from './lib/prng';
  */
 
 /** Écriture d'une autre source que les deux postes. */
-type Recue = { recue: Operation[]; ensemble?: undefined };
+type Recue = { recue: Operation[]; ensemble?: undefined; trait?: undefined };
 /** Valeurs attendues sur les deux écrans, par case de la feuille « A » (ou « B!E1 »). */
 type Vues = Record<string, string>;
 /** Gestes du poste 2, reçus d'un coup par le poste 1. */
-type Ensemble = { ensemble: PasDunPoste[]; recue?: undefined };
-type Pas = [poste: 1 | 2, ...PasDunPoste] | Recue | Ensemble | Vues;
+type Ensemble = { ensemble: PasDunPoste[]; recue?: undefined; trait?: undefined };
+/** Gestes du poste 1 faits à la suite : ils partent ensemble. */
+type Trait = { trait: PasDunPoste[]; recue?: undefined; ensemble?: undefined };
+type Pas = [poste: 1 | 2, ...PasDunPoste] | Recue | Ensemble | Trait | Vues;
 
 /** Formule qui remplit deux lignes de deux colonnes. */
 const CARRE = '=SEQUENCE(2,2)';
@@ -620,6 +622,60 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       { E7: '' },
       [1, 'rétablit'],
       { E7: '150' },
+    ],
+  },
+  'ANN-37 : retiré puis rendu avant que l’envoi parte': {
+    'une ligne que lisent une case, un total et une autre feuille': [
+      [1, 'tape', 'E1', '=A6*3'],
+      [1, 'tape', 'E2', '=SUM(A2:A6)'],
+      {
+        trait: [['retire la ligne', 'A6'], ['annule']],
+      },
+      { E1: '180', E2: '200', D6: '210', 'B!D6': '210' },
+      [2, 'tape', 'A6', '100'],
+      { E1: '300', E2: '240', D6: '250', 'B!D6': '250' },
+    ],
+    'des lignes retirées, rendues, retirées et rendues encore': [
+      [1, 'tape', 'E1', '=A3*3'],
+      { trait: [['retire la ligne', 'A3:A4'], ['annule'], ['rétablit'], ['annule']] },
+      { E1: '90', 'B!D3': '60', 'B!D4': '80', 'B!D6': '210' },
+    ],
+    'une colonne': [
+      [1, 'tape', 'E1', '=SUM(A2:B2)'],
+      {
+        trait: [['retire la colonne', 'A1'], ['annule']],
+      },
+      { E1: '20', D2: '40', D6: '210', 'B!D2': '40', 'B!D6': '210' },
+    ],
+    'une ligne que lit une formule étendue': [
+      [1, 'tape', 'F1', '=A3:A4*2'],
+      {
+        trait: [['retire la ligne', 'A3:A4'], ['annule']],
+      },
+      { F1: '60', F2: '80' },
+    ],
+    'une ligne ajoutée, une autre retirée puis rendue': [
+      [1, 'tape', 'E1', '=A5*3'],
+      { trait: [['ajoute une ligne', 'A3'], ['retire la ligne', 'A6'], ['annule'], ['annule']] },
+      { E1: '150', 'B!D4': '80', 'B!D6': '210' },
+    ],
+    'une feuille que lit l’autre': [
+      [1, 'tape', 'E1', '=B!A2*3'],
+      [1, 'ouvre', '1'],
+      { trait: [['retire la feuille'], ['annule']] },
+      { E1: '60', 'B!D2': '40' },
+    ],
+    'une formule retapée à l’identique après une ligne ajoutée': [
+      [1, 'tape', 'E8', '=A3*3'],
+      {
+        trait: [
+          ['ajoute une ligne', 'A3'],
+          ['tape', 'E9', '=A3*3'],
+        ],
+      },
+      { E9: '0' },
+      [2, 'tape', 'A3', '5'],
+      { E9: '15' },
     ],
   },
   'ANN-32 : une case reçue en plusieurs fois': {
@@ -1433,6 +1489,7 @@ for (const [regle, scenes] of Object.entries(SCENES))
             expect(await classeur.jouer(poste - 1, geste, ...details), repere).toEqual([]);
           } else if (Array.isArray(un.recue)) expect(await classeur.recevoir(un.recue), repere).toEqual([]);
           else if (Array.isArray(un.ensemble)) expect(await classeur.jouerEnsemble(1, un.ensemble), repere).toEqual([]);
+          else if (Array.isArray(un.trait)) expect(await classeur.jouerDunTrait(0, un.trait), repere).toEqual([]);
           else {
             const photos = await postes[0].photo();
             const vues = Object.fromEntries(Object.keys(un).map((place) => [place, valeur(photos, place)]));
@@ -1510,7 +1567,12 @@ function tirer(alea: () => number, marque: string): PasDunPoste[] {
     ];
   if (geste === 'trie') return [[geste, 'A1:B6']];
   if (geste === 'ouvre') return [[geste, String(entre(2))]];
-  if (geste === 'renomme') return [[geste, marque]];
+  // La feuille B garde son nom, que les formules tirées citent.
+  if (geste === 'renomme')
+    return [
+      ['ouvre', '0'],
+      [geste, marque],
+    ];
   return [[geste, place(geste === 'recopie' ? 3 : 1 + entre(2))]];
 }
 
@@ -1611,6 +1673,7 @@ test.describe('PAR : parties tirées au sort', () => {
       test.setTimeout(60_000 + (a - de + 1) * 40_000);
       const postes: Poste[] = [];
       for (let rang = 0; rang < nombre; rang += 1) postes.push(await Poste.ouvrir(browser, baseURL));
+      for (const poste of postes) poste.permettreLesCirculaires();
       for (let graine = de; graine <= a; graine += 1) {
         const alea = prng(graine);
         const classeur = await Classeur.lier(postes);
@@ -1619,11 +1682,14 @@ test.describe('PAR : parties tirées au sort', () => {
         for (let rang = 0; rang < GESTES_PAR_PARTIE; rang += 1) {
           const poste = nombre === 2 && alea() > 0.6 ? 1 : 0;
           const tires = tirer(alea, `P${poste + 1}-${rang}`);
-          // Les gestes de l'autre arrivent souvent à plusieurs.
-          if (poste) for (let n = 0; alea() > 0.5; n += 1) tires.push(...tirer(alea, `P2-${rang}-${n}`));
-          joues.push(`${poste + 1} ${tires.map((geste) => geste.join(' ')).join(' + ')}`);
+          // Les gestes de l'autre arrivent souvent à plusieurs, et une partie sur deux les fait d'un trait.
+          const dunTrait = graine % 2 === 0;
+          if (poste || dunTrait)
+            for (let n = 0; alea() > 0.5; n += 1) tires.push(...tirer(alea, `P${poste + 1}-${rang}-${n}`));
+          joues.push(`${poste + 1} ${tires.map((geste) => geste.join(' ')).join(dunTrait ? ' puis ' : ' + ')}`);
           const repere = `graine ${graine}\n${joues.join('\n')}`;
-          expect(await classeur.jouerEnsemble(poste, tires), repere).toEqual([]);
+          const vus = dunTrait ? classeur.jouerDunTrait(poste, tires) : classeur.jouerEnsemble(poste, tires);
+          expect(await vus, repere).toEqual([]);
         }
         if (nombre === 2) {
           expect(await classeur.rouvrir(1), `graine ${graine}, rouvert\n${joues.join('\n')}`).toEqual([]);

@@ -298,7 +298,8 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const montrees = presentes.map((ws) => String(ws.getId()));
     const ids = new Set(montrees);
     const retiree = this.ombre.feuilles.some(({ wsId }) => !ids.has(wsId));
-    const recrites = !this.recritures.vides || this.structures.length > 0 || retiree || presentes.some(renommee);
+    const rejoues = this.structures.length > 0 || retiree;
+    const recrites = rejoues || !this.recritures.vides || presentes.some(renommee);
     this.ombre.reecriture = recrites
       ? new Reecriture(this.ombre.feuilles, [...this.structures], this.recritures)
       : null;
@@ -345,6 +346,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       if (saisie || this.ombre.recalculees.has(wsId))
         ops.push(...this.ombre.ecarts(feuille, lireFeuille(ws, win), saisie));
     });
+    if (rejoues) ops.push(...this.ombre.formulesPerduesAilleurs(ops));
     ops.push(...rangements(this.ombre.feuilles, montrees));
     this.sales.clear();
     this.ombre.recalculees.clear();
