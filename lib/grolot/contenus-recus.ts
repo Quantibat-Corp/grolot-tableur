@@ -35,17 +35,22 @@ const composer = (montree: CelluleLue, cible: CelluleLue, parts: Part[]): Ecritu
   };
 };
 
-type Recu = {
-  /** Gestes déjà faits à la réception. */
-  points: WeakSet<object>;
-  parts: Part[];
-  /** Saisie d'ici remise par-dessus, et ce qu'elle a recouvert. */
-  remise?: { saisie: ContenuSuivi; recouvert: ContenuSuivi };
+/** Saisie d'ici remise par-dessus ces parts d'une case, et ce qu'elle a recouvert. */
+type Remise = { parts: Set<Part>; saisie: ContenuSuivi; recouvert: ContenuSuivi };
+/** Parts reçues d'une case, chacune avec les gestes déjà faits à sa réception. */
+type Recu = { parts: Map<Part, WeakSet<object>>; remise?: Remise };
+
+const lacher = (recu: Recu) => {
+  recu.remise?.saisie.lacher();
+  recu.remise?.recouvert.lacher();
+  delete recu.remise;
 };
 
-const lacher = ({ remise }: Recu) => {
-  remise?.saisie.lacher();
-  remise?.recouvert.lacher();
+/** `cellule`, avec ces parts d'une autre. */
+const avecLesParts = (cellule: CelluleLue, autre: CelluleLue, parts: ReadonlySet<Part>): CelluleLue => {
+  const de = (part: Part) => (parts.has(part) ? autre : cellule);
+  const { t, v, f, m } = de('contenu');
+  return { t, v, f, m, s: de('forme').s, n: de('note').n, h: de('lien').h };
 };
 
 /** Place d'une ligne ou d'une colonne après ces gestes ; -1 une fois retirée. */
@@ -64,7 +69,8 @@ const rangsDe = ({ lignes, colonnes }: FeuilleOmbre) =>
 
 /** Cases reçues à l'écran : leur place, leur contenu et, remplie par une formule posée ailleurs, sa première case. */
 type Lecture = { places: Map<string, [number, number]>; cellules: Map<string, CelluleLue>; tetes: Map<string, string> };
-type Recue = [id: string, recu: Recu];
+/** Case reçue depuis les gestes à rejouer, et ce qu'elle en a reçu. */
+type Recue = [id: string, recu: { parts: Part[]; remise?: Remise }];
 
 export class ContenusRecus {
   /** Par feuille de l'éditeur, puis par identifiants de ligne et de colonne. */
@@ -130,8 +136,9 @@ export class ContenusRecus {
   }
 
   /**
-   * Retient ce qu'une écriture de Grolot a changé dans `feuille`, les gestes `points` étant déjà faits. `suivies` : une
-   * formule qui n'a fait que suivre des lignes, des colonnes ou un nom de feuille n'est de personne.
+   * Retient ce qu'une écriture de Grolot a changé dans `feuille`, les gestes `points` étant déjà faits ; ce qu'une case a
+   * reçu avant y reste. `suivies` : une formule qui n'a fait que suivre des lignes, des colonnes ou un nom de feuille n'est
+   * de personne (vrai) ; un contenu changé en route est de l'autre, même remis comme il était (faux).
    */
   noter(
     win: any,
@@ -151,21 +158,41 @@ export class ContenusRecus {
       const [ancienne, montree] = [avant.get(id) ?? VIDE, feuille.cellules.get(id) ?? VIDE];
       const recu = recus.get(id);
       if (origine === 'remise') {
-        if (!recu) continue;
-        const suivre = (cellule: CelluleLue) => new ContenuSuivi(win, feuille.wsId, cellule);
-        recu.remise?.saisie.lacher();
-        recu.remise = { saisie: suivre(montree), recouvert: recu.remise?.recouvert ?? suivre(ancienne) };
+        if (recu) this.remettre(win, feuille.wsId, recu, ancienne, montree);
         continue;
       }
-      const parts = PARTS.filter(
-        (part) => !PARTS_EGALES[part](ancienne, montree) && !(part === 'contenu' && suivies.get(id)),
+      const suivie = suivies.get(id);
+      const parts = PARTS.filter((part) =>
+        part === 'contenu' && suivie !== undefined ? !suivie : !PARTS_EGALES[part](ancienne, montree),
       );
-      if (!parts.length && !recu?.remise) continue;
-      if (recu) lacher(recu);
-      if (parts.length) recus.set(id, { points: faits, parts });
-      else delete recu?.remise;
+      if (!parts.length) {
+        // Écrite ailleurs telle qu'ici, la saisie remise n'est plus seulement d'ici.
+        if (recu && !suivie) lacher(recu);
+        continue;
+      }
+      const reunies: Recu = recu ?? { parts: new Map() };
+      for (const part of parts) {
+        reunies.parts.set(part, faits);
+        reunies.remise?.parts.delete(part);
+      }
+      if (!reunies.remise?.parts.size) lacher(reunies);
+      recus.set(id, reunies);
     }
     if (recus.size) this.recus.set(feuille.wsId, recus);
+  }
+
+  /** Une saisie d'ici revient par-dessus ce que la case a reçu : la première remise dit ce qu'elle a recouvert. */
+  private remettre(win: any, wsId: string, recu: Recu, ancienne: CelluleLue, saisie: CelluleLue): void {
+    const { remise } = recu;
+    const parts = new Set(recu.parts.keys());
+    const suivre = (cellule: CelluleLue) => new ContenuSuivi(win, wsId, cellule);
+    remise?.saisie.lacher();
+    let recouvert = remise?.recouvert;
+    if (!remise || [...parts].some((part) => !remise.parts.has(part))) {
+      recouvert?.lacher();
+      recouvert = suivre(remise ? avecLesParts(ancienne, remise.recouvert.cellule, remise.parts) : ancienne);
+    }
+    recu.remise = { parts, saisie: suivre(saisie), recouvert: recouvert! };
   }
 
   /** Retient les tailles, les masquages et les niveaux de plan que ces opérations ont donnés, `points` étant déjà faits. */
@@ -201,22 +228,25 @@ export class ContenusRecus {
     const tailles = this.garderLesTailles(win, feuilles, gestes, depuis);
     const zones: Zone[] = tailles.zones;
     const proteges = feuilles.flatMap((feuille) => {
-      const siens = [...(this.recus.get(feuille.wsId) ?? [])].filter(([, recu]) => depuis(recu.points));
+      const siens = [...(this.recus.get(feuille.wsId) ?? [])].flatMap(([id, { parts, remise }]): Recue[] => {
+        const recues = [...parts].flatMap(([part, faits]) => (depuis(faits) ? [part] : []));
+        return recues.length ? [[id, { parts: recues, remise }]] : [];
+      });
       const ids = new Set(siens.map(([id]) => id));
       const avant = this.lire(win, feuille, siens, gestes);
       const cibles = new Map(
-        siens.map(([id, { remise }]) => {
+        siens.map(([id, { parts, remise }]) => {
           const montree = avant.cellules.get(id) ?? VIDE;
           const place = avant.places.get(id);
           // Remplie par une formule qui n'a pas changé : c'est elle qui dit ce que la case montre.
           const tete = avant.tetes.get(id);
           const contenu = tete && !ids.has(tete) ? { ...montree, ...VIDE, f: undefined } : montree;
-          const cible = remise ? remise.recouvert.cellule : contenu;
+          const cible = remise?.parts.has('contenu') ? remise.recouvert.cellule : contenu;
           if (place && deplacent) {
             const [r1, c1] = place;
             zones.push({ ws: feuille.wsId, r1, c1, r2: r1, c2: c1 });
             // Refaire une suppression, c'est supprimer de nouveau : comme à la main, une formule qui lit ces cases la suit.
-            if (cible.f && annuler) zones.push(...zonesLues(win, feuille.wsId, cible.f));
+            if (cible.f && annuler && parts.includes('contenu')) zones.push(...zonesLues(win, feuille.wsId, cible.f));
           }
           return [id, contenu] as const;
         }),
@@ -272,10 +302,10 @@ export class ContenusRecus {
     };
     for (const [id, { parts, remise }] of siens) {
       const montree = apres.cellules.get(id) ?? VIDE;
-      const [cible, saisie] = [remise?.recouvert.cellule ?? gardee(id), remise?.saisie.cellule];
-      const tete = remise ? undefined : avant.tetes.get(id);
+      const cible = remise ? avecLesParts(gardee(id), remise.recouvert.cellule, remise.parts) : gardee(id);
+      const tete = remise?.parts.has('contenu') ? undefined : avant.tetes.get(id);
       const egale = (part: Part) => {
-        if (saisie && PARTS_EGALES[part](montree, saisie)) return true;
+        if (remise?.parts.has(part) && PARTS_EGALES[part](montree, remise.saisie.cellule)) return true;
         // Vidée par un autre, elle laisse sa place à la formule que le rejeu y étend.
         if (part === 'contenu' && !cible.f && !cible.v && apres.tetes.has(id)) return true;
         // Encore remplie par une formule posée ailleurs, ou qu'elle remplissait et ne remplit plus.

@@ -4,7 +4,8 @@
 
 import { croiserLaPile, inverse } from './croisements';
 import { enAnglais } from './formules';
-import { genresDeListes } from './listes-suivies';
+import { dAffichage, genresDe, genresDeListes, PAR_RANGS } from './genres-de-gestes';
+import { sansLecture, type Liste } from './listes-suivies';
 import type { Structure } from './ombre';
 import { deplacer, referencesDe } from './references';
 import type { Deplacement } from './selection';
@@ -14,38 +15,6 @@ const FORMULES_MAX = 5_000;
 
 /** Gestes retenus par la case, la ligne ou la colonne qu'ils touchent : ils la suivent dans une feuille remaniée. */
 const PAR_PLACE = ['RemoveCell', 'RowProp', 'ColProp'];
-
-/** Lignes et colonnes ajoutées ou retirées par un geste : dans une feuille remaniée, chacun des deux se rejoue après l'autre. */
-const PAR_RANGS = ['AddRows', 'RemoveRows', 'AddCols', 'RemoveCols'];
-
-/**
- * Réglages d'affichage d'une feuille, qui ne désignent aucune case : ils tiennent quoi que Grolot remanie. Le moteur note
- * ainsi le défilement (`SetTopLeftCell`) avec la saisie qui le suit.
- */
-const D_AFFICHAGE = [
-  'SetTopLeftCell',
-  'SetDisplayGridlines',
-  'SetDisplayHeadings',
-  'SetShowZeros',
-  'SetShowFormulas',
-  'SetTabColor',
-  'SetFitToPage',
-  'SetSummaryBelow',
-  'SetSummaryRight',
-  'SetRightToLeft',
-];
-
-const genresDe = (types: Record<string, number>, noms: string[]) =>
-  new Set(noms.map((nom) => types[`historyitem_Worksheet_${nom}`]));
-
-/** Un élément de geste ne change-t-il que l'affichage de sa feuille ? */
-export function dAffichage(win: any): (item: { Class: unknown; Type?: number }) => boolean {
-  const { AscCH: types, AscCommonExcel: moteur } = win;
-  const genres = genresDe(types, D_AFFICHAGE);
-  const miseEnPage = [moteur.g_oUndoRedoLayout, moteur.g_oUndoRedoHeaderFooter].filter(Boolean);
-  return ({ Class: classe, Type: genre }) =>
-    miseEnPage.includes(classe) || (classe === moteur.g_oUndoRedoWorksheet && genres.has(genre as number));
-}
 
 /** Parmi ces feuilles, celles où ce geste ajoute ou retire des lignes ou des colonnes. */
 export function remanieesPar(win: any, geste: object, feuilles: ReadonlySet<string>): Set<string> {
@@ -82,7 +51,6 @@ const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 /** Formule gardée hors de sa case, dans l'écriture du moteur (sans `=`). */
 export type Texte = { formula?: string | null; formulaRef?: unknown };
 type Contenu = Texte & { value?: Texte };
-type Liste = { formula1?: { text?: string | null } | null; formula2?: { text?: string | null } | null };
 type Donnees = { nRow?: number; nCol?: number; index?: number; bRow?: boolean; sheetIdTo?: unknown } & {
   oOldVal?: Contenu | null;
   oNewVal?: Contenu | null;
@@ -159,7 +127,8 @@ export function suivreLesGestes(
   const recrite = ({ Class: classe, Type: genre }: Item) =>
     classe === moteur.g_oUndoRedoCell && genre === types.historyitem_Cell_ChangeValueUndo;
 
-  const suit = (item: Item, place: number, items: Item[]): boolean => {
+  /** `dernier` : rang, dans son geste, du dernier ajout ou retrait de lignes ou de colonnes. */
+  const suit = (item: Item, place: number, dernier: number): boolean => {
     const { Class: classe, Type: genre, SheetId, Data: donnees } = item;
     if (genre === types.historyitem_Unknown) return true;
     if (SheetId == null) return false;
@@ -168,7 +137,8 @@ export function suivreLesGestes(
     if (affichage(item)) return true;
     if (sansReference.includes(classe)) return !deplacees.has(ici);
     const cellule = classe === moteur.g_oUndoRedoCell;
-    const liste = !cellule && listes.has(genre) && sansLecture(donnees);
+    const liste =
+      !cellule && listes.has(genre) && [donnees.from, donnees.to].every((liste) => sansLecture(liste as Liste | null));
     if (!cellule && (classe !== moteur.g_oUndoRedoWorksheet || !(connus.has(genre) || liste))) return false;
     const etat = remaniements.length;
     if (remanie(item)) {
@@ -187,7 +157,7 @@ export function suivreLesGestes(
     if (versUneAutre != null && (deplacees.has(String(versUneAutre)) || retirees.has(String(versUneAutre))))
       return false;
     // Elle lit déjà les rangs d'après.
-    const suivant = recrite(item) && items.slice(place + 1).some(remanie) ? etat + 1 : etat;
+    const suivant = recrite(item) && place < dernier ? etat + 1 : etat;
     const relu = (contenu: Contenu | null | undefined, moment: number) =>
       relever(contenu, ici, moment) && relever(contenu?.value, ici, moment);
     return relu(donnees?.oOldVal, etat) && relu(donnees?.oNewVal, suivant);
@@ -197,7 +167,8 @@ export function suivreLesGestes(
   const debuts: number[] = [];
   for (const { Items } of pile) {
     debuts.push(remaniements.length);
-    if (!Items.every(suit)) return null;
+    const dernier = Items.reduce((rang, item, place) => (remanie(item) ? place : rang), -1);
+    if (!Items.every((item, place) => suit(item, place, dernier))) return null;
   }
   debuts.push(remaniements.length);
   if (
@@ -237,8 +208,11 @@ export function suivreLesGestes(
       const [avant, apres] = [etats[debuts[place]], etats[debuts[place + 1]]];
       if (perdues.size) {
         const restants = geste.Items.filter(({ Data }) => !perdues.has(Data));
-        // Une formule que le moteur a récrite en bougeant des lignes ne dit plus rien quand elles sont parties.
-        const effet = restants.some((item) => item.Type !== types.historyitem_Unknown && !recrite(item));
+        // Une formule que le moteur a récrite en bougeant des lignes ne dit plus rien quand elles sont parties, ni le
+        // défilement noté avec la saisie qui le suit.
+        const effet = restants.some(
+          (item) => item.Type !== types.historyitem_Unknown && !recrite(item) && !affichage(item),
+        );
         if (!effet && restants.length < geste.Items.length) vides.add(geste);
         geste.Items = restants;
       }
@@ -251,13 +225,6 @@ export function suivreLesGestes(
     return vides;
   };
 }
-
-/** Liste de choix écrite en toutes lettres : elle ne lit aucune case. */
-const sansLecture = ({ from, to }: Donnees): boolean =>
-  [from, to].every((liste) => {
-    const { formula1, formula2 } = (liste ?? {}) as Liste;
-    return [formula1, formula2].every((formule) => !formule?.text || !referencesDe(formule.text).length);
-  });
 
 const structureDe = ({ wsId: ws, axe, position, nombre }: Deplacement): Structure =>
   nombre > 0

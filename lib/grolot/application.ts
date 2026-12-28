@@ -14,7 +14,7 @@ import {
 import { poserFusions, poserNiveau, poserTaille, poserVolets, rendreNeuves } from './disposition';
 import { cle, feuilles, lireCases, type CelluleLue, type Ecriture } from './editeur';
 import { Matricielles } from './pose-matricielles';
-import { changeLesRangs, renomme } from './gestes-ouverts';
+import { changeLesRangs, deplaceLesPlaces, renomme } from './gestes-ouverts';
 import { remanieesPar, suivreLesGestes, type Remaniees } from './gestes-suivis';
 import { detacherLesListes } from './listes-suivies';
 import { inserer, supprimer } from './mouvements';
@@ -76,6 +76,7 @@ export async function appliquer(
     supprimees: [],
     demandees: new Map(),
     suivies: new Map(),
+    aRelever: origine === 'ailleurs' && win.AscCommon.History.Points.length > 0,
     cases: new Map(),
     ecran: new OrdreEcran(ombre, signales),
   };
@@ -90,14 +91,15 @@ export async function appliquer(
   const bougees = remaniees(operations, ombre);
   // Les listes qu'un geste a déplacées avec ses lignes suivent d'elles-mêmes, une fois Grolot passé.
   const sansListe = annulation.points.map((geste) =>
-    detacherLesListes(win, [geste], new Set([...listees, ...remanieesPar(win, geste, bougees.deplacees)])),
+    detacherLesListes(win, [geste], listees, remanieesPar(win, geste, bougees.deplacees)),
   );
   annulation.oublier(new Set(sansListe.flatMap((vides) => [...vides])));
   const deplacement = effetDunDeplacement(operations, ombre);
   // Venu d'ailleurs, même le retrait d'une ligne vide sort de la pile, sauf si les gestes d'avant ne peuvent pas suivre.
   const { points, index } = annulation;
+  const deplace = operations.some((op) => deplaceLesPlaces(op) || renomme(op));
   const suivre =
-    deplacement === 'effacer' || origine === 'ailleurs'
+    deplace && (deplacement === 'effacer' || origine === 'ailleurs')
       ? ouRien(() => suivreLesGestes(win, points, index, recus.textesGardes(), bougees))
       : null;
   const disposee = origine === 'ailleurs' && annulation.concernent(win, feuillesDisposees(operations, ombre));
@@ -132,7 +134,7 @@ export async function appliquer(
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
     if (!commencee || (gardees && !deplacee && !disposee)) annulation.terminer('sortir');
     else {
-      const vides = gardees && !disposee ? suivre?.(deplacements) : null;
+      const vides = gardees && !disposee && suivre ? ouRien(() => suivre(deplacements)) : null;
       if (vides) annulation.oublier(vides);
       annulation.terminer(vides ? 'sortir' : gardees && !disposee ? deplacement : 'effacer');
     }
@@ -179,28 +181,33 @@ type Suivi = {
   demandees: Map<string, CelluleLue>;
   /** Les mêmes, par leur place : juste tant qu'aucune ligne ni colonne ne bouge. */
   cases: Map<FeuilleOmbre, Set<string>>;
-  /** Formules écrites après un remaniement : l'éditeur les avait-il déjà récrites ainsi ? Rien n'y a alors changé. */
+  /**
+   * Cases écrites par un autre : faux dès qu'une écriture change ce que la case montre, vrai pour une formule écrite telle
+   * que l'éditeur l'a déjà récrite en remaniant une feuille.
+   */
   suivies: Map<string, boolean>;
+  aRelever: boolean;
   ecran: OrdreEcran;
 };
 
 const recritLesFormules = (operation: Operation) =>
   /^(lignes|colonnes)\.|^feuille\.supprimer$/.test(operation.op) || renomme(operation);
 
-/** Relève, avant de les écrire, les formules que l'éditeur montre déjà ainsi. */
-function releverLesSuivies(ws: any, ids: string[], ecritures: Ecriture[], suivies: Map<string, boolean>): void {
-  const formules = ecritures.flatMap(({ ligne, colonne, cellule }, rang) =>
-    cellule.f ? [{ id: ids[rang], place: cle(ligne, colonne), cellule }] : [],
-  );
-  const montrees = lireCases(
-    ws,
-    formules.map(({ place }) => place),
-  );
-  for (const { id, place, cellule } of formules) {
-    const montree = montrees.get(place);
-    const suivie = montree !== undefined && PARTS_EGALES.contenu(montree, cellule);
-    suivies.set(id, suivie && suivies.get(id) !== false);
-  }
+/** Relève, avant de les écrire, les cases qui changent, et les formules que l'éditeur a déjà récrites ainsi. */
+function releverLesSuivies(
+  ws: any,
+  ids: string[],
+  ecritures: Ecriture[],
+  suivies: Map<string, boolean>,
+  remaniee: boolean,
+): void {
+  const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
+  const montrees = lireCases(ws, places);
+  ecritures.forEach(({ cellule }, rang) => {
+    const [id, montree] = [ids[rang], montrees.get(places[rang]) ?? { t: 's' as const, v: '' }];
+    if (!PARTS_EGALES.contenu(montree, cellule)) suivies.set(id, false);
+    else if (cellule.f && remaniee && !suivies.has(id)) suivies.set(id, true);
+  });
 }
 
 /** Écrit les opérations dans l'éditeur, action ouverte. Une opération inconnue vient d'une version plus récente de Grolot. */
@@ -209,7 +216,7 @@ function ecrire(
   builder: any,
   ombre: Ombre,
   operations: Operation[],
-  { touchees, deplacements, supprimees, demandees, suivies, cases, ecran }: Suivi,
+  { touchees, deplacements, supprimees, demandees, suivies, aRelever, cases, ecran }: Suivi,
 ): void {
   const matricielles = new Matricielles();
   let remaniee = false;
@@ -321,7 +328,7 @@ function ecrire(
         }
         const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
         cases.set(feuille, new Set([...(cases.get(feuille) ?? []), ...places]));
-        if (remaniee) releverLesSuivies(wsDe(win, feuille.wsId), ids, ecritures, suivies);
+        if (aRelever) releverLesSuivies(wsDe(win, feuille.wsId), ids, ecritures, suivies, remaniee);
         const ecrites = matricielles.ecrire(win, sheet, feuille.wsId, ecritures);
         ecrites.forEach(({ cellule }, rang) => demandees.set(ids[rang], cellule));
         touchees.add(feuille);

@@ -1,7 +1,7 @@
 // Ctrl+Z ne défait que les gestes de l'utilisateur. Défait, un changement venu de Grolot repartirait comme une saisie d'ici :
 // celui qui l'a fait ailleurs le perdrait.
 
-import { dAffichage } from './gestes-suivis';
+import { dAffichage } from './genres-de-gestes';
 import type { Ombre, Operation } from './ombre';
 
 /**

@@ -335,6 +335,7 @@ const GESTES = {
   rétablit: ({ page }: Poste) => page.keyboard.press('ControlOrMeta+Shift+z'),
 } satisfies Record<string, (poste: Poste, ...details: string[]) => Promise<unknown>>;
 export type Geste = keyof typeof GESTES;
+export type Pas = [geste: Geste, ...details: string[]];
 
 /** Un éditeur ouvert sur le classeur. */
 export class Poste {
@@ -497,12 +498,19 @@ export class Classeur {
   }
 
   /** Un geste du poste `rang` : enregistré, reçu par les autres. Rend ce qui diffère alors entre la base et un écran. */
-  async jouer(rang: number, geste: Geste, ...details: string[]): Promise<string[]> {
+  jouer(rang: number, ...geste: Pas): Promise<string[]> {
+    return this.jouerEnsemble(rang, [geste]);
+  }
+
+  /** Plusieurs gestes du poste `rang`, enregistrés un par un et reçus d'un coup, comme la page rend son journal. */
+  async jouerEnsemble(rang: number, gestes: Pas[]): Promise<string[]> {
     const auteur = this.postes[rang];
-    await auteur.faire(geste, ...details);
-    const partis = await auteur.partis();
-    const acceptees = this.base.appliquer(partis);
-    const vus = await this.differences(rang);
+    const [acceptees, vus]: [Operation[], string[]] = [[], []];
+    for (const [geste, ...details] of gestes) {
+      await auteur.faire(geste, ...details);
+      acceptees.push(...this.base.appliquer(await auteur.partis()));
+      vus.push(...(await this.differences(rang)));
+    }
     return [...vus, ...(await this.diffuser(acceptees, rang))];
   }
 

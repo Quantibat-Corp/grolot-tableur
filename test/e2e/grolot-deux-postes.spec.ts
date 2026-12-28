@@ -1,4 +1,4 @@
-import { Classeur, Poste, type Geste, type Operation, type Photo } from './lib/grolot-postes';
+import { Classeur, Poste, type Geste, type Operation, type Pas as PasDunPoste, type Photo } from './lib/grolot-postes';
 import { expect, test } from './lib/l0';
 import { prng } from './lib/prng';
 
@@ -8,10 +8,12 @@ import { prng } from './lib/prng';
  */
 
 /** Écriture d'une autre source que les deux postes. */
-type Recue = { recue: Operation[] };
+type Recue = { recue: Operation[]; ensemble?: undefined };
 /** Valeurs attendues sur les deux écrans, par case de la feuille « A » (ou « B!E1 »). */
 type Vues = Record<string, string>;
-type Pas = [poste: 1 | 2, geste: Geste, ...details: string[]] | Recue | Vues;
+/** Gestes du poste 2, reçus d'un coup par le poste 1. */
+type Ensemble = { ensemble: PasDunPoste[]; recue?: undefined };
+type Pas = [poste: 1 | 2, ...PasDunPoste] | Recue | Ensemble | Vues;
 
 const cellule = (place: string, contenu: Record<string, unknown>, feuille = 'a') => ({
   l: `${feuille}l${place.slice(1)}`,
@@ -269,6 +271,151 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       { E5: '' },
       [1, 'rétablit'],
       { E5: '21' },
+    ],
+  },
+  'ANN-31 : plusieurs gestes de l’autre poste, reçus d’un coup': {
+    'formule changée, puis une ligne ajoutée': [
+      [1, 'tape', 'E5', '=A5*3'],
+      {
+        ensemble: [
+          ['tape', 'E5', '=A5*4'],
+          ['ajoute une ligne', 'A1'],
+        ],
+      },
+      { E6: '200' },
+      [1, 'annule'],
+      { E6: '200' },
+      [1, 'rétablit'],
+      { E6: '200' },
+    ],
+    'une ligne ajoutée, puis la formule remplacée par une valeur': [
+      [1, 'tape', 'E5', '=A5*3'],
+      {
+        ensemble: [
+          ['ajoute une ligne', 'A1'],
+          ['tape', 'E6', '42'],
+        ],
+      },
+      { E6: '42' },
+      [1, 'annule'],
+      { E6: '42' },
+    ],
+    'valeur changée puis remise comme elle était : elle est à l’autre': [
+      [1, 'tape', 'E3', 'ICI'],
+      {
+        ensemble: [
+          ['tape', 'E3', 'AILLEURS'],
+          ['tape', 'E3', 'ICI'],
+        ],
+      },
+      [1, 'annule'],
+      { E3: 'ICI' },
+    ],
+    'formule changée puis remise comme elle était : elle est à l’autre': [
+      [1, 'tape', 'E5', '=A5*3'],
+      {
+        ensemble: [
+          ['tape', 'E5', '=A5*4'],
+          ['tape', 'E5', '=A5*3'],
+          ['ajoute une ligne', 'A1'],
+        ],
+      },
+      { E6: '150' },
+      [1, 'annule'],
+      { E6: '150' },
+    ],
+    'lignes retirées ici, une formule changée puis une ligne ajoutée': [
+      [1, 'retire la ligne', 'A8'],
+      [1, 'retire la ligne', 'A2'],
+      {
+        ensemble: [
+          ['tape', 'D3', '=A3*7'],
+          ['ajoute une ligne', 'A1'],
+        ],
+      },
+      { D4: '280' },
+      [1, 'annule'],
+      { A3: '20', D5: '280' },
+      [1, 'annule'],
+      { D5: '280' },
+    ],
+    'une ligne retirée ici, une valeur tapée après une ligne ajoutée': [
+      [1, 'retire la ligne', 'A2'],
+      {
+        ensemble: [
+          ['ajoute une ligne', 'A1'],
+          ['tape', 'D4', '777'],
+        ],
+      },
+      { D4: '777' },
+      [1, 'annule'],
+      { A3: '20', D5: '777' },
+    ],
+    'formule changée, puis la feuille qu’elle lit renommée': [
+      [1, 'tape', 'E5', '=B!A2+1'],
+      {
+        ensemble: [
+          ['tape', 'E5', '=B!A2+500'],
+          ['ouvre', '1'],
+          ['renomme', 'Bis'],
+        ],
+      },
+      { E5: '520' },
+      [1, 'annule'],
+      { E5: '520' },
+    ],
+    'formule décalée par deux lignes ajoutées : Ctrl+Z la défait': [
+      [1, 'tape', 'E5', '=A5*3'],
+      {
+        ensemble: [
+          ['ajoute une ligne', 'A1'],
+          ['ajoute une ligne', 'A1'],
+          ['gras', 'B7'],
+        ],
+      },
+      { E7: '150' },
+      [1, 'annule'],
+      { E7: '' },
+      [1, 'rétablit'],
+      { E7: '150' },
+    ],
+  },
+  'ANN-32 : une case reçue en plusieurs fois': {
+    'son contenu, puis sa mise en forme': [
+      [1, 'tape', 'E3', 'ICI'],
+      [2, 'tape', 'E3', 'AILLEURS'],
+      [2, 'gras', 'E3'],
+      [1, 'annule'],
+      { E3: 'AILLEURS gras' },
+      [1, 'rétablit'],
+      { E3: 'AILLEURS gras' },
+    ],
+    'son contenu, puis une note, entre deux gestes d’ici': [
+      [1, 'gras', 'E3'],
+      [2, 'tape', 'E3', 'AILLEURS'],
+      [1, 'tape', 'E4', 'ICI'],
+      [2, 'note', 'E3', 'Vu'],
+      { E3: 'AILLEURS gras note Vu' },
+      [1, 'annule'],
+      { E3: 'AILLEURS gras note Vu', E4: '' },
+      [1, 'annule'],
+      { E3: 'AILLEURS note Vu' },
+    ],
+    'sa mise en forme, puis son contenu': [
+      [1, 'tape', 'E3', 'ICI'],
+      [2, 'gras', 'E3'],
+      [2, 'tape', 'E3', 'AILLEURS'],
+      [1, 'annule'],
+      { E3: 'AILLEURS gras' },
+    ],
+  },
+  'ANN-33 : geste devenu sans effet': {
+    'la ligne d’une saisie faite au loin, retirée ailleurs : Ctrl+Z défait la saisie d’avant': [
+      [1, 'tape', 'E3', 'ICI'],
+      [1, 'tape', 'P38', 'LOIN'],
+      [2, 'retire la ligne', 'A38'],
+      [1, 'annule'],
+      { E3: '' },
     ],
   },
   'ANN-28 : note changée ailleurs': {
@@ -988,6 +1135,7 @@ for (const [regle, scenes] of Object.entries(SCENES))
             const [poste, geste, ...details] = un;
             expect(await classeur.jouer(poste - 1, geste, ...details), repere).toEqual([]);
           } else if (Array.isArray(un.recue)) expect(await classeur.recevoir(un.recue), repere).toEqual([]);
+          else if (Array.isArray(un.ensemble)) expect(await classeur.jouerEnsemble(1, un.ensemble), repere).toEqual([]);
           else {
             const photos = await postes[0].photo();
             const vues = Object.fromEntries(Object.keys(un).map((place) => [place, valeur(photos, place)]));
@@ -1040,7 +1188,7 @@ const ETENDUES = [
 ];
 
 /** Un geste tiré au sort ; copier et couper se finissent par un collage. */
-function tirer(alea: () => number, marque: string): [Geste, ...string[]][] {
+function tirer(alea: () => number, marque: string): PasDunPoste[] {
   const entre = (n: number) => Math.floor(alea() * n);
   const place = (hauteur = 1, colonne = entre(5)) => {
     const ligne = entre(8) + 1;
@@ -1068,6 +1216,63 @@ function tirer(alea: () => number, marque: string): [Geste, ...string[]][] {
   return [[geste, place(geste === 'recopie' ? 3 : 1 + entre(2))]];
 }
 
+const [LISTE_L, LISTE_C] = ['C1:C6', 'A9:E9'];
+/** Lignes et colonnes d'une plage, comptées à partir de 1. */
+const placesDe = (plage: string) => {
+  const [debut, fin = debut] = plage.split(':');
+  const [colonne, ligne] = [(nom: string) => nom.charCodeAt(0) - 64, (nom: string) => Number(nom.slice(1))];
+  return { l1: ligne(debut), c1: colonne(debut), l2: ligne(fin), c2: colonne(fin) };
+};
+const nommer = ({ l1, c1, l2, c2 }: ReturnType<typeof placesDe>) =>
+  `${String.fromCharCode(64 + c1)}${l1}:${String.fromCharCode(64 + c2)}${l2}`;
+/** Liste de choix de la feuille ouverte, par plage. */
+const listes = (poste: Poste) =>
+  poste.frame.evaluate(() => {
+    const { elems = [] } = (window as any).Asc.editor.wbModel.getActiveWs().dataValidations ?? {};
+    const nom = ({ r1, c1, r2, c2 }: any) =>
+      [`${String.fromCharCode(65 + c1)}${r1 + 1}`, `${String.fromCharCode(65 + c2)}${r2 + 1}`].join(':');
+    return elems.flatMap(({ ranges }: any) => ranges.map(nom)).sort();
+  });
+
+test.describe('ANN-34 : listes de choix et lignes retirées depuis une case', () => {
+  test.describe.configure({ timeout: 120_000 });
+  const cas = [
+    ...['A1', 'A3', 'A6', 'A1:A6'].map((plage) => ({ geste: 'retire la ligne' as const, plage, liste: LISTE_L })),
+    ...['A2', 'C2', 'E2', 'A2:E2'].map((plage) => ({ geste: 'retire la colonne' as const, plage, liste: LISTE_C })),
+  ];
+  for (const { geste, plage, liste } of cas)
+    for (const ailleurs of [false, true])
+      test(`${geste} ${plage}, ${ailleurs ? 'puis une autre ajoutée ailleurs' : 'rien ailleurs'}`, async ({
+        browser,
+        baseURL,
+      }, testInfo) => {
+        const postes = [await Poste.ouvrir(browser, baseURL), await Poste.ouvrir(browser, baseURL)];
+        const classeur = await Classeur.lier(postes);
+        const { l1, c1, l2, c2 } = placesDe(liste);
+        const validations = [{ l1: `al${l1}`, c1: `ac${c1}`, l2: `al${l2}`, c2: `ac${c2}`, valeurs: ['Oui', 'Non'] }];
+        expect(await classeur.recevoir([{ op: 'feuille.modifier', feuille: 'a', validations }])).toEqual([]);
+        expect(await listes(postes[0])).toEqual([liste]);
+        expect(await classeur.jouer(0, geste, plage)).toEqual([]);
+        const retiree = placesDe(plage);
+        const [debut, fin] = geste === 'retire la ligne' ? (['l1', 'l2'] as const) : (['c1', 'c2'] as const);
+        const reste = placesDe(liste);
+        reste[fin] -= retiree[fin] - retiree[debut] + 1;
+        const attendue = reste[fin] < reste[debut] ? [] : [nommer(reste)];
+        expect(await listes(postes[0])).toEqual(attendue);
+        expect(await listes(postes[1])).toEqual(attendue);
+        const autre: PasDunPoste =
+          geste === 'retire la ligne' ? ['ajoute une ligne', 'A9'] : ['ajoute une colonne', 'H1'];
+        if (ailleurs) expect(await classeur.jouer(1, ...autre)).toEqual([]);
+        for (let fois = 0; fois < 2; fois += 1) {
+          expect(await classeur.jouer(0, 'annule')).toEqual([]);
+          expect(await listes(postes[0]), 'défait').toEqual([liste]);
+          expect(await classeur.jouer(0, 'rétablit')).toEqual([]);
+          expect(await listes(postes[0]), 'refait').toEqual(attendue);
+        }
+        for (const poste of postes) await poste.fermer(testInfo);
+      });
+});
+
 /** Parties jouées d'office, par leur graine ; `GROLOT_PARTIES=100-400` en joue d'autres. */
 const [de, a] = (process.env.GROLOT_PARTIES ?? '1-12').split('-').map(Number);
 const GESTES_PAR_PARTIE = 14;
@@ -1088,10 +1293,12 @@ test.describe('PAR : parties tirées au sort', () => {
         const joues: string[] = [];
         for (let rang = 0; rang < GESTES_PAR_PARTIE; rang += 1) {
           const poste = nombre === 2 && alea() > 0.6 ? 1 : 0;
-          for (const geste of tirer(alea, `P${poste + 1}-${rang}`)) {
-            joues.push(`${poste + 1} ${geste.join(' ')}`);
-            expect(await classeur.jouer(poste, ...geste), `graine ${graine}\n${joues.join('\n')}`).toEqual([]);
-          }
+          const tires = tirer(alea, `P${poste + 1}-${rang}`);
+          // Les gestes de l'autre arrivent souvent à plusieurs.
+          if (poste) for (let n = 0; alea() > 0.5; n += 1) tires.push(...tirer(alea, `P2-${rang}-${n}`));
+          joues.push(`${poste + 1} ${tires.map((geste) => geste.join(' ')).join(' + ')}`);
+          const repere = `graine ${graine}\n${joues.join('\n')}`;
+          expect(await classeur.jouerEnsemble(poste, tires), repere).toEqual([]);
         }
         if (nombre === 2) {
           expect(await classeur.rouvrir(1), `graine ${graine}, rouvert\n${joues.join('\n')}`).toEqual([]);
