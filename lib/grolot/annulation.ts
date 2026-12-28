@@ -1,8 +1,9 @@
 // Ctrl+Z ne défait que les gestes de l'utilisateur. Défait, un changement venu de Grolot repartirait comme une saisie d'ici :
 // celui qui l'a fait ailleurs le perdrait.
 
+import { memesVolets } from './disposition';
 import { dAffichage } from './genres-de-gestes';
-import type { Ombre, Operation } from './ombre';
+import { type FeuilleOmbre, memesFusions, type Ombre, type Operation } from './ombre';
 
 /**
  * Ce que l'écriture de Grolot devient dans la pile : elle en sort ; elle y reste, défaite comme un geste d'ici ; ou elle
@@ -105,6 +106,14 @@ export function effetDunDeplacement(operations: Operation[], ombre: Ombre): Effe
 
 const DISPOSITION = ['masquee', 'fusions', 'volets'];
 
+/** Ce réglage redit celui de l'écran : Grolot le renvoie quand un autre l'a changé là où il ne reste plus rien. */
+const redit = (cle: string, operation: Operation, feuille: FeuilleOmbre): boolean =>
+  cle === 'fusions'
+    ? memesFusions(operation.fusions, feuille.fusions)
+    : cle === 'volets'
+      ? memesVolets(operation.volets ?? {}, feuille.volets)
+      : cle === 'masquee' && operation.masquee === feuille.masquee;
+
 /** Feuilles de l'éditeur dont ces opérations changent les fusions, les volets ou le masquage, ou les `champs` donnés. */
 export const feuillesDisposees = (
   operations: Operation[],
@@ -112,9 +121,8 @@ export const feuillesDisposees = (
   champs: readonly string[] = DISPOSITION,
 ): Set<string> =>
   new Set(
-    operations.flatMap((operation) =>
-      operation.op === 'feuille.modifier' && champs.some((cle) => cle in operation)
-        ? (ombre.parId(operation.feuille)?.wsId ?? [])
-        : [],
-    ),
+    operations.flatMap((operation) => {
+      const feuille = operation.op === 'feuille.modifier' ? ombre.parId(operation.feuille) : undefined;
+      return feuille && champs.some((cle) => cle in operation && !redit(cle, operation, feuille)) ? feuille.wsId : [];
+    }),
   );

@@ -73,6 +73,16 @@ function matricielleLa(range: any, formule: string): { ref: Plage; etendue?: Ete
 
 const caseDe = (ws: any, ligne: number, colonne: number) => ws.getRange3(ligne, colonne, ligne, colonne);
 
+/** La formule qui part de cette première case remplit-elle encore toute son étendue ? Une écriture a pu en vider une case. */
+function entiere(ws: any, { r1, c1, r2, c2 }: Plage): boolean {
+  let remplies = 0;
+  ws.getRange3(r1, c1, r2, c2)._foreachNoEmpty((cell: any) => {
+    const ref = cell.getFormulaParsed?.()?.getArrayFormulaRef?.();
+    if (ref?.r1 === r1 && ref.c1 === c1) remplies += 1;
+  });
+  return remplies === (r2 - r1 + 1) * (c2 - c1 + 1);
+}
+
 /**
  * Vide les cases de cette formule, et elles seules : tant que l'éditeur n'a pas recalculé, son étendue couvre encore la case
  * où un autre vient d'écrire.
@@ -286,8 +296,8 @@ export function poserMatricielle(
 ) {
   const seule = caseDe(ws, ligne, colonne);
   const deja = matricielleLa(seule, formule);
-  // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue.
-  if (deja && (!etendue || deja.etendue === etendue)) return;
+  // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue, sans case perdue.
+  if (deja && (!etendue || (deja.etendue === etendue && entiere(ws, deja.ref)))) return;
   // Remplie depuis une autre case, elle n'emporte pas la formule qui la remplissait.
   if (deja?.etendue) viderLaFormule(ws, deja.ref);
   else if (deja) seule.cleanText();

@@ -108,13 +108,22 @@ describe('gestes à rétablir', () => {
 });
 
 describe('feuilles dont une écriture change les fusions, les volets ou le masquage', () => {
-  const ombre = { parId: (id: string) => (id === 'f' ? { wsId: '1' } : undefined) } as never;
+  const [fusion, autre] = [
+    { l1: 'a', c1: 'b', l2: 'a', c2: 'c' },
+    { l1: 'd', c1: 'b', l2: 'd', c2: 'c' },
+  ];
+  const feuille = { wsId: '1', fusions: [fusion, autre], volets: { l: 1 }, masquee: true };
+  const ombre = { parId: (id: string) => (id === 'f' ? feuille : undefined) } as never;
 
   it.each<[Operation, string[]]>([
     [{ op: 'feuille.modifier', feuille: 'f', fusions: [] }, ['1']],
     [{ op: 'feuille.modifier', feuille: 'f', volets: null }, ['1']],
     [{ op: 'feuille.modifier', feuille: 'f', validations: [] }, []],
     [{ op: 'feuille.modifier', feuille: 'f', masquee: false }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'f', fusions: [autre, fusion] }, []],
+    [{ op: 'feuille.modifier', feuille: 'f', volets: { l: 1, c: 0 } }, []],
+    [{ op: 'feuille.modifier', feuille: 'f', masquee: true }, []],
+    [{ op: 'feuille.modifier', feuille: 'f', fusions: [autre, fusion], volets: { l: 2 } }, ['1']],
     [{ op: 'feuille.modifier', feuille: 'inconnue', fusions: [] }, []],
     [{ op: 'feuille.modifier', feuille: 'f', nom: 'N' }, []],
     [{ op: 'ligne.modifier', ligne: 'l', masquee: true }, []],

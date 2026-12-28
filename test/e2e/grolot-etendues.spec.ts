@@ -80,6 +80,17 @@ type Scene = {
 const PRODUIT = '=SUM(Deux!B1:B2*Deux!B1:B2)';
 const COPIE = '=Deux!B1:B2';
 const PERDUE = '=SEQUENCE(#REF!,Deux!B1)';
+const TRIPLE = '=A1:A3*2';
+/** Une formule fixe sur trois cases, `C1:C3`, qui double les trois nombres de la première colonne. */
+const fixe = () =>
+  feuilleNeuve('Un', 'u', 0, {
+    '1:1': nombre(10),
+    '2:1': nombre(20),
+    '3:1': nombre(30),
+    '1:3': formule(TRIPLE, 20, '3x1'),
+    '2:3': formule(TRIPLE, 40),
+    '3:3': formule(TRIPLE, 60),
+  });
 const SCENES: Scene[] = [
   {
     titre: 'une ligne ajoutée ici pendant que la formule arrivait, étendue corrigée ensuite',
@@ -204,6 +215,57 @@ const SCENES: Scene[] = [
     valeurs: [['1'], ['2']],
     etendues: ['B4:B5'],
     renvoyees: [],
+  },
+  {
+    titre: 'formule fixe dont une case est vidée, puis redite avec la même étendue',
+    un: fixe(),
+    deux: deux(1, 2),
+    lots: [[ecrire('u', { '3:3': { v: '' } }), ecrire('u', { '1:3': formule(TRIPLE, 20, '3x1') })]],
+    plage: 'C1:C4',
+    valeurs: [['20'], ['40'], ['60'], ['']],
+    etendues: ['C1:C3'],
+  },
+  {
+    titre: 'formule fixe gênée par un texte, puis dégagée, en un seul lot',
+    un: fixe(),
+    deux: deux(1, 2),
+    lots: [
+      [
+        ecrire('u', { '1:3': formule(TRIPLE, 20, '1x1'), '2:3': { v: '' }, '3:3': { v: 'X' } }),
+        ecrire('u', { '3:3': { v: '' } }),
+        ecrire('u', { '1:3': formule(TRIPLE, 20, '3x1'), '2:3': formule(TRIPLE, 40), '3:3': formule(TRIPLE, 60) }),
+      ],
+    ],
+    plage: 'C1:C4',
+    valeurs: [['20'], ['40'], ['60'], ['']],
+    etendues: ['C1:C3'],
+    renvoyees: [],
+  },
+  {
+    titre: 'ligne supprimée puis rendue au milieu d’une formule fixe, en un seul lot',
+    un: fixe(),
+    deux: deux(1, 2),
+    lots: [
+      [
+        { op: 'lignes.supprimer', feuille: 'u', ids: ['ul2'] },
+        ecrire('u', { '1:3': formule('=A1:A2*2', 20, '2x1'), '3:3': formule('=A1:A2*2', 60) }),
+        ligne('u', 1, 'rendue'),
+        {
+          op: 'cellules.ecrire',
+          feuille: 'u',
+          cellules: [
+            { l: 'rendue', c: 'uc1', ...nombre(20) },
+            { l: 'ul1', c: 'uc3', ...formule(TRIPLE, 20, '2x1') },
+            { l: 'rendue', c: 'uc3', ...formule(TRIPLE, 40) },
+            { l: 'ul3', c: 'uc3', t: 's', v: '' },
+          ],
+        },
+        ecrire('u', { '1:3': formule(TRIPLE, 20, '3x1') }),
+      ],
+    ],
+    plage: 'C1:C4',
+    valeurs: [['20'], ['40'], ['60'], ['']],
+    etendues: ['C1:C3'],
   },
   {
     titre: 'référence perdue dans un classeur créé dans Grolot',

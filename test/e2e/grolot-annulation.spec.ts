@@ -134,6 +134,27 @@ test.describe('Grolot : annuler et rétablir', () => {
     expect(await lire(frame, 'D4', undefined, true)).toEqual([['SUM(A2:A4)']]);
   });
 
+  test('ANN-38 : des fusions que Grolot redit telles quelles laissent rendre la ligne supprimée ici', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    const avant = await lire(frame, 'A1:D5');
+    await frame.evaluate(() => {
+      const api = (window as any).Asc.editor;
+      api.wb.getWorksheet().setSelection(new (window as any).Asc.Range(0, 2, 0, 2));
+      api.asc_deleteCells((window as any).Asc.c_oAscDeleteOptions.DeleteRows);
+    });
+    await page.waitForTimeout(900);
+    expect((await envoyees(page))[0]).toMatchObject({ op: 'lignes.supprimer', ids: ['l3'] });
+    // Un autre avait fusionné deux cases de cette ligne : rien n'en reste, et l'écran n'avait pas d'autre fusion.
+    const fusions = { op: 'feuille.modifier', feuille: 'metre', fusions: [] };
+    expect(await appliquer(page, [fusions], 'ailleurs')).toBe('sheet:applied');
+    expect(await annulables(frame)).toEqual([true, false]);
+    await raccourci(page, 'ControlOrMeta+z');
+    expect(await lire(frame, 'A1:D5')).toEqual(avant);
+  });
+
   test('ANN-12 : la ligne ajoutée par « Ajouter une note », ou retirée vide, laisse défaire les gestes d’avant', async ({
     page,
   }) => {
