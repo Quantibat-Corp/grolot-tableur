@@ -315,6 +315,103 @@ describe('cases qu’une formule sur plusieurs cases remplit', () => {
       ],
     ]);
   });
+
+  describe('prises par une formule qui reste où elle est', () => {
+    const [OP, RESULTATS] = ['cellules.ecrire', 'cellules.resultats'];
+    const fin = { '3:0': { t: 'n', v: '9' } } as const;
+
+    it('à une autre formule : la première case part avec elles, avec son étendue', () => {
+      const autre = { t: 'n', v: '7', f: '=A9' } as const;
+      const avant = { '0:0': suite('#SPILL!', '1x1d'), '1:0': autre, ...fin };
+      const apres = { '0:0': suite('1', '3x1d'), '1:0': suite('2'), '2:0': suite('3'), ...fin };
+      expect(envoi(avant, apres)).toEqual([
+        [
+          OP,
+          [
+            [1, SUITE, undefined],
+            [0, SUITE, '3x1d'],
+          ],
+        ],
+        [
+          RESULTATS,
+          [
+            [0, SUITE, '3x1d'],
+            [2, SUITE, undefined],
+          ],
+        ],
+      ]);
+    });
+
+    it('à la même formule posée ailleurs et toujours là : dites, bien que leur texte n’ait pas changé', () => {
+      const f = '=CARRE(2)';
+      const case_ = (v: string, m?: string): CelluleLue => ({ t: 'n', v, f, ...(m ? { m } : {}) });
+      const genee = { t: 'e', v: '#SPILL!', f, m: '1x1d' } as const;
+      const avant = {
+        '0:1': genee,
+        '1:0': case_('1', '2x2d'),
+        '1:1': case_('2'),
+        '2:0': case_('3'),
+        '2:1': case_('4'),
+      };
+      const apres = {
+        '0:1': case_('1', '2x2d'),
+        '0:2': case_('2'),
+        '1:0': genee,
+        '1:1': case_('3'),
+        '1:2': case_('4'),
+      };
+      const ombre = new Ombre();
+      const { feuille } = ombre.creer(feuilleLue(avant, { lignes: 3, colonnes: 3 }));
+      const dites = ombre
+        .ecarts(feuille, feuilleLue(apres, { lignes: 3, colonnes: 3 }))
+        .map(({ op, cellules }) => [
+          op,
+          (cellules as any[]).map((c) => [
+            `${feuille.lignes.indexOf(c.l)}:${feuille.colonnes.indexOf(c.c)}`,
+            c.f ?? null,
+            c.s?.mat || c.m || '',
+          ]),
+        ]);
+      expect(dites).toEqual([
+        [
+          OP,
+          [
+            ['1:1', f, ''],
+            ['0:1', f, '2x2d'],
+          ],
+        ],
+        [
+          RESULTATS,
+          [
+            ['0:1', f, '2x2d'],
+            ['0:2', f, ''],
+            ['1:0', f, '1x1d'],
+            ['1:2', f, ''],
+            ['2:0', '', ''],
+            ['2:1', '', ''],
+          ],
+        ],
+      ]);
+    });
+
+    it('redites quand elle retrouve la taille qu’elle avait : Grolot les a vidées entre-temps', () => {
+      const ombre = new Ombre();
+      const etat = (...valeurs: string[]) =>
+        feuilleLue(
+          Object.fromEntries(valeurs.map((v, r) => [`${r}:0`, suite(v, r ? undefined : `${valeurs.length}x1d`)])),
+          { lignes: 4, colonnes: 1 },
+        );
+      const { feuille } = ombre.creer(etat('1', '2', '3'));
+      // Une réponse de Grolot, partie avant qu'il apprenne la réduction, rend la dernière case à la copie.
+      feuille.cellules.set(`${feuille.lignes[0]}|${feuille.colonnes[0]}`, suite('1', '2x1d'));
+      const [{ op, cellules }] = ombre.ecarts(feuille, etat('1', '2', '3'));
+      expect(op).toBe(RESULTATS);
+      expect((cellules as any[]).map(({ l, f, m }) => [feuille.lignes.indexOf(l), f, m])).toEqual([
+        [0, SUITE, '3x1d'],
+        [2, SUITE, ''],
+      ]);
+    });
+  });
 });
 
 describe('étendue récrite, dont la même formule remplit les cases depuis une autre', () => {

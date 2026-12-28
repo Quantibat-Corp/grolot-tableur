@@ -10,6 +10,7 @@ import {
   poserMatricielle,
   poserMatricielles,
   rempliesParLeurFormule,
+  viderLaFormule,
 } from '../../lib/grolot/matrices';
 
 const win = {
@@ -246,6 +247,14 @@ describe('formules matricielles', () => {
       expect([deloger(ws, [prise]), videes]).toEqual([[], []]);
     });
 
+    it('la même formule posée depuis une autre première case : c’est l’autre qui prend la place', () => {
+      const [tete, prise] = [ecriture('=SEQUENCE(3)', '3x1d', 1, 1), ecriture('=SEQUENCE(3)', undefined, 2, 1)];
+      const { ws } = ecran();
+      expect(deloger(ws, [prise], [tete])).toEqual([{ ligne: 0, colonne: 1, cellule: { f, m: '1x1d' } }]);
+      expect(deloger(ws, [prise], [ecriture('=SEQUENCE(3)', '3x1d', 0, 1)])).toEqual([]);
+      expect(deloger(ws, [prise], [ecriture('=SEQUENCE(3)', '3x1d', 5, 5)])).toEqual([]);
+    });
+
     it('dans la même demande : dite sur sa seule case, l’autre passe avant elle', () => {
       const tete = ecriture(f, '3x1d', 0, 1);
       const etendue = (...autres: ReturnType<typeof ecriture>[]) => cederLaPlace([tete], autres)[0].cellule.m;
@@ -260,6 +269,42 @@ describe('formules matricielles', () => {
       }
       const fixe = ecriture(f, '3x1', 0, 1);
       expect(cederLaPlace([fixe], [valeur])).toEqual([fixe]);
+    });
+  });
+
+  describe('une formule vidée n’emporte pas ce qu’un autre vient d’écrire dans son étendue', () => {
+    /** Feuille où une formule tient B1:B3 ; `autres` : ce que ses cases portent maintenant d'autre. */
+    const ecran = (autres: Record<number, string>) => {
+      const cases = new Map([0, 1, 2].map((ligne) => [ligne, autres[ligne] ?? null]));
+      const formule = { getArrayFormulaRef: () => ({ r1: 0, c1: 1, r2: 2, c2: 1 }) };
+      const plage = (r1: number, _c1: number, r2: number) => ({
+        cleanText: () => {
+          for (let ligne = r1; ligne <= r2; ligne += 1) cases.set(ligne, '');
+        },
+        _foreachNoEmpty: (voir: (cellule: any) => void) => {
+          for (const [nRow, v] of cases)
+            if (r1 <= nRow && nRow <= r2)
+              voir({
+                nRow,
+                nCol: 1,
+                getFormulaParsed: () => (v === null ? formule : null),
+                isFormula: () => v === null,
+                getValueWithoutFormat: () => v ?? '1',
+              });
+        },
+      });
+      return { ws: { getRange3: plage }, cases };
+    };
+
+    it.each([
+      ['seule dans son étendue', {}, ['', '', '']],
+      ['une valeur au milieu', { 1: '5' }, ['', '5', '']],
+      ['une valeur au bout', { 2: '5' }, ['', '', '5']],
+      ['une case déjà vidée', { 1: '' }, ['', '', '']],
+    ])('%s', (_titre, autres, attendues) => {
+      const { ws, cases } = ecran(autres);
+      viderLaFormule(ws, { r1: 0, c1: 1, r2: 2, c2: 1 });
+      expect([...cases.values()]).toEqual(attendues);
     });
   });
 

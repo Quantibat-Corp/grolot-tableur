@@ -7,6 +7,7 @@ vi.mock('../../lib/grolot/matrices', () => ({
     posees.formules.filter(({ ref }) => ref.r1 <= r2 && r1 <= ref.r2 && ref.c1 <= c2 && c1 <= ref.c2),
   poserMatricielle: (_win: unknown, _ws: unknown, l: number, c: number, texte: string, etendue: string) =>
     posees.journal.push(`${l}:${c} ${texte} ${etendue}`),
+  viderLaFormule: (ws: any, { r1, c1, r2, c2 }: any) => ws.getRange3(r1, c1, r2, c2).cleanText(),
 }));
 
 class Range {

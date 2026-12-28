@@ -6,7 +6,7 @@
 //   restantes ; une formule qui suit la taille de son résultat se repose à sa place, et part avec sa première case.
 
 import type { Axe, Plage } from './disposition';
-import { matriciellesDe, poserMatricielle } from './matrices';
+import { matriciellesDe, poserMatricielle, viderLaFormule } from './matrices';
 import { entieres } from './mouvements';
 
 const MARQUE = Symbol.for('grolot.etendues-traversees');
@@ -93,7 +93,7 @@ function laisserPasser(
   const teteRetiree = !ajout && ref[debut] >= premier;
   const suit = estDynamique(formule) ? 'd' : '';
   const texte = `=${ws.getRange3(ref.r1, ref.c1, ref.r1, ref.c1).getFormula()}`;
-  ws.getRange3(ref.r1, ref.c1, ref.r2, ref.c2).cleanText();
+  viderLaFormule(ws, ref);
   if (suit && teteRetiree) return () => {};
   const seule = { ...ref, [debut]: teteRetiree ? dernier + 1 : ref[debut] };
   const retirees = Math.min(ref[fin], dernier) - Math.max(ref[debut], premier) + 1;

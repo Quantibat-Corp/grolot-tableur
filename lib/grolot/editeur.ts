@@ -422,7 +422,7 @@ export function ecrireCellules(
   const remplie = rempliesParLeurFormule(aPoser);
   const ecrites = new Set([...ecritures, ...enAttente].map(({ ligne, colonne }) => cle(ligne, colonne)));
   const reservee = (ecriture: Ecriture) => differees.has(cle(ecriture.ligne, ecriture.colonne)) || remplie(ecriture);
-  const delogees = deloger(ws, ecritures.filter(reservee));
+  const delogees = deloger(ws, ecritures.filter(reservee), aPoser);
   for (const ecriture of ecritures) {
     const { ligne, colonne, cellule } = ecriture;
     ecrireCellule(win, sheet, ligne, colonne, cellule, reservee(ecriture));

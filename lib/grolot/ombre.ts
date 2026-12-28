@@ -2,7 +2,17 @@
 // dernier contenu connu de chaque cellule. Les écarts entre l'éditeur et cette copie deviennent les opérations
 // envoyées à Grolot.
 
-import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debordements';
+import {
+  A_RENDRE,
+  type Agrandie,
+  casesGagnees,
+  casesReprises,
+  deborde,
+  debordements,
+  matricesDe,
+  premieresDe,
+  type Tete,
+} from './debordements';
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
 import { cleDeFormule, memeFormule } from './formules';
@@ -228,8 +238,9 @@ export class Ombre {
    * Amène la copie d'une feuille à ce que l'éditeur affiche, sans rien émettre. Une formule garde pourtant le résultat
    * que Grolot en connaît : celui qu'il vient d'écrire (`ecrites`, par identifiants), sinon celui de la copie. L'écart
    * avec l'écran part au prochain envoi, sauf celui d'une formule que ce poste ne sait pas calculer (`incalculable`).
-   * `deplacee` : des lignes ou des colonnes ont bougé, les formules sur plusieurs cases sont toutes à rendre. Ce que l'éditeur montre au-delà des lignes et des colonnes de Grolot attend la prochaine
-   * saisie de la feuille, qui les lui annonce.
+   * `deplacee` : des lignes ou des colonnes ont bougé, les formules sur plusieurs cases sont toutes à rendre. Sinon, seule
+   * l'est une case que l'une d'elles remplit et où Grolot en a une autre. Ce que l'éditeur montre au-delà des lignes et des
+   * colonnes de Grolot attend la prochaine saisie de la feuille, qui les lui annonce.
    */
   absorber(
     feuille: FeuilleOmbre,
@@ -242,7 +253,13 @@ export class Ombre {
       const [gardee, tenu] = [avant.get(id), tenus.get(id)];
       return ecrites.get(id) ?? (gardee && tenu ? { ...gardee, ...tenu } : gardee);
     };
-    const aRendre = deplacee ? matricesDe(lue.cellules) : () => false;
+    let occupee: ReturnType<typeof matricesDe> | undefined;
+    const aRendre = (r: number, c: number, cellule: CelluleLue, grolot: string) => {
+      const autre = !cellule.m && grolot !== cellule.f && !memeFormule(grolot, cellule.f ?? '');
+      if (!deplacee && !autre) return false;
+      occupee ??= matricesDe(lue.cellules);
+      return occupee(r, c);
+    };
     const montrees = new Set<string>();
     const formules = new Set<string>();
     let due = false;
@@ -267,7 +284,7 @@ export class Ombre {
         continue;
       }
       formules.add(id);
-      if (!grolot?.f || aRendre(r, c)) {
+      if (!grolot?.f || aRendre(r, c, cellule, grolot.f)) {
         due = true;
         const reste = sansContenu(cellule);
         if (grolot?.f) feuille.cellules.set(id, { ...VIDE, ...reste, f: cellule.f, m: A_RENDRE });
@@ -589,6 +606,7 @@ export class Ombre {
     const ecritures: CelluleDb[] = [];
     const resultats: ResultatDb[] = [];
     const vues = new Set<string>();
+    const [agrandies, premieres]: [Agrandie[], Tete[]] = [[], []];
     const tetes = saisie ? this.formules(feuille) : [];
     const { gagnee, perdue } = saisie ? debordements(tetes, lue.cellules) : { gagnee: () => true, perdue: () => true };
     for (const [position, cellule] of lue.cellules) {
@@ -598,6 +616,10 @@ export class Ombre {
       const id = ident(ligne, colonne);
       vues.add(id);
       let precedente = feuille.cellules.get(id);
+      if (deborde(cellule)) {
+        premieres.push({ ligne: r, colonne: c, cellule });
+        if (cellule.m !== precedente?.m) agrandies.push({ ligne: r, colonne: c, cellule, avant: precedente });
+      }
       if (celluleEgale(precedente, cellule)) {
         if (!cellule.f || memeResultat(precedente!, cellule)) continue;
         feuille.cellules.set(id, cellule);
@@ -643,8 +665,22 @@ export class Ombre {
       if (saisie && !recalculee) ecritures.push(this.ecriture(feuille, l, c, VIDE, precedente));
       else resultats.push(resultatDb(l, c, VIDE));
     }
+    const dejaDites = new Set<string>();
+    const ecrites = new Set(ecritures.map(({ l, c }) => ident(l, c)));
+    for (const [l, c, cellule] of casesReprises(feuille, tetes, agrandies, ecrites)) {
+      ecritures.push(this.ecriture(feuille, l, c, cellule, { ...VIDE, ...sansContenu(cellule) }));
+      dejaDites.add(ident(l, c));
+    }
+    for (const { ligne, colonne, cellule } of premieresDe(feuille, premieres, ecritures)) {
+      const [l, c] = [feuille.lignes[ligne], feuille.colonnes[colonne]];
+      const tenue = { ...cellule, ...feuille.tenus.get(ident(l, c)) };
+      ecritures.push(this.ecriture(feuille, l, c, tenue, tenue));
+    }
     const reprises = ecritures.length ? this.reprises(feuille, tetes, ecritures) : new Map<string, ResultatDb>();
-    const recalcules = [...resultats.filter(({ l, c }) => !reprises.has(ident(l, c))), ...reprises.values()];
+    for (const id of reprises.keys()) dejaDites.add(id);
+    const recalcules = [...resultats.filter(({ l, c }) => !dejaDites.has(ident(l, c))), ...reprises.values()];
+    const dites = new Set([...ecritures, ...recalcules].map(({ l, c }) => ident(l, c)));
+    for (const [l, c, cellule] of casesGagnees(feuille, agrandies, dites)) recalcules.push(resultatDb(l, c, cellule));
     for (const [op, cellules] of [
       ['cellules.ecrire', ecritures],
       ['cellules.resultats', recalcules],

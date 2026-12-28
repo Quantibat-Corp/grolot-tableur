@@ -74,6 +74,23 @@ function matricielleLa(range: any, formule: string): { ref: Plage; etendue?: Ete
 const caseDe = (ws: any, ligne: number, colonne: number) => ws.getRange3(ligne, colonne, ligne, colonne);
 
 /**
+ * Vide les cases de cette formule, et elles seules : tant que l'éditeur n'a pas recalculé, son étendue couvre encore la case
+ * où un autre vient d'écrire.
+ */
+export function viderLaFormule(ws: any, { r1, c1, r2, c2 }: Plage): void {
+  const range = ws.getRange3(r1, c1, r2, c2);
+  const siennes: any[] = [];
+  let seule = true;
+  range._foreachNoEmpty((cell: any) => {
+    const ref = cell.getFormulaParsed?.()?.getArrayFormulaRef?.();
+    if (ref?.r1 === r1 && ref.c1 === c1) siennes.push(caseDe(ws, cell.nRow, cell.nCol));
+    else if (cell.isFormula() || cell.getValueWithoutFormat() !== '') seule = false;
+  });
+  if (seule) range.cleanText();
+  else for (const sienne of siennes) sienne.cleanText();
+}
+
+/**
  * Parmi ces écritures, celles qu'une même formule écrite avec elles remplit depuis une autre case. Une autre formule dans
  * son étendue n'est pas à elle : elle la gêne, comme une valeur.
  */
@@ -146,17 +163,22 @@ export function casesDejaRemplies(win: any, ws: any, ecritures: Matricielle[], e
 }
 
 /**
- * Formules de l'écran qui suivent la taille de leur résultat, dont une case revient à une autre formule. Vidées, puis à
- * reposer après elle sur leur seule case : d'elles-mêmes, elles reprendraient la place avant que l'autre soit posée.
+ * Formules de l'écran qui suivent la taille de leur résultat, dont une case revient à une autre formule, parmi `aPoser` ou
+ * non. Vidées, puis à reposer après elle sur leur seule case : d'elles-mêmes, elles reprendraient la place avant que l'autre
+ * soit posée. La même formule posée depuis une autre première case en est une autre.
  */
-export function deloger(ws: any, reservees: Matricielle[]): Matricielle[] {
+export function deloger(ws: any, reservees: Matricielle[], aPoser: Matricielle[] = []): Matricielle[] {
   const delogees = new Map<string, Matricielle>();
+  const attendue = rempliesParLeurFormule(aPoser);
+  const posee = ({ r1, c1 }: Plage, f: string) =>
+    aPoser.some((tete) => tete.ligne === r1 && tete.colonne === c1 && memeFormule(tete.cellule.f ?? '', f));
   for (const { ligne, colonne, cellule } of reservees)
     for (const { formule, ref } of matriciellesDe(ws, { r1: ligne, c1: colonne, r2: ligne, c2: colonne })) {
       const f = `=${formule.getFormula()}`;
       const premiere = ref.r1 === ligne && ref.c1 === colonne;
-      if (premiere || (formule.getCm?.() ?? null) === null || memeFormule(f, cellule.f ?? '')) continue;
-      ws.getRange3(ref.r1, ref.c1, ref.r2, ref.c2).cleanText();
+      if (premiere || (formule.getCm?.() ?? null) === null) continue;
+      if (memeFormule(f, cellule.f ?? '') && (posee(ref, f) || !attendue({ ligne, colonne, cellule }))) continue;
+      viderLaFormule(ws, ref);
       delogees.set(`${ref.r1}:${ref.c1}`, { ligne: ref.r1, colonne: ref.c1, cellule: { f, m: '1x1d' } });
     }
   return [...delogees.values()];
@@ -195,9 +217,10 @@ export function viderRemplacees(ws: any, ecritures: Matricielle[]): void {
       if (!memeFormule(`=${cell.getFormula()}`, cellule.f ?? '')) suite = ref;
     });
     if (!suite) continue;
-    const range = ws.getRange3(ligne, colonne, (suite as Plage).r2, (suite as Plage).c2);
-    range.cleanText();
-    ws.workbook.handlers?.trigger('cleanCellCache', ws.getId(), [range.bbox], true);
+    const { r2, c2 } = suite as Plage;
+    viderLaFormule(ws, { r1: ligne, c1: colonne, r2, c2 });
+    const { bbox } = ws.getRange3(ligne, colonne, r2, c2);
+    ws.workbook.handlers?.trigger('cleanCellCache', ws.getId(), [bbox], true);
   }
 }
 
@@ -266,8 +289,8 @@ export function poserMatricielle(
   // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue.
   if (deja && (!etendue || deja.etendue === etendue)) return;
   // Remplie depuis une autre case, elle n'emporte pas la formule qui la remplissait.
-  const { r1, c1, r2, c2 } = deja?.etendue ? deja.ref : { r1: ligne, c1: colonne, r2: ligne, c2: colonne };
-  if (deja) ws.getRange3(r1, c1, r2, c2).cleanText();
+  if (deja?.etendue) viderLaFormule(ws, deja.ref);
+  else if (deja) seule.cleanText();
   enAnglais(win, () => {
     const poser = (p: Plage, options?: unknown) => {
       const bbox = new win.Asc.Range(p.c1, p.r1, p.c2, p.r2);
@@ -352,6 +375,5 @@ export function teteDe(ws: any, ligne: number, colonne: number): [ligne: number,
 
 /** Vide toutes les cases de la formule sur plusieurs cases qui passe ici : reposée, elle les reprend toutes. */
 export function viderEtendue(ws: any, ligne: number, colonne: number): void {
-  for (const { ref } of matriciellesDe(ws, { r1: ligne, c1: colonne, r2: ligne, c2: colonne }))
-    ws.getRange3(ref.r1, ref.c1, ref.r2, ref.c2).cleanText();
+  for (const { ref } of matriciellesDe(ws, { r1: ligne, c1: colonne, r2: ligne, c2: colonne })) viderLaFormule(ws, ref);
 }
