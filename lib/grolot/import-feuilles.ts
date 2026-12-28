@@ -9,6 +9,7 @@
 // (feuille.creer, puis lignes, colonnes et cellules). La première feuille ajoutée s'ouvre.
 
 import { prepareSpreadsheetBytes } from '../converter';
+import { poserEnAnglais } from './formules';
 
 /** Formats lus. */
 export const FORMATS_IMPORT = ['xlsx', 'xls', 'ods'] as const;
@@ -107,7 +108,7 @@ export function renommerFeuilles(formule: string, renommages: Map<string, string
 }
 
 /** Formules de la feuille `ws` (classeur à part) réécrites vers les feuilles renommées. */
-function renommerReferences(ws: any, renommages: Map<string, string>): void {
+function renommerReferences(win: any, ws: any, renommages: Map<string, string>): void {
   const reecrites: { ligne: number; colonne: number; formule: string }[] = [];
   const lignes = ws.getRowsCount();
   const colonnes = ws.getColsCount();
@@ -119,7 +120,7 @@ function renommerReferences(ws: any, renommages: Map<string, string>): void {
     if (nouvelle !== formule) reecrites.push({ ligne: cell.nRow, colonne: cell.nCol, formule: nouvelle });
   });
   for (const { ligne, colonne, formule } of reecrites) {
-    ws.getRange3(ligne, colonne, ligne, colonne).setValue(`=${formule}`);
+    poserEnAnglais(win, ws.getRange3(ligne, colonne, ligne, colonne), `=${formule}`);
   }
 }
 
@@ -214,7 +215,7 @@ export class ImportFeuilles {
         lues.forEach((ws, rang) => ws.setName(source.noms[rang]));
         // Lues comme un collage, les formules gardent le nom des feuilles du fichier : sans ce renommage, une
         // référence à « Métré » viserait la feuille Métré du classeur ouvert plutôt que « Métré (2) » importée.
-        if (renommages.size) for (const ws of lues) renommerReferences(ws, renommages);
+        if (renommages.size) for (const ws of lues) renommerReferences(win, ws, renommages);
         for (const ws of lues) {
           classeur.nActive = ws.getIndex();
           source.contenus.push(copie.getBinaryForCopy(ws, null, null, true, true));

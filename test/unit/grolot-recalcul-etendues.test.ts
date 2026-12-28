@@ -26,13 +26,16 @@ type Case = { formule?: any; valeur?: string };
  * Moteur réduit, une formule en ligne 1, colonne 1 : `resultats` donne la hauteur qu'elle demande à chaque passage du
  * calcul ; `journal` garde les plages signalées aux formules qui les lisent, « calcul » à chaque passage ; `videes`, les
  * cases vidées avec l'étendue que la formule portait alors, celle que garde l'historique ; `oubliees`, les formules
- * retirées de la liste des gênées ; `reposees`, les feuilles où le moteur les repose, avec les siennes.
+ * retirées de la liste des gênées ; `reposees`, les feuilles où le moteur les repose, avec les siennes ; `verrouillees`,
+ * si le calcul attendait à chaque case vidée et à chaque étendue posée.
  */
 function moteur(resultats: number[], { libre = true } = {}) {
   const journal: string[] = [];
   const videes: string[] = [];
   const oubliees: string[] = [];
   const reposees: string[] = [];
+  const verrouillees: boolean[] = [];
+  const noterVerrou = () => verrouillees.push(ws.workbook.dependencyFormulas.isLockRecal());
   class Gestion {
     auPassage?: () => void;
     allFormulasCountMap: Record<string, number> | null = null;
@@ -70,7 +73,9 @@ function moteur(resultats: number[], { libre = true } = {}) {
         getFormulaParsed: () => cases.get(cle)?.formule ?? null,
         setFormulaParsed: (posee: any) => cases.set(cle, { formule: posee }),
         setIsDirty: () => journal.push('à recalculer'),
+        _checkDirty: () => journal.push('calculée'),
         setValue: (valeur: string) => {
+          noterVerrou();
           videes.push(`${nRow} sous ${formule.ref.r1}:${formule.ref.r2}`);
           cases.set(cle, { valeur });
         },
@@ -102,6 +107,7 @@ function moteur(resultats: number[], { libre = true } = {}) {
     ref = new Range(1, 1, 1, 1);
     value: any = null;
     _resizeDynamicArray(nouvelle: Range, _ancienne: Range | null) {
+      noterVerrou();
       this.ref = nouvelle;
     }
     _collapseDynamicArray(_ancienne: Range | null) {
@@ -112,6 +118,10 @@ function moteur(resultats: number[], { libre = true } = {}) {
     ca = false;
     setVm(marque: number | null) {
       this.vm = marque;
+    }
+    setCm(_description: number | null) {}
+    setDynamicRef(ref: Range) {
+      this.ref = ref;
     }
     getVm() {
       return this.vm;
@@ -146,7 +156,7 @@ function moteur(resultats: number[], { libre = true } = {}) {
   };
   etendre(1);
   class DependencyGraph {
-    verrou = false;
+    verrous = 0;
     wb = { bUndoChanges: false, bRedoChanges: false, getWorksheetById: (id: string) => (id === 'f' ? ws : null) };
     genees: Record<string, any> = {};
     getVolatileArrays() {
@@ -156,7 +166,13 @@ function moteur(resultats: number[], { libre = true } = {}) {
       this.genees[formule.getListenerId()] = formule;
     }
     isLockRecal() {
-      return this.verrou;
+      return this.verrous > 0;
+    }
+    lockRecal() {
+      this.verrous += 1;
+    }
+    unlockRecal() {
+      this.verrous -= 1;
     }
     endListeningVolatileArray(id: string) {
       delete this.genees[id];
@@ -166,7 +182,7 @@ function moteur(resultats: number[], { libre = true } = {}) {
       journal.push(`${feuille} ${p.r1}:${p.r2}`);
     }
     calcTree(fin?: () => void) {
-      if (this.verrou) return;
+      if (this.verrous) return;
       journal.push('calcul');
       const row = resultats.shift();
       if (row !== undefined) {
@@ -189,7 +205,7 @@ function moteur(resultats: number[], { libre = true } = {}) {
     AscCommonExcel: { parserFormula, DependencyGraph, Workbook, cElementType: { array: 'array' } },
   };
   const gestion = ws.dynamicArrayManager;
-  return { win, graphe, formule, etendre, ws, gestion, journal, videes, oubliees, reposees };
+  return { win, graphe, formule, etendre, ws, gestion, journal, videes, oubliees, reposees, verrouillees };
 }
 
 describe('installerRecalculEtendues', () => {
@@ -234,7 +250,7 @@ describe('installerRecalculEtendues', () => {
     journal.length = 0;
     graphe.calcTree();
     expect([formule.vm, oubliees]).toEqual([null, ['g']]);
-    expect(journal).toEqual(['calcul', 'à recalculer', 'f 1:1', 'calcul']);
+    expect(journal).toEqual(['calcul', 'à recalculer', 'calculée', 'f 1:1', 'calcul']);
   });
 
   it('oublie une formule gênée que l’annulation a remplacée', () => {
@@ -260,7 +276,7 @@ describe('installerRecalculEtendues', () => {
     expect(Object.keys(graphe.getVolatileArrays())).toEqual(['g']);
   });
 
-  it('étend une formule gênée dès que son résultat tient, pas pendant une annulation', () => {
+  it('étend une formule gênée dès que son résultat tient, y compris quand une annulation libère sa place', () => {
     const { win, graphe, formule, gestion, journal, reposees } = moteur([]);
     installerRecalculEtendues(win);
     formule.setVm(1);
@@ -269,11 +285,75 @@ describe('installerRecalculEtendues', () => {
     journal.length = 0;
     graphe.wb.bUndoChanges = true;
     graphe.calcTree();
-    expect(reposees).toEqual([]);
-    graphe.wb.bUndoChanges = false;
-    graphe.calcTree();
     expect(reposees).toEqual(['f : g']);
     expect(journal.slice(-2)).toEqual(['f 1:2', 'calcul']);
+  });
+
+  it('le calcul attend qu’une étendue ait vidé puis récrit ses cases', () => {
+    const { win, graphe, etendre, verrouillees } = moteur([1]);
+    installerRecalculEtendues(win);
+    etendre(3);
+    graphe.calcTree();
+    expect(verrouillees).toEqual([true, true, true, true]);
+    expect(graphe.isLockRecal()).toBe(false);
+  });
+
+  it('repose les formules gênées dans l’ordre de la feuille, pas dans celui de leur saisie', () => {
+    const { win, graphe, formule, ws, gestion, reposees } = moteur([]);
+    installerRecalculEtendues(win);
+    const genee = (id: string, nRow: number, nCol: number) => {
+      const posee = Object.assign(Object.create(formule), { parent: { nRow, nCol }, getListenerId: () => id });
+      ws.cases.set(`${nRow}:${nCol}`, { formule: posee });
+      graphe.addToVolatileArrays(posee);
+    };
+    genee('ligne 5', 5, 1);
+    genee('ligne 2, colonne 4', 2, 4);
+    genee('ligne 2, colonne 3', 2, 3);
+    gestion.recalculateVolatileArrays();
+    expect(reposees).toEqual(['f : ligne 2, colonne 3', 'f : ligne 2, colonne 4', 'f : ligne 5']);
+  });
+
+  describe('après une annulation', () => {
+    /** Formule dynamique de la feuille, étendue jusqu'à la ligne `fin`, que l'annulation vient de laisser ainsi. */
+    const annuler = (fin: number, cases: [ligne: number, posee: Case | null][]) => {
+      const m = moteur([]);
+      installerRecalculEtendues(m.win);
+      m.formule.setCm(1);
+      m.etendre(fin);
+      for (const [ligne, posee] of cases) {
+        if (posee) m.ws.cases.set(`${ligne}:1`, posee);
+        else m.ws.cases.delete(`${ligne}:1`);
+      }
+      m.graphe.wb.bUndoChanges = true;
+      m.graphe.calcTree();
+      return m;
+    };
+
+    it('laisse une étendue entière', () => {
+      const { videes, journal } = annuler(3, []);
+      expect([videes, journal]).toEqual([[], ['calcul']]);
+    });
+
+    it.each([
+      ['un texte rétabli dans une étendue venue d’ailleurs', { valeur: 'texte' }],
+      ['une case vidée', null],
+    ])('%s : la formule reprend sa place ou dit qu’on la lui a prise', (_cas, posee) => {
+      const { videes, journal, ws } = annuler(3, [[3, posee]]);
+      // Sa première case reste, à recalculer ; le texte aussi.
+      expect(videes).toEqual(['2 sous 1:3']);
+      expect(journal).toEqual(['à recalculer', 'f 1:3', 'calcul']);
+      expect(ws.cases.get('3:1')).toEqual(posee ?? undefined);
+    });
+
+    it('la formule qui ne tient plus ne garde que sa première case', () => {
+      const { win, formule, etendre, gestion, graphe } = moteur([]);
+      gestion.constructor.prototype.checkVm = (saisie: any) => saisie.setVm(1);
+      installerRecalculEtendues(win);
+      etendre(3);
+      graphe.wb.bRedoChanges = true;
+      (gestion as any).checkVm(formule, new Range(1, 1, 1, 3));
+      expect(formule.ref).toEqual(new Range(1, 1, 1, 1));
+    });
   });
 
   it('garde dynamique une formule saisie quand son résultat tient dans sa case', () => {
@@ -326,7 +406,7 @@ describe('installerRecalculEtendues', () => {
   it('respecte le verrou du moteur, ne s’installe qu’une fois, et pas sur un moteur inconnu', () => {
     const { win, graphe, journal } = moteur([3]);
     expect([installerRecalculEtendues(win), installerRecalculEtendues(win)]).toEqual([true, true]);
-    graphe.verrou = true;
+    graphe.lockRecal();
     graphe.calcTree();
     expect(journal).toEqual([]);
     expect(installerRecalculEtendues({ AscCommonExcel: {} })).toBe(false);

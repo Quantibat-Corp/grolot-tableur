@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ecarterCasesVides, ecrireCellule, lireFeuille } from '../../lib/grolot/editeur';
-import { enAnglais, formuleLisible, memeFormule } from '../../lib/grolot/formules';
+import { enAnglais, enReposant, formuleLisible, memeFormule } from '../../lib/grolot/formules';
+import { installerRecopieMatrices } from '../../lib/grolot/recopie-matrices';
 
 /** Contenu posé dans le modèle, tel que l'éditeur le reçoit : saisi, ou donné avec son type. */
 class CCellValue {
@@ -181,6 +182,57 @@ describe('formule anglaise posée dans un éditeur français', () => {
 
   it('runs the action unchanged when the editor exposes no culture', () => {
     expect(enAnglais(null, () => 4)).toBe(4);
+  });
+
+  /** Moteur qui recopie une formule comme une saisie : `lues` garde ce qu'il lit, et si c'est comme un collage. */
+  function moteur() {
+    const lues: unknown[][] = [];
+    class Cell {
+      setValue(texte: string, _suite?: unknown, colle?: unknown) {
+        const formule = texte.startsWith('=');
+        lues.push([
+          formule ? lireFormule(win, texte) : win.AscCommon.g_oDefaultCultureInfo.NumberDecimalSeparator,
+          colle,
+        ]);
+        if (texte === '=PANNE') throw new Error('formule refusée');
+      }
+    }
+    class Range {
+      promote(texte: string) {
+        new Cell().setValue(texte, null, null);
+        return 'recopiée';
+      }
+    }
+    const francais = editeurFrancais();
+    const win = { ...francais, AscCommonExcel: { ...francais.AscCommonExcel, Cell, Range } };
+    return { win, lues, Cell, Range };
+  }
+
+  it('une formule que le moteur repose lui-même est lue en anglais ; le reste, dans la langue de l’éditeur', () => {
+    const { win, lues, Cell } = moteur();
+    const { setValue } = Cell.prototype;
+    enReposant(win, () => {
+      new Cell().setValue('=SUM(1.5,2)+1', null, null);
+      new Cell().setValue('12,5', null, null);
+    });
+    expect(lues).toEqual([
+      [4.5, true],
+      [',', null],
+    ]);
+    expect(() => enReposant(win, () => new Cell().setValue('=PANNE'))).toThrow('formule refusée');
+    expect(Cell.prototype.setValue).toBe(setValue);
+  });
+
+  it('la recopie du moteur aussi, une fois corrigée ; sans elle, rien ne change', () => {
+    const { win, lues, Range } = moteur();
+    new Range().promote('=SUM(1.5,2)+1');
+    expect(installerRecopieMatrices(win) && installerRecopieMatrices(win)).toBe(true);
+    expect(new Range().promote('=SUM(1.5,2)+1')).toBe('recopiée');
+    expect(lues).toEqual([
+      [null, null],
+      [4.5, true],
+    ]);
+    expect(installerRecopieMatrices({})).toBe(false);
   });
 });
 

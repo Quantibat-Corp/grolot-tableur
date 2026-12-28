@@ -5,6 +5,7 @@ import {
   lireEtendue,
   matricielles,
   plageDe,
+  poserMatricielles,
   rempliesParLeurFormule,
 } from '../../lib/grolot/matrices';
 
@@ -103,12 +104,60 @@ describe('formules matricielles', () => {
     },
   });
 
-  it('retrouve la première case quel que soit l’ordre d’arrivée, dans l’ordre de la feuille', () => {
+  it('retrouve la première case quel que soit l’ordre d’arrivée', () => {
     const f = '=_xlfn.SEQUENCE(A2)';
     const tete = ecriture(f, '3x1d', 1, 1);
     const suites = [ecriture(f, undefined, 2, 1), ecriture(f, undefined, 3, 1)];
     const autre = ecriture('=_xlfn.UNIQUE(A1:A3)', undefined, 0, 4);
-    expect(matricielles(win, feuille(), [...suites, tete, autre])).toEqual([autre, tete]);
+    expect(matricielles(win, feuille(), [...suites, tete, autre])).toEqual([tete, autre]);
+  });
+
+  it('garde à part une autre formule tapée dans son étendue : elle la gêne, comme une valeur', () => {
+    const tete = ecriture('=_xlfn.SEQUENCE(A2)', '3x1d', 1, 1);
+    const dedans = ecriture('=_xlfn.UNIQUE(A1:A3)', undefined, 3, 1);
+    expect(matricielles(win, feuille(), [ecriture('=_xlfn.SEQUENCE(A2)', undefined, 2, 1), dedans, tete])).toEqual([
+      tete,
+      dedans,
+    ]);
+  });
+
+  it('pose d’abord, feuille par feuille, celles qui ont leur place : une formule gênée la prendrait', () => {
+    const posees: string[] = [];
+    const editeur = {
+      Asc: {
+        ...win.Asc,
+        Range: class {},
+        c_oAscCalculateType: {},
+        editor: { wbModel: { dependencyFormulas: {}, calculate: () => posees.push('calcul') } },
+      },
+      AscCommonExcel: { ...win.AscCommonExcel, CCellWithFormula: class {} },
+    };
+    const ws = (nom: string) => ({
+      dynamicArrayManager: { getDynamicRangeByFormula: () => null },
+      getRange3: (r1: number, c1: number) => ({
+        setValue: (f: string) => posees.push(`${nom} ${r1}:${c1} ${f}`),
+      }),
+    });
+    const [une, autre] = [ws('une'), ws('autre')];
+    const f = '=SEQUENCE(2)';
+    poserMatricielles(
+      editeur,
+      [
+        [autre, ecriture(f, '2x1d', 0, 0)] as const,
+        [une, ecriture(f, '1x1d', 1, 1)] as const,
+        [une, ecriture(f, undefined, 0, 3)] as const,
+        [une, ecriture(f, '1x3d', 5, 0)] as const,
+        [une, ecriture(f, '2x1d', 4, 2)] as const,
+      ].map(([feuille, choisie]) => ({ ws: feuille, ...choisie })),
+    );
+    expect(posees).toEqual([
+      'calcul',
+      `autre 0:0 ${f}`,
+      `une 4:2 ${f}`,
+      `une 5:0 ${f}`,
+      `une 0:3 ${f}`,
+      `une 1:1 ${f}`,
+    ]);
   });
 
   it('une étendue fixe s’arrête au contenu d’une autre case, écrite ou déjà là', () => {

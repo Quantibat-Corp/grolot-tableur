@@ -71,6 +71,19 @@ export class Base {
     for (const operation of operations) this.appliquerUne(operation);
   }
 
+  /** Les feuilles telles que Grolot les rend à la réouverture. */
+  enregistrees(): Feuille[] {
+    return this.feuilles.map(({ id, nom, lignes, colonnes, cases }, position) => ({
+      ...feuilleNeuve(nom, id, position),
+      lignes: lignes.map((ligne, p) => ({ id: ligne, p, ps: null, h: null, m: false })),
+      colonnes: colonnes.map((colonne, p) => ({ id: colonne, p, ps: null, w: null, m: false })),
+      cellules: [...cases].map(([cle, contenu]) => {
+        const [l, c] = cle.split('|');
+        return { l, c, ...contenu };
+      }),
+    }));
+  }
+
   photo(): Photo[] {
     return this.feuilles.map(({ nom, lignes, colonnes, cases }) => {
       const vues: Record<string, string> = {};
@@ -116,19 +129,27 @@ export class Base {
   }
 }
 
-const ecrite = (avant: Case, { t, v, f, s, n, h }: any): Case => ({
-  t: t ?? avant.t,
-  v: v ?? '',
-  f: f || undefined,
-  s: s ?? avant.s,
-  n: n ?? avant.n,
-  h: h ?? avant.h,
-});
+const sansEtendue = ({ mat: _, ...style }: Case['s'] = {}): Case['s'] => style;
 
-/** Résultat recalculé : la formule reste, sauf remplacée ou quittée par une étendue. */
-const calculee = (avant: Case, { t, v, f }: any): Case => {
-  const quittee = f === undefined && v === '' && t === 's';
-  return { ...avant, t: t ?? avant.t, v: v ?? '', f: quittee ? undefined : (f ?? avant.f) || undefined };
+/** Comme l'API (`style_ecrit`) : l'étendue suit la formule qu'elle décrit. */
+const ecrite = (avant: Case, { t, v, f, s, n, h }: any): Case => {
+  const garde = f && f === avant.f ? avant.s : sansEtendue(avant.s);
+  return {
+    t: t ?? avant.t,
+    v: v ?? '',
+    f: f || undefined,
+    s: s ? (f ? s : sansEtendue(s)) : garde,
+    n: n ?? avant.n,
+    h: h ?? avant.h,
+  };
+};
+
+/** Comme l'API (`resultats.enregistrer`) : une valeur saisie reste, une formule arrive avec son étendue. */
+const calculee = (avant: Case, { t, v, f, m }: any): Case => {
+  if (!avant.f && (avant.v || !f)) return avant;
+  const resultat = { ...avant, t: t ?? avant.t, v: v ?? '' };
+  if (f === undefined) return resultat;
+  return { ...resultat, f: f || undefined, s: { ...sansEtendue(avant.s), ...(f && m ? { mat: m } : {}) } };
 };
 
 function retirer(feuille: FeuilleDeBase, axe: 'lignes' | 'colonnes', ids: Set<string>): void {
@@ -170,6 +191,25 @@ const commande = ({ frame }: Poste, corps: string) =>
     return new Function('Asc', 'api', code)(Asc, Asc.editor);
   }, corps);
 
+/** Une formule anglaise des scènes, telle que l'écrit un utilisateur : noms de sa langue, « ; » et virgule décimale. */
+const dansSaLangue = ({ frame }: Poste, texte: string): Promise<string> =>
+  texte.startsWith('=')
+    ? frame.evaluate((formule) => {
+        const { Asc, AscCommon, AscCommonExcel } = window as any;
+        const { parserFormula: Formule, ParseResult, cFormulaFunctionToLocale } = AscCommonExcel;
+        const culture = AscCommon.g_oDefaultCultureInfo;
+        const decimal = culture.NumberDecimalSeparator;
+        const lue = new Formule(formule.slice(1), null, Asc.editor.wbModel.getActiveWs());
+        culture.NumberDecimalSeparator = '.';
+        try {
+          if (!lue.parse(false, false, new ParseResult())) return formule;
+        } finally {
+          culture.NumberDecimalSeparator = decimal;
+        }
+        return `=${lue.assembleLocale(cFormulaFunctionToLocale, true)}`;
+      }, texte)
+    : Promise.resolve(texte);
+
 const surLaPlage = (corps: string) => async (poste: Poste, plage: string) => {
   await poste.choisir(plage);
   await commande(poste, corps);
@@ -185,15 +225,22 @@ const auClavier =
 const GESTES = {
   tape: async (poste: Poste, plage: string, texte: string) => {
     await poste.choisir(plage);
-    await poste.page.keyboard.type(texte);
+    await poste.page.keyboard.type(await dansSaLangue(poste, texte));
     await poste.page.keyboard.press('Enter');
+  },
+  'tape en matrice': async (poste: Poste, plage: string, texte: string) => {
+    await poste.choisir(plage);
+    await poste.page.keyboard.type(await dansSaLangue(poste, texte));
+    await poste.page.keyboard.press('ControlOrMeta+Shift+Enter');
   },
   efface: auClavier('Delete'),
   gras: auClavier('ControlOrMeta+b'),
+  'met au format Texte': surLaPlage("api.asc_setCellFormat('@')"),
   copie: auClavier('ControlOrMeta+c', 150),
   coupe: auClavier('ControlOrMeta+x', 150),
   colle: auClavier('ControlOrMeta+v', 300),
   recopie: auClavier('ControlOrMeta+d'),
+  'recopie à droite': auClavier('ControlOrMeta+r'),
   trie: async (poste: Poste, plage: string) => {
     await poste.choisir(plage);
     await poste.frame.locator('.btn-sort-up:visible').first().click();
@@ -238,6 +285,8 @@ export class Poste {
   static async ouvrir(browser: Browser, baseURL: string | undefined): Promise<Poste> {
     const contexte = await browser.newContext({
       baseURL,
+      // La langue des utilisateurs : une formule relue comme une saisie n'y a ni les mêmes noms ni les mêmes séparateurs.
+      locale: 'fr-FR',
       viewport: { width: 1280, height: 900 },
       permissions: ['clipboard-read', 'clipboard-write'],
     });
@@ -249,18 +298,22 @@ export class Poste {
     return new Poste(page, await ouvrir(page, FICHIER_VIDE), l0);
   }
 
-  /** L'app ouvre un fichier neuf avant de lier : la saisie laissée ouverte par la partie d'avant est abandonnée. */
-  async lier(feuilles: Feuille[]): Promise<void> {
+  /**
+   * L'app ouvre un fichier neuf avant de lier : la saisie laissée ouverte par la partie d'avant est abandonnée. Rend ce que
+   * l'écran envoie alors.
+   */
+  async lier(feuilles: Feuille[]): Promise<Operation[]> {
     await this.frame.evaluate(() => (window as any).Asc.editor.asc_closeCellEditor(true));
     const { type } = await lierA(this.page, feuilles);
     if (type !== 'sheet:bound') throw new Error(`classeur non lié : ${type}`);
-    await this.partis();
+    const envoyees = await this.partis();
     await this.frame.evaluate(() => {
       const w = window as any;
       w.Asc.editor.asc_showWorksheet(0);
       w.AscCommon.History.Clear();
     });
     await this.reprendreLaMain();
+    return envoyees;
   }
 
   async faire(geste: Geste, ...details: string[]): Promise<void> {
@@ -390,6 +443,14 @@ export class Classeur {
   async recevoir(operations: Operation[]): Promise<string[]> {
     this.base.appliquer(operations);
     return this.diffuser(operations);
+  }
+
+  /** Le classeur enregistré, rouvert sur le poste `rang` : le même, et rien n'en repart qu'un résultat. */
+  async rouvrir(rang: number): Promise<string[]> {
+    const parties = await this.postes[rang].lier(this.base.enregistrees());
+    const saisies = parties.filter(({ op }) => op !== 'cellules.resultats');
+    const renvoi = saisies.length ? [`rouvert, le poste ${rang + 1} envoie ${JSON.stringify(saisies)}`] : [];
+    return [...renvoi, ...(await this.differences(rang))];
   }
 
   private async diffuser(operations: Operation[], sauf?: number): Promise<string[]> {

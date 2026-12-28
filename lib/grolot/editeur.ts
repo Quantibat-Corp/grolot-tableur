@@ -6,9 +6,9 @@ import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { poserFormule, recalculer } from './formules';
 import {
   casesDejaRemplies,
-  casesRemplies,
   lireEtendue,
   matricielles,
+  rempliesParLeurFormule,
   reserver,
   viderRemplacees,
   type Etendue,
@@ -417,8 +417,10 @@ export function ecrireCellules(
   const differees = casesDejaRemplies(win, ws, ecritures, enAttente);
   const aPoser = matricielles(win, ws, ecritures, differees);
   for (const { ligne, colonne } of aPoser) differees.add(cle(ligne, colonne));
-  const remplie = casesRemplies(aPoser);
-  for (const { ligne, colonne, cellule } of ecritures)
-    ecrireCellule(win, sheet, ligne, colonne, cellule, differees.has(cle(ligne, colonne)) || remplie(ligne, colonne));
+  const remplie = rempliesParLeurFormule(aPoser);
+  for (const ecriture of ecritures) {
+    const { ligne, colonne, cellule } = ecriture;
+    ecrireCellule(win, sheet, ligne, colonne, cellule, differees.has(cle(ligne, colonne)) || remplie(ecriture));
+  }
   return aPoser;
 }

@@ -4,7 +4,7 @@ import { prng } from './lib/prng';
 
 /**
  * Deux personnes sur le même classeur : après chaque geste, la base et les deux écrans montrent les mêmes cases. Les scènes
- * rejouent un ordre précis de gestes ; les parties, des suites tirées au sort.
+ * rejouent un ordre précis de gestes ; les parties, des suites tirées au sort. Rouvert ensuite, le classeur est le même.
  */
 
 /** Écriture d'une autre source que les deux postes. */
@@ -361,6 +361,204 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       { E7: '', 'B!E1': '' },
     ],
   },
+  'ETE-05 : formule étendue dans la langue de l’éditeur': {
+    'à virgule décimale, une de ses cases coupée, puis d’autres gestes': [
+      [1, 'tape', 'E1', '=A1:A3*1.2'],
+      [1, 'coupe', 'E2'],
+      [1, 'colle', 'C5'],
+      { E1: '12', E2: '24', E3: '36', C5: '24' },
+      [1, 'tape', 'C8', 'APRES'],
+      [1, 'annule'],
+      [1, 'annule'],
+      { E1: '12', E2: '24', E3: '36', C5: '', C8: '' },
+    ],
+    'à plusieurs arguments, coupée vers une autre feuille puis défaite': [
+      [1, 'tape', 'E1', '=SEQUENCE(3,1,5,0.5)'],
+      [1, 'coupe', 'E1'],
+      [1, 'ouvre', '1'],
+      [1, 'colle', 'E1'],
+      { E1: '', E3: '', 'B!E1': '5', 'B!E2': '5.5', 'B!E3': '6' },
+      [1, 'annule'],
+      { E1: '5', E2: '5.5', E3: '6', 'B!E1': '' },
+    ],
+    'qui change de taille avec ce qu’elle lit, ici puis ailleurs': [
+      [1, 'tape', 'E1', '=FILTER(A1:A4,A1:A4>15)'],
+      { E1: '20', E3: '40', E4: '' },
+      [1, 'tape', 'A1', '90'],
+      { E1: '90', E4: '40' },
+      [2, 'tape', 'A2', '1'],
+      { E1: '90', E2: '30', E3: '40', E4: '' },
+      [1, 'annule'],
+      { E1: '30', E2: '40', E3: '' },
+      [1, 'rétablit'],
+      { E1: '90', E3: '40', E4: '' },
+    ],
+    'gênée, puis libérée par l’autre': [
+      [1, 'tape', 'E2', 'OCCUPE'],
+      [1, 'tape', 'E1', '=SEQUENCE(3,1,0.5)'],
+      { E1: '#SPILL!', E2: 'OCCUPE' },
+      [2, 'efface', 'E2'],
+      { E1: '0.5', E2: '1.5', E3: '2.5' },
+    ],
+    'dans une case au format Texte': [
+      [1, 'tape', 'E1', '=A1:A3*1.2'],
+      [1, 'met au format Texte', 'E1'],
+      [1, 'coupe', 'E2'],
+      [1, 'colle', 'C5'],
+      { E1: '12', E2: '24', E3: '36', C5: '24' },
+      [1, 'efface', 'E1'],
+      { E1: '', E2: '', E3: '' },
+      [1, 'annule'],
+      { E1: '12', E2: '24', E3: '36' },
+    ],
+  },
+  'FOR-18 : saisie dans la langue de l’éditeur': {
+    'fonctions imbriquées, seuils et arrondis': [
+      [1, 'tape', 'E1', '=(ROUND(IF(A1>0,A1*1.234,(A1+2)),1))'],
+      [1, 'tape', 'E2', '=(IF(AND(A1>5,A2<=20.5),MAX(A1,A2)*1.5,0))'],
+      { E1: '12.3', E2: '30' },
+      [2, 'tape', 'A1', '7,5'],
+      { A1: '7.5', E1: '9.3', E2: '30' },
+    ],
+    'nombres, pourcentage et date, coupés puis rendus': [
+      [1, 'tape', 'E1', '12,5'],
+      [1, 'tape', 'E2', '1 234,56'],
+      [1, 'tape', 'E3', '12,5 %'],
+      [1, 'tape', 'E4', '28/12/2026'],
+      { E1: '12.5', E2: '1234.56', E3: '0.125', E4: '46384' },
+      [2, 'coupe', 'E1:E4'],
+      [2, 'colle', 'C1'],
+      { C1: '12.5', C2: '1234.56', C3: '0.125', C4: '46384', E1: '' },
+      [2, 'annule'],
+      { E1: '12.5', E2: '1234.56', E3: '0.125', E4: '46384' },
+    ],
+    'une formule à virgule recopiée vers le bas et à droite': [
+      [1, 'tape', 'C1', '=A1*2.5'],
+      [1, 'recopie', 'C1:C4'],
+      [1, 'recopie à droite', 'C1:E4'],
+      { C1: '25', C4: '100', E1: '62.5', E4: '250' },
+      [1, 'annule'],
+      { C4: '100', E1: '' },
+    ],
+  },
+  'ETE-07 : formule matricielle fixe, dans la langue de l’éditeur': {
+    'recopiée à droite, défaite, refaite, dans une case au format Texte': [
+      [1, 'tape en matrice', 'C1:C3', '=A1:A3*1.5'],
+      { C1: '15', C2: '30', C3: '45' },
+      [1, 'met au format Texte', 'C1:C3'],
+      [1, 'recopie à droite', 'C1:E3'],
+      { C1: '15', E1: '22.5', E2: '45', E3: '67.5' },
+      [1, 'annule'],
+      { C1: '15', E1: '', E3: '' },
+      [1, 'rétablit'],
+      { E1: '22.5', E3: '67.5' },
+    ],
+    'recopiée vers le bas, avec plusieurs arguments': [
+      [1, 'tape en matrice', 'E1', '=SUM(IF(A1:A3>15,1.5,0))'],
+      { E1: '3' },
+      [1, 'recopie', 'E1:E2'],
+      { E1: '3', E2: '4.5' },
+      [2, 'efface', 'E1'],
+      { E1: '', E2: '4.5' },
+    ],
+    'effacée puis rendue, ce qu’elle lit changé ailleurs': [
+      [1, 'tape en matrice', 'E1:E3', '=A1:A3*1.5'],
+      [1, 'efface', 'E1:E3'],
+      [1, 'annule'],
+      { E1: '15', E3: '45' },
+      [2, 'tape', 'A1', '100'],
+      { E1: '150', E2: '30' },
+    ],
+  },
+  'ETE-06 : cases qu’une formule étendue quitte ou retrouve': {
+    'un total qui lit sa suite, sa première case coupée': [
+      [1, 'tape', 'E1', SUITE],
+      [1, 'tape', 'D8', '=E2*10'],
+      { D8: '20' },
+      [1, 'coupe', 'E1'],
+      [1, 'colle', 'C1'],
+      { C1: '1', C3: '3', E2: '', D8: '0' },
+      [1, 'annule'],
+      { E2: '2', D8: '20' },
+    ],
+    'un total qui lit sa suite, elle part vers une autre feuille': [
+      [1, 'tape', 'E1', SUITE],
+      [1, 'tape', 'D8', '=E3*10'],
+      [1, 'coupe', 'E1:E2'],
+      [1, 'ouvre', '1'],
+      [1, 'colle', 'E1'],
+      { D8: '0', 'B!E3': '3' },
+    ],
+    'une case vidée par l’autre, entre annuler et rétablir': [
+      [1, 'tape', 'D8', '=SUM(E1:E3)'],
+      [1, 'tape', 'E2', SUITE],
+      [1, 'tape', 'E1', SUITE],
+      { E1: '#SPILL!', E2: '1' },
+      [2, 'efface', 'E2'],
+      { E1: '1', E2: '2', E3: '3', D8: '6' },
+      [1, 'annule'],
+      [1, 'annule'],
+      { E1: '', E2: '', D8: '0' },
+      [1, 'rétablit'],
+      [1, 'rétablit'],
+      { E1: '1', E2: '2', E3: '3', D8: '6' },
+    ],
+    'deux qui se gênent : la même garde la place à la réouverture': [
+      [1, 'tape', 'D8', '=SEQUENCE(1,2)'],
+      [1, 'tape', 'E7', '=SEQUENCE(2)'],
+      { D8: '1', E8: '2', E7: '#SPILL!' },
+    ],
+  },
+  'ETE-08 : formules étendues qui se disputent des cases': {
+    'une formule tapée dans une étendue': [
+      [1, 'tape', 'E3', '=SEQUENCE(3,1,0.5,1.5)'],
+      { E3: '0.5', E4: '2', E5: '3.5' },
+      [2, 'tape', 'E4', '=A1*2'],
+      { E3: '#SPILL!', E4: '20', E5: '' },
+      [2, 'annule'],
+      { E3: '0.5', E4: '2', E5: '3.5' },
+    ],
+    'une étendue tapée sans place dans la dernière case d’une autre, puis libérée par l’autre poste': [
+      [1, 'tape', 'E5', '=SEQUENCE(3,1,0.5,1.5)'],
+      [1, 'tape', 'E8', 'texte'],
+      [1, 'tape', 'E7', '=SEQUENCE(2,1,0.5,1.5)'],
+      { E5: '#SPILL!', E6: '', E7: '#SPILL!', E8: 'texte' },
+      [2, 'efface', 'E8'],
+      { E5: '#SPILL!', E6: '', E7: '0.5', E8: '2' },
+    ],
+    'deux gênées par la même case : la première de la feuille prend la place, sur tous les postes': [
+      [2, 'tape', 'E5', 'texte'],
+      [1, 'tape', 'C5', '=SEQUENCE(1,3,0.5,1.5)'],
+      [1, 'tape', 'E3', '=SEQUENCE(3,1,0.5,1.5)'],
+      { C5: '#SPILL!', E3: '#SPILL!' },
+      [2, 'efface', 'E5'],
+      { C5: '#SPILL!', D5: '', E3: '0.5', E4: '2', E5: '3.5' },
+      [1, 'annule'],
+      { C5: '0.5', D5: '2', E3: '', E5: '3.5' },
+      [1, 'rétablit'],
+      { C5: '0.5', D5: '2', E3: '#SPILL!', E5: '3.5' },
+    ],
+    'un texte annulé et rétabli sur la place d’une formule tapée ailleurs': [
+      [1, 'tape', 'E5', 'texte'],
+      [2, 'tape', 'C5', '=SEQUENCE(1,3,0.5,1.5)'],
+      { C5: '#SPILL!', E5: 'texte' },
+      [1, 'annule'],
+      { C5: '0.5', D5: '2', E5: '3.5' },
+      [1, 'rétablit'],
+      { C5: '#SPILL!', D5: '', E5: 'texte' },
+      [1, 'annule'],
+      { C5: '0.5', D5: '2', E5: '3.5' },
+    ],
+    'trois en chaîne, chacune mesurée sur la précédente': [
+      [1, 'tape', 'E1', '=SEQUENCE(A1/10)'],
+      [1, 'tape', 'F1', '=SEQUENCE(COUNT(E1:E9)+1)'],
+      [1, 'tape', 'G1', '=SEQUENCE(COUNT(F1:F9)+1)'],
+      [2, 'tape', 'A1', '30'],
+      { E3: '3', F4: '4', G5: '5' },
+      [2, 'annule'],
+      { E1: '1', E2: '', F2: '2', F3: '', G3: '3', G4: '' },
+    ],
+  },
 };
 
 const valeur = (photos: Photo[], place: string) => {
@@ -388,6 +586,7 @@ for (const [regle, scenes] of Object.entries(SCENES))
             expect(vues, repere).toEqual(un);
           }
         }
+        expect(await classeur.rouvrir(1), 'rouvert').toEqual([]);
         for (const poste of postes) await poste.fermer(testInfo);
       });
   });
@@ -425,7 +624,8 @@ function tirer(alea: () => number, marque: string): [Geste, ...string[]][] {
   let reste = alea() * TOTAL;
   const [, geste] = TIRAGE.find(([poids]) => (reste -= poids) <= 0) ?? TIRAGE[0];
   if (geste === 'tape') {
-    const formules = [`=A${entre(8) + 1}*3`, `=SUM(A1:A${3 + entre(5)})`, `=B!A${1 + entre(6)}+1`, SUITE];
+    const suite = '=SEQUENCE(3,1,0.5,1.5)';
+    const formules = [`=A${entre(8) + 1}*1.5`, `=SUM(A1:A${3 + entre(5)})`, `=B!A${1 + entre(6)}+1`, suite];
     return entre(3) ? [[geste, place(), marque]] : [[geste, place(1, 3 + entre(2)), formules[entre(4)]]];
   }
   if (geste === 'copie' || geste === 'coupe')
@@ -464,7 +664,10 @@ test.describe('PAR : parties tirées au sort', () => {
             expect(await classeur.jouer(poste, ...geste), `graine ${graine}\n${joues.join('\n')}`).toEqual([]);
           }
         }
-        if (nombre === 2) continue;
+        if (nombre === 2) {
+          expect(await classeur.rouvrir(1), `graine ${graine}, rouvert\n${joues.join('\n')}`).toEqual([]);
+          continue;
+        }
         const jusquAuBout = async (geste: 'annule' | 'rétablit') => {
           while ((await postes[0].pile())[geste === 'annule' ? 0 : 1])
             expect(await classeur.jouer(0, geste), `graine ${graine}, ${geste}\n${joues.join('\n')}`).toEqual([]);

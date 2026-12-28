@@ -4,7 +4,7 @@
 // valeur, ou une erreur. Grolot en garde l'étendue avec la première case.
 
 import type { Axe, Plage } from './disposition';
-import { enAnglais, formuleLisible, memeFormule, recalculer } from './formules';
+import { enAnglais, formuleLisible, memeFormule, poserEnAnglais, recalculer } from './formules';
 
 /** Étendue « lignes x colonnes », suivie de `d` si elle suit la taille du résultat : « 3x1 », « 2x1d ». */
 export type Etendue = string;
@@ -73,7 +73,10 @@ function matricielleLa(range: any, formule: string): { ref: Plage; etendue?: Ete
 
 const caseDe = (ws: any, ligne: number, colonne: number) => ws.getRange3(ligne, colonne, ligne, colonne);
 
-/** Parmi ces écritures, celles qu'une même formule écrite avec elles remplit depuis une autre case. */
+/**
+ * Parmi ces écritures, celles qu'une même formule écrite avec elles remplit depuis une autre case. Une autre formule dans
+ * son étendue n'est pas à elle : elle la gêne, comme une valeur.
+ */
 export function rempliesParLeurFormule(ecritures: Matricielle[]): (ecriture: Matricielle) => boolean {
   const tetes = ecritures.filter(({ cellule: { m } }) => m).map((tete) => [tete, casesRemplies([tete])] as const);
   return ({ ligne, colonne, cellule: { f, m } }) =>
@@ -196,8 +199,8 @@ function placeLibre(ws: any, ecrites: Map<string, Matricielle['cellule']>, formu
 }
 
 /**
- * Parmi des cases à écrire, celles qui portent une formule matricielle que l'éditeur sait lire, dans l'ordre de la
- * feuille : la première case d'une formule passe avant celles qu'elle remplit. `dejaRemplies` : celles d'une autre case.
+ * Parmi des cases à écrire, celles qui portent une formule matricielle que l'éditeur sait lire. `dejaRemplies` : celles
+ * d'une autre case.
  */
 export function matricielles<T extends Matricielle>(
   win: any,
@@ -215,12 +218,14 @@ export function matricielles<T extends Matricielle>(
     const libre = placeLibre(ws, parPlace(), cellule.f!);
     return { ...tete, cellule: { ...cellule, m: etendueLibre(plageDe(cellule.m, ligne, colonne), libre) } };
   });
-  const remplie = casesRemplies(tetes);
-  const sansEtendue = ecritures.filter(
-    ({ ligne, colonne, cellule: { f, m } }) =>
-      f && !m && estDynamique(f) && !remplie(ligne, colonne) && !dejaRemplies.has(`${ligne}:${colonne}`),
-  );
-  return [...tetes, ...lisibles(sansEtendue)].sort((a, b) => a.ligne - b.ligne || a.colonne - b.colonne);
+  const remplie = rempliesParLeurFormule(tetes);
+  const sansEtendue = ecritures.filter((ecriture) => {
+    const { f, m } = ecriture.cellule;
+    return (
+      f && !m && estDynamique(f) && !remplie(ecriture) && !dejaRemplies.has(`${ecriture.ligne}:${ecriture.colonne}`)
+    );
+  });
+  return [...tetes, ...lisibles(sansEtendue)];
 }
 
 /** Étendue que l'éditeur donnerait à cette formule à la saisie ; null si son résultat tient dans sa case. */
@@ -242,12 +247,12 @@ function poserMatricielle(win: any, ws: any, ligne: number, colonne: number, for
   enAnglais(win, () => {
     const poser = (p: Plage, options?: unknown) => {
       const bbox = new win.Asc.Range(p.c1, p.r1, p.c2, p.r2);
-      ws.getRange3(p.r1, p.c1, p.r2, p.c2).setValue(formule, undefined, null, bbox, null, options);
+      poserEnAnglais(win, ws.getRange3(p.r1, p.c1, p.r2, p.c2), formule, bbox, options);
       ws.workbook.handlers?.trigger('cleanCellCache', ws.getId(), [bbox], true);
     };
     if (etendue && !etendue.endsWith('d')) return poser(plageDe(etendue, ligne, colonne));
     const resultat = etendueSaisie(win, ws, ligne, colonne, formule);
-    if (!resultat) return seule.setValue(formule, undefined, true);
+    if (!resultat) return poserEnAnglais(win, seule, formule);
     // Comme une saisie : sans la place de s'étendre, elle reste sur sa case et le dit (#PROPAGATION!).
     if (ws.dynamicArrayManager.isAutoExpandBBox(resultat)) return poser(resultat, { range: resultat });
     const reduite = new win.Asc.Range(colonne, ligne, colonne, ligne);
@@ -309,11 +314,23 @@ export function traverser(win: any, ws: any, axe: Axe, plage: Plage, ajout: bool
   return (fait) => suites.forEach((suite) => suite(fait));
 }
 
+const surPlusieursCases = ({ cellule: { m } }: Matricielle) => Boolean(m) && !/^1x1d?$/.test(m!);
+
+/**
+ * Une formule gênée par une autre est enregistrée sur sa seule case : posée avant celle qui a la place, elle la lui
+ * prendrait. Sinon, dans l'ordre de la feuille : la première case d'une formule passe avant celles qu'elle remplit.
+ */
+const ordreDePose = (a: Matricielle, b: Matricielle) =>
+  Number(surPlusieursCases(b)) - Number(surPlusieursCases(a)) || a.ligne - b.ligne || a.colonne - b.colonne;
+
 /** Pose des formules matricielles une fois écrites toutes les valeurs dont leur étendue dépend. */
 export function poserMatricielles(win: any, aPoser: (Matricielle & { ws: any })[]): void {
   if (!aPoser.length) return;
   recalculer(win);
-  for (const { ws, ligne, colonne, cellule } of aPoser)
+  const parFeuille = [...new Set(aPoser.map(({ ws }) => ws))].flatMap((ws) =>
+    aPoser.filter((ecriture) => ecriture.ws === ws).sort(ordreDePose),
+  );
+  for (const { ws, ligne, colonne, cellule } of parFeuille)
     poserMatricielle(win, ws, ligne, colonne, cellule.f ?? '', cellule.m);
 }
 

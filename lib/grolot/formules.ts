@@ -87,12 +87,45 @@ export function formuleLisible(win: any, ws: any, { f, v }: FormuleEnregistree):
   });
 }
 
-/** Pose une formule en anglais, même dans une case au format Texte, où une saisie resterait du texte. */
+/**
+ * Pose une formule en anglais, quelle que soit la langue de l'éditeur, et même au format Texte, où une saisie resterait du
+ * texte. `cible` : une case ou une plage ; `etendue`, celle d'une formule sur plusieurs cases, avec `options` du moteur.
+ */
+export function poserEnAnglais(
+  win: any,
+  cible: any,
+  formule: string,
+  etendue: unknown = null,
+  options?: unknown,
+): void {
+  enAnglais(win, () => cible.setValue(formule, undefined, true, etendue ?? undefined, null, options));
+}
+
+/**
+ * Exécute une action du moteur qui repose elle-même des formules : il les garde en anglais, mais les relit comme une saisie,
+ * dans la langue de l'éditeur, et les laisse en texte dans une case au format Texte.
+ */
+export function enReposant<T>(win: any, action: () => T): T {
+  const cellule = win.AscCommonExcel?.Cell?.prototype;
+  const poser = cellule?.setValue;
+  if (!poser) return action();
+  cellule.setValue = function (this: any, texte: unknown, suite: unknown, colle: unknown, ...reste: unknown[]) {
+    if (!String(texte ?? '').startsWith('=')) return poser.call(this, texte, suite, colle, ...reste);
+    return enAnglais(win, () => poser.call(this, texte, suite, true, ...reste));
+  };
+  try {
+    return action();
+  } finally {
+    cellule.setValue = poser;
+  }
+}
+
+/** Pose une formule que l'éditeur sait lire ; rend `false` sinon. */
 export function poserFormule(win: any, range: any, formule: FormuleEnregistree): boolean {
   // Déjà là : un lien vers un autre classeur se garde, mais ne se relit pas.
   if (memeFormule(`=${range.getFormula()}`, formule.f)) return true;
   if (!formuleLisible(win, range.worksheet, formule)) return false;
-  enAnglais(win, () => range.setValue(formule.f, undefined, true));
+  poserEnAnglais(win, range, formule.f);
   return true;
 }
 

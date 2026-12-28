@@ -186,7 +186,12 @@ function classeur() {
       this.Transaction -= 1;
     },
   };
-  const wbModel = { bUndoChanges: false, bRedoChanges: false, aWorksheets: [ws, voisine] };
+  /** Plages dont les lecteurs sont à recalculer, par feuille. */
+  const quittees: string[] = [];
+  const dependencyFormulas = {
+    addToChangedRange2: (feuille: string, p: Range) => quittees.push(`${feuille} ${p.r1}:${p.r2}`),
+  };
+  const wbModel = { bUndoChanges: false, bRedoChanges: false, aWorksheets: [ws, voisine], dependencyFormulas };
   const pasteProcessor = {
     activeRange: '',
     _readExcelBinary(texte: string, _classeur: unknown, _entiere: boolean) {
@@ -215,7 +220,7 @@ function classeur() {
     });
   const formule = new Formule(ws, { nRow: 1, nCol: 1 }, new Range(1, 1, 1, 3));
   for (const r of [1, 2, 3]) ws.cases.set(cle(r, 1), { formule });
-  return { win, ws, voisine, formule, wbModel, pasteProcessor, History };
+  return { win, ws, voisine, formule, wbModel, pasteProcessor, History, quittees };
 }
 
 const plage = (r1: number, r2: number, c = 1) => new Range(c, r1, c, r2);
@@ -274,6 +279,13 @@ describe('installerEtenduesDeplacees', () => {
     expect(autre.cases.get('5:1')?.formule).toBe(autre.cases.get('4:1')?.formule);
     const [garde, recoit] = deplacer(plage(3, 3), plage(4, 4), { ailleurs: true });
     expect([garde.colonne(1), recoit.colonne(1)]).toEqual([' [un] [deux] [trois]    ', '    trois   ']);
+  });
+
+  it('ce qui lit les cases qu’elle quitte est recalculé', () => {
+    const { win, ws, quittees } = classeur();
+    installerEtenduesDeplacees(win);
+    ws._moveRange(plage(1, 1), plage(4, 4, 2), false);
+    expect(quittees).toEqual(['f 1:3']);
   });
 
   it('un texte collé sur elle y reste', () => {

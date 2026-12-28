@@ -305,9 +305,10 @@ export class ContenusRecus {
       const tete = remise ? undefined : avant.tetes.get(id);
       const egale = (part: Part) => {
         if (saisie && PARTS_EGALES[part](montree, saisie)) return true;
+        // Vidée par un autre, elle laisse sa place à la formule que le rejeu y étend.
+        if (part === 'contenu' && !cible.f && !cible.v && apres.tetes.has(id)) return true;
         // Encore remplie par une formule posée ailleurs, ou qu'elle remplissait et ne remplit plus.
-        if (part === 'contenu' && tete)
-          return cible.f ? apres.tetes.get(id) === tete : apres.tetes.has(id) || !montree.v;
+        if (part === 'contenu' && tete) return cible.f ? apres.tetes.get(id) === tete : !montree.v;
         // Une note rendue par le rejeu a pu s'ajouter à celle remise avant lui : la reposer n'en laisse qu'une.
         return !(part === 'note' && cible.n) && PARTS_EGALES[part](montree, cible);
       };

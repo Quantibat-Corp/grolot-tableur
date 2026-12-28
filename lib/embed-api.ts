@@ -19,6 +19,8 @@ import { installerControleBoucle } from './grolot/controle-boucle';
 import { installerEtenduesDeplacees } from './grolot/etendues-deplacees';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
 import { installerRecalculEtendues } from './grolot/recalcul-etendues';
+import { installerRecopieMatrices } from './grolot/recopie-matrices';
+import { installerSaisieEtendues } from './grolot/saisie-etendues';
 import { installerRecalculTableaux } from './grolot/recalcul-tableaux';
 import { nommerUtilisateur } from './grolot/annotations';
 import { installerNomsCites } from './grolot/noms-cites';
@@ -377,7 +379,9 @@ export function initEmbedApi(): void {
     installerControleBoucle(cadre());
     installerNomsCites(cadre());
     installerAnnulationMatrices(cadre());
+    installerRecopieMatrices(cadre());
     installerRecalculEtendues(cadre());
+    installerSaisieEtendues(cadre());
     installerEtenduesDeplacees(cadre());
     installerRecalculTableaux(cadre());
   });

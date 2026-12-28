@@ -1,5 +1,8 @@
-// Ctrl+Z sur l'effacement d'une formule matricielle à étendue fixe (Ctrl+Maj+Entrée). Le moteur la reposait comme une
-// formule qui suit la taille de son résultat : son étendue changeait à l'écran, puis dans Grolot.
+// Annuler et rétablir une formule sur plusieurs cases. Le moteur la reposait comme une saisie, dans la langue de l'éditeur,
+// et rendait à une formule à étendue fixe (Ctrl+Maj+Entrée) une étendue qui suit la taille de son résultat : elle changeait
+// à l'écran, puis dans Grolot.
+
+import { enReposant } from './formules';
 
 const MARQUE = Symbol.for('grolot.annulation-matrices');
 
@@ -21,8 +24,11 @@ export function installerAnnulationMatrices(win: any): boolean {
     const { range, formula, cmIndex, vmIndex } = donnees ?? {};
     const fixe = annuler && type === EFFACEE && (cmIndex ?? vmIndex ?? null) === null;
     const ws = fixe && range && this.wb.getWorksheetById(wsId);
-    if (!ws) return jouer.call(this, type, donnees, wsId, annuler, ...reste);
-    ws.getRange3(range.r1, range.c1, range.r2, range.c2).setValue(formula, null, null, range, null, null);
+    return enReposant(win, () =>
+      ws
+        ? ws.getRange3(range.r1, range.c1, range.r2, range.c2).setValue(formula, null, null, range, null, null)
+        : jouer.call(this, type, donnees, wsId, annuler, ...reste),
+    );
   };
   formules[MARQUE] = true;
   return true;
