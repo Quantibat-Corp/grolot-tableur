@@ -72,6 +72,8 @@ export function retenuesDe(win: any): (item: Item) => Retenue[] | null {
     noms.forEach((nom) => parGenre.set(types[`historyitem_Worksheet_${nom}`], retenues));
   pour(['RemoveCell'], caseDe);
   pour(['RowProp', 'ColProp', 'GroupRow', 'GroupCol', 'CollapsedRow', 'CollapsedCol'], entiere);
+  // Couper vers une autre feuille en laisse un, sans effet, dans celle d'arrivée.
+  pour(['Null'], () => []);
   pour(['RowHide'], (ws, donnees) => [{ ws, axe: 'lignes', donnees, debut: 'from', fin: 'to' }]);
   pour(['ChangeMerge', 'ChangeHyperlink'], avantApres);
   pour(['MoveRange'], (ws, { from, to, sheetIdTo }) => [

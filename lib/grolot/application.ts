@@ -152,20 +152,17 @@ export async function appliquer(
       if (vides) annulation.oublier(vides);
       annulation.terminer(vides ? 'sortir' : gardees && !disposee ? deplacement : 'effacer');
     }
-    if (win.AscCommon.History.Points.length) {
-      if (suivi.recrites.length)
-        for (const id of coupesPerdues(
-          win,
-          ombre,
-          annulation.points,
-          recus,
-          suivi,
-          !gardees || operations.some(renomme),
-        ))
-          suivies.set(id, false);
+    const enPile = win.AscCommon.History.Points.length > 0;
+    const perdues = enPile
+      ? coupesPerdues(win, ombre, annulation, recus, suivi, !gardees || operations.some(renomme))
+      : null;
+    if (enPile && !perdues) annulation.terminer('effacer');
+    if (perdues) {
+      const { points } = annulation;
       for (const feuille of touchees)
-        recus.noter(win, feuille, avant.get(feuille) ?? new Map(), demandees, suivies, annulation.points, origine);
-      if (origine === 'ailleurs') recus.noterLesTailles(ombre.feuilles, operations, annulation.points);
+        recus.noter(win, feuille, avant.get(feuille) ?? new Map(), demandees, suivies, points, origine);
+      for (const [wsId, ids] of perdues) recus.figer(wsId, ids, points);
+      if (origine === 'ailleurs') recus.noterLesTailles(ombre.feuilles, operations, points);
     } else recus.vider();
   }
   if (gardees) return;
@@ -174,26 +171,35 @@ export async function appliquer(
   throw new EcriturePerdue();
 }
 
-/** Formules récrites par un couper-coller fait ailleurs, dont un geste d'ici ne peut pas suivre les cases. */
+/**
+ * Cases dont un geste d'ici rendrait une formule sans qu'on sache où sont parties les cases qu'elle lit, coupées ailleurs :
+ * par feuille de l'éditeur, leurs identifiants. Null quand ces gestes ne peuvent plus se défaire.
+ */
 function coupesPerdues(
   win: any,
   ombre: Ombre,
-  gestes: readonly object[],
+  { points, index }: Annulation,
   recus: ContenusRecus,
-  { recrites, demandees, deplacements, supprimees }: Suivi,
+  { recrites, suivies, demandees, deplacements, supprimees }: Suivi,
   illisibles: boolean,
-): string[] {
+): Map<string, string[]> | null {
+  const perdues = new Map<string, string[]>();
+  if (!recrites.length) return perdues;
   const parFeuille = new Map(ombre.feuilles.map((feuille) => [feuille.wsId, feuille]));
-  const ecrite = (ws: string, ligne: number, colonne: number) => {
+  const idDe = (ws: string, ligne: number, colonne: number) => {
     const feuille = parFeuille.get(ws);
-    return demandees.has(ident(feuille?.lignes[ligne] ?? '', feuille?.colonnes[colonne] ?? ''));
+    return ident(feuille?.lignes[ligne] ?? '', feuille?.colonnes[colonne] ?? '');
   };
   // Des places prises avant et après un autre changement de la même demande ne se comparent pas.
   const comparables = !illisibles && !deplacements.length && !supprimees.length;
-  const perdues = comparables
-    ? ouRien(() => suivreLesCoupes(win, gestes, recus.textesGardes(), recrites, ecrite))
-    : null;
-  return recrites.flatMap(({ id }) => ((perdues?.has(id) ?? true) ? [id] : []));
+  // Une formule que l'autre a retapée ensuite ne dit plus où sont ses cases.
+  const siennes = comparables ? recrites.filter(({ id }) => suivies.get(id) !== false) : null;
+  const places = ouRien(() =>
+    suivreLesCoupes(win, points, index, recus.textesGardes(), siennes, (...place) => demandees.has(idDe(...place))),
+  );
+  for (const { ws, ligne, colonne } of places ?? [])
+    perdues.set(ws, [...(perdues.get(ws) ?? []), idDe(ws, ligne, colonne)]);
+  return places && perdues;
 }
 
 /** La pile d'annulation ne fait jamais refuser une écriture : ce qu'elle ne sait pas suivre l'efface. */

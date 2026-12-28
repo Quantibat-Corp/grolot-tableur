@@ -15,6 +15,7 @@ const GENRES = [
   'ShiftCellsRight',
   'DataValidationChange',
   'ChangeFrozenCell',
+  'Null',
 ];
 const types = Object.fromEntries(GENRES.map((nom, rang) => [`historyitem_Worksheet_${nom}`, rang]));
 const CLASSES = ['Cell', 'Row', 'Col', 'Comment', 'SortState', 'Worksheet'].map((nom) => [
@@ -124,6 +125,10 @@ describe('places qu’un geste retient', () => {
     expect(retenues).toHaveLength(4);
     expect([suivre(retenues[0], [retrait(0, 6)]), retenues[0].retirer!()]).toEqual(['partie', false]);
     expect(moteur()('SortState', { from: avant, to: null, bFilter: true })).toBeNull();
+  });
+
+  it('couper vers une autre feuille laisse dans celle d’arrivée un élément sans effet', () => {
+    expect(deFeuille('Null', {})).toEqual([]);
   });
 
   it('un geste inconnu ne se suit pas', () => {

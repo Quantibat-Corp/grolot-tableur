@@ -46,6 +46,17 @@ const lacher = (recu: Recu) => {
   delete recu.remise;
 };
 
+/** Ces parts de la case sont celles qu'elle vient de recevoir, les gestes `faits` étant déjà faits. */
+const recevoir = (recus: Map<string, Recu>, id: string, parts: readonly Part[], faits: WeakSet<object>) => {
+  const recu: Recu = recus.get(id) ?? { parts: new Map() };
+  for (const part of parts) {
+    recu.parts.set(part, faits);
+    recu.remise?.parts.delete(part);
+  }
+  if (!recu.remise?.parts.size) lacher(recu);
+  recus.set(id, recu);
+};
+
 /** `cellule`, avec ces parts d'une autre. */
 const avecLesParts = (cellule: CelluleLue, autre: CelluleLue, parts: ReadonlySet<Part>): CelluleLue => {
   const de = (part: Part) => (parts.has(part) ? autre : cellule);
@@ -170,15 +181,17 @@ export class ContenusRecus {
         if (recu && !suivie) lacher(recu);
         continue;
       }
-      const reunies: Recu = recu ?? { parts: new Map() };
-      for (const part of parts) {
-        reunies.parts.set(part, faits);
-        reunies.remise?.parts.delete(part);
-      }
-      if (!reunies.remise?.parts.size) lacher(reunies);
-      recus.set(id, reunies);
+      recevoir(recus, id, parts, faits);
     }
     if (recus.size) this.recus.set(feuille.wsId, recus);
+  }
+
+  /** Les gestes `points` rendraient à ces cases une formule qui ne lit plus les bonnes : elles gardent ce qu'elles montrent. */
+  figer(wsId: string, ids: readonly string[], points: readonly object[]): void {
+    const recus = this.recus.get(wsId) ?? new Map<string, Recu>();
+    const faits = new WeakSet(points);
+    for (const id of ids) recevoir(recus, id, ['contenu'], faits);
+    if (recus.size) this.recus.set(wsId, recus);
   }
 
   /** Une saisie d'ici revient par-dessus ce que la case a reçu : la première remise dit ce qu'elle a recouvert. */

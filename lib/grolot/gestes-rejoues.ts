@@ -10,11 +10,16 @@ export type Zone = Plage & { ws: string; lue?: boolean };
 
 const contient = (a: Plage, b: Plage) => a.r1 <= b.r1 && b.r2 <= a.r2 && a.c1 <= b.c1 && b.c2 <= a.c2;
 
-/** Plages que lit la formule `f` de la feuille `ws`. */
-export function zonesLues(win: any, ws: string, f: string): Zone[] {
+/** Plages que lit la formule `f` de la feuille `ws` ; `feuilleDe` : identifiant d'une feuille par son nom. */
+export function zonesLues(
+  win: any,
+  ws: string,
+  f: string,
+  feuilleDe: (nom: string) => string | undefined = (nom) => win.Asc.editor.wbModel.getWorksheetByName(nom)?.getId(),
+): Zone[] {
   const { gc_nMaxRow0: derniereLigne, gc_nMaxCol0: derniereColonne } = win.AscCommon;
   return referencesDe(f).flatMap(({ feuille, l1 = 0, c1 = 0, l2 = derniereLigne, c2 = derniereColonne }) => {
-    const lue = feuille === undefined ? ws : win.Asc.editor.wbModel.getWorksheetByName(feuille)?.getId();
+    const lue = feuille === undefined ? ws : feuilleDe(feuille);
     if (lue === undefined) return [];
     const [r1, r2] = l1 <= l2 ? [l1, l2] : [l2, l1];
     return { ws: String(lue), lue: true, r1, r2, c1: Math.min(c1, c2), c2: Math.max(c1, c2) };
@@ -30,9 +35,10 @@ function suivre(zone: Zone, geste: Structure): Zone | null {
 }
 
 /** Effet d'un geste sur une zone ; null quand il l'emporte. */
-type Effet = (zone: Zone) => Zone | null;
+export type Effet = (zone: Zone) => Zone | null;
 
-function effetDe(win: any, item: any, annuler: boolean): Effet | null {
+/** Effet de cet élément de geste, défait ou refait ; null quand il ne déplace rien. */
+export function effetDe(win: any, item: any, annuler: boolean): Effet | null {
   const { AscCH: types, AscCommonExcel } = win;
   const { Class: classe, Type: type, Data: donnees, Range: plage } = item;
   const est = (nom: string) => type === types[`historyitem_${nom}`];
