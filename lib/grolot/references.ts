@@ -126,6 +126,24 @@ function lire(texte: string): Lue {
   return { feuille, l1, c1, l2, c2, figees: [...lignes, ...colonnes].join() };
 }
 
+/** Une formule qui lit les mêmes cases d'où qu'on la pose : toutes ses références sont figées (`$B$2`), aucune n'est perdue. */
+export const litDesCasesFigees = (formule: string): boolean =>
+  couper(formule).references.every(
+    (lue) =>
+      lue !== null &&
+      (lue.l1 === undefined || lue.figees.startsWith('true,true')) &&
+      (lue.c1 === undefined || lue.figees.endsWith('true,true')),
+  );
+
+/** `apres` est-elle `avant`, à d'autres cases lues près ? Aucune n'y est perdue. */
+export function referencesRecrites(avant: string, apres: string): boolean {
+  const [ancienne, recrite] = [couper(avant), couper(apres)];
+  return (
+    ancienne.textes.join('\0') === recrite.textes.join('\0') &&
+    [...ancienne.references, ...recrite.references].every((lue) => lue !== null)
+  );
+}
+
 /** Bornes après une insertion ou un retrait ; rien quand tout ce qu'elles couvrent est retiré. */
 export function deplacer([debut, fin]: [number, number], geste: Structure): [number, number] | null {
   if ('position' in geste) {

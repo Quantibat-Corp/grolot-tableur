@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { croiserLaPile, inverse } from '../../lib/grolot/croisements';
+import { croiserLaPile, inverse, type Remaniement } from '../../lib/grolot/croisements';
 import type { Structure } from '../../lib/grolot/ombre';
 
 const ajout = (position: number, nombre: number, ws = 'f'): Structure => ({ type: 'lignes+', ws, position, nombre });
@@ -60,6 +60,47 @@ describe('un geste d’ici et ce que Grolot a changé sans lui', () => {
       geste: null,
       autres: [retrait(1, 2), ajout(1, 3)],
     });
+  });
+
+  /** Deux retraits de lignes voisines, défaits l'un après l'autre : elles reviennent dans l'ordre d'origine. */
+  it('rend à leur rang les lignes retirées de deux côtés au même endroit', () => {
+    const rendre = (lignes: string[], { position, ordre }: Remaniement & { position: number }) =>
+      lignes.toSpliced(position, 0, ...ordre!.map((rang) => LIGNES[rang]));
+    const parties = (rangs: number[]) => {
+      const suites: [number, number][] = [];
+      for (const rang of rangs) {
+        const derniere = suites.at(-1);
+        if (derniere?.[1] === rang - 1) derniere[1] = rang;
+        else suites.push([rang, rang]);
+      }
+      return suites;
+    };
+    let [rendues, refusees] = [0, 0];
+    for (let retirees = 1; retirees < 3 ** 6; retirees += 1) {
+      const sort = LIGNES.map((_, rang) => Math.floor(retirees / 3 ** rang) % 3);
+      const rangsDe = (qui: number) => sort.flatMap((celui, rang) => (celui === qui ? [rang] : []));
+      const [ici, eux, restantes] = [rangsDe(1), rangsDe(2), rangsDe(0)];
+      const place = (rang: number) => restantes.filter((autre) => autre < rang).length;
+      const ajoutDe = (rangs: number[]) =>
+        ({ ...ajout(place(rangs[0]), rangs.length), ordre: rangs }) as Remaniement & { position: number };
+      // Une seule place par retrait : ses lignes se suivaient une fois les autres parties.
+      if (!ici.length || !eux.length) continue;
+      if ([ici, eux].some((rangs) => new Set(rangs.map(place)).size > 1)) continue;
+      const croises = croiserLaPile([ajoutDe(ici)], 0, [ajoutDe(eux)]);
+      if (!croises) {
+        refusees += 1;
+        expect(eux.some((rang) => ici[0] < rang && rang < ici.at(-1)!)).toBe(true);
+        continue;
+      }
+      rendues += 1;
+      const depart = restantes.map((rang) => LIGNES[rang]);
+      const geste = croises.remaniements[0] as Remaniement & { position: number };
+      expect(rendre(rendre(depart, ajoutDe(eux)), geste).length).toBe(6);
+      const apres = [ajoutDe(ici), ...(croises.etats[1] as (Remaniement & { position: number })[])];
+      expect(apres.reduce(rendre, depart), JSON.stringify({ ici, eux })).toEqual(LIGNES);
+      if (parties(eux).length === 1) expect(rendre(rendre(depart, ajoutDe(eux)), geste)).toEqual(LIGNES);
+    }
+    expect([rendues > 100, refusees > 10]).toEqual([true, true]);
   });
 
   it('garde une pile entière juste, gestes faits et gestes défaits', () => {

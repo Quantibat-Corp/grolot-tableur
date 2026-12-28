@@ -16,7 +16,7 @@ import {
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
 import { cleDeFormule, memeFormule } from './formules';
-import { plageDe } from './matrices';
+import { casesRemplies, plageDe } from './matrices';
 import { styleEgal } from './mise-en-forme';
 import { placeDe } from './ordre-feuilles';
 import { aPerduSesCases, erreursDues, REFERENCE_PERDUE, type Reecriture } from './references';
@@ -609,6 +609,10 @@ export class Ombre {
     const [agrandies, premieres]: [Agrandie[], Tete[]] = [[], []];
     const tetes = saisie ? this.formules(feuille) : [];
     const { gagnee, perdue } = saisie ? debordements(tetes, lue.cellules) : { gagnee: () => true, perdue: () => true };
+    const remplie = casesRemplies(tetes);
+    // Vidée avec la formule qui la remplissait depuis une autre case, elle n'a pas été touchée par l'utilisateur.
+    const suitSaPremiere = (r: number, c: number, avant: CelluleLue | undefined, { f, v }: CelluleLue) =>
+      Boolean(avant?.f) && !f && !v && remplie(r, c) ? ({ r: 'contenu' } as const) : {};
     for (const [position, cellule] of lue.cellules) {
       const [r, c] = position.split(':').map(Number);
       const [ligne, colonne] = [feuille.lignes[r], feuille.colonnes[c]];
@@ -640,7 +644,10 @@ export class Ombre {
       if (saisie && !recalculee) {
         feuille.cellules.set(id, cellule);
         const tenue = { ...cellule, ...feuille.tenus.get(id) };
-        ecritures.push(this.ecriture(feuille, ligne, colonne, tenue, precedente));
+        ecritures.push({
+          ...this.ecriture(feuille, ligne, colonne, tenue, precedente),
+          ...suitSaPremiere(r, c, precedente, tenue),
+        });
         continue;
       }
       if (!cellule.f && !precedente?.f) continue;
@@ -659,10 +666,14 @@ export class Ombre {
     for (const [id, precedente] of feuille.cellules) {
       if (vues.has(id) || !(saisie || precedente.f)) continue;
       const [l, c] = id.split('|');
+      const [rl, rc] = [rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1];
       feuille.cellules.delete(id);
-      const recalculee =
-        precedente.f && !sansContenu(precedente) && perdue(rangs[0].get(l) ?? -1, rangs[1].get(c) ?? -1, precedente);
-      if (saisie && !recalculee) ecritures.push(this.ecriture(feuille, l, c, VIDE, precedente));
+      const recalculee = precedente.f && !sansContenu(precedente) && perdue(rl, rc, precedente);
+      if (saisie && !recalculee)
+        ecritures.push({
+          ...this.ecriture(feuille, l, c, VIDE, precedente),
+          ...suitSaPremiere(rl, rc, precedente, VIDE),
+        });
       else resultats.push(resultatDb(l, c, VIDE));
     }
     const dejaDites = new Set<string>();

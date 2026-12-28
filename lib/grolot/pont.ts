@@ -39,6 +39,7 @@ import { rangements } from './ordre-feuilles';
 import { chargerPolices } from './polices';
 import { ecouterRecritures, Recritures } from './recritures';
 import { Reecriture } from './references';
+import { OrdreDesRangs } from './ordre-des-rangs';
 import { axeDe, Retraits } from './retraits';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
@@ -80,6 +81,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private recritures = new Recritures();
   private recus = new ContenusRecus();
   private retraits = new Retraits();
+  private ordre = new OrdreDesRangs();
   /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
   private depart: string | null = null;
   private sales = new Set<string>();
@@ -302,12 +304,18 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       : null;
     this.recritures = new Recritures();
     for (const { gestes, ...evenement } of this.structures.splice(0)) {
-      const suite = ops.length;
+      const [suite, axe, feuille] = [ops.length, axeDe(evenement), this.ombre.parWs(evenement.ws)];
+      if (feuille) this.ordre.tenir(evenement.ws, axe, feuille[axe]);
       this.ombre.structure(evenement, ops);
-      const [axe, ids] = [axeDe(evenement), ops[suite]?.ids];
+      const ids = ops[suite]?.ids;
       const anciens = this.retraits.suivre(evenement, ids, gestes, win.AscCommon.History.Points);
+      const rendues = anciens && Object.fromEntries(anciens.map((ancien, rang) => [ids[rang], ancien]));
+      if (feuille && ids && 'position' in evenement) {
+        const suivant = feuille[axe][evenement.position + evenement.nombre];
+        this.ordre.ajouter(evenement.ws, axe, ids, suivant, (id) => rendues?.[id]);
+      }
       if (!anciens) continue;
-      ops[suite].rendues = Object.fromEntries(anciens.map((ancien, rang) => [ids[rang], ancien]));
+      ops[suite].rendues = rendues;
       this.recus.renommer(evenement.ws, { [axe]: anciens }, { [axe]: ids });
     }
     for (const feuille of this.ombre.feuilles.slice()) {
@@ -431,7 +439,10 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       const signales: Structure[] = [];
       ecritures.signales = signales;
       try {
-        await this.sansEcho(() => appliquer(win, this.ombre, operations, signales, { recus: this.recus, origine }));
+        const { recus, retraits, ordre } = this;
+        await this.sansEcho(() =>
+          appliquer(win, this.ombre, operations, signales, { recus, retraits, ordre, origine }),
+        );
       } finally {
         ecritures.signales = null;
       }
@@ -551,6 +562,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.recritures = new Recritures();
     this.recus.vider();
     this.retraits.vider();
+    this.ordre.vider();
     this.sales.clear();
     this.toutSale = false;
   }

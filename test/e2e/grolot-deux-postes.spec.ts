@@ -15,6 +15,9 @@ type Vues = Record<string, string>;
 type Ensemble = { ensemble: PasDunPoste[]; recue?: undefined };
 type Pas = [poste: 1 | 2, ...PasDunPoste] | Recue | Ensemble | Vues;
 
+/** Formule qui remplit deux lignes de deux colonnes. */
+const CARRE = '=SEQUENCE(2,2)';
+
 const cellule = (place: string, contenu: Record<string, unknown>, feuille = 'a') => ({
   l: `${feuille}l${place.slice(1)}`,
   c: `${feuille}c${place.charCodeAt(0) - 64}`,
@@ -152,6 +155,19 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'rétablit'],
       { A4: '', B4: 'Neuf', A5: '40' },
     ],
+    'un tri, une ligne ajoutée dans une autre feuille': [
+      [1, 'trie', 'B1:B6'],
+      [1, 'tape', 'E3', 'ICI'],
+      [2, 'ouvre', '1'],
+      [2, 'ajoute une ligne', 'A1'],
+      [1, 'annule'],
+      { E3: '', 'B!A3': '20' },
+      [1, 'annule'],
+      { B1: 'A1', B6: 'A6' },
+      [1, 'rétablit'],
+      [1, 'rétablit'],
+      { E3: 'ICI' },
+    ],
     'une colonne élargie ailleurs': [
       [1, 'tape', 'C1', 'UN'],
       [1, 'ajoute une ligne', 'A8'],
@@ -177,6 +193,134 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'retire la feuille'],
       [2, 'retire la colonne', 'B1'],
       { 'B!A2': '20', 'B!B2': '' },
+    ],
+  },
+  'ANN-35 : une formule tapée ici, puis les cases qu’elle lit coupées ailleurs': {
+    'la formule se défait et se refait': [
+      [1, 'tape', 'E5', '=A5*3'],
+      [2, 'coupe', 'A5'],
+      [2, 'colle', 'C8'],
+      { A5: '', C8: '50', E5: '150' },
+      [1, 'annule'],
+      { E5: '', C8: '50' },
+      [1, 'rétablit'],
+      { E5: '150' },
+    ],
+    'retapée ici, elle reprend sa première forme sur la nouvelle place': [
+      [1, 'tape', 'E5', '=$A$5*3'],
+      [1, 'tape', 'E5', '=A5*4+A1'],
+      [2, 'coupe', 'A5'],
+      [2, 'colle', 'C8'],
+      { E5: '210' },
+      [1, 'annule'],
+      { E5: '150' },
+      [1, 'annule'],
+      { E5: '' },
+      [1, 'rétablit'],
+      [1, 'rétablit'],
+      { E5: '210' },
+    ],
+    'une plage entière, vers une autre feuille': [
+      [1, 'tape', 'E1', '=SUM(A1:A3)'],
+      [1, 'tape', 'E2', '=A2+1'],
+      [1, 'efface', 'E2'],
+      [2, 'coupe', 'A1:A3'],
+      [2, 'ouvre', '1'],
+      [2, 'colle', 'E1'],
+      { E1: '60', 'B!E2': '20' },
+      [1, 'annule'],
+      { E2: '21' },
+      [1, 'annule'],
+      [1, 'annule'],
+      { E1: '', E2: '' },
+    ],
+    'des cases descendues d’un rang, les unes sur les autres': [
+      [1, 'tape', 'E1', '=A5*2+A6'],
+      [2, 'coupe', 'A5:A6'],
+      [2, 'colle', 'A6'],
+      { A5: '', A6: '50', A7: '60', E1: '160' },
+      [1, 'annule'],
+      { E1: '' },
+      [1, 'rétablit'],
+      { E1: '160' },
+    ],
+    'une formule retapée ailleurs sur la nouvelle place, elle, reste': [
+      [1, 'tape', 'E5', '=A5*3'],
+      [2, 'tape', 'E5', '=C8*3'],
+      [1, 'annule'],
+      { E5: '0' },
+    ],
+    'ce qu’elle lisait a changé sans bouger : elle reste': [
+      [1, 'tape', 'E5', '=A6+1'],
+      [1, 'tape', 'E5', '=A5*3'],
+      {
+        ensemble: [
+          ['coupe', 'A5'],
+          ['colle', 'C8'],
+          ['tape', 'A6', '7'],
+        ],
+      },
+      [1, 'annule'],
+      { E5: '150' },
+    ],
+  },
+  'GES-05 : cases coupées puis collées dans une autre feuille': {
+    'celles que des formules lisent depuis les deux feuilles': [
+      [2, 'coupe', 'A1:A3'],
+      [2, 'ouvre', '1'],
+      [2, 'colle', 'E1'],
+      { D1: '20', D6: '150', 'B!E1': '10', 'B!D1': '20', 'B!D6': '150' },
+      [2, 'annule'],
+      { A1: '10', D1: '20', 'B!E1': '', 'B!D1': '20' },
+      [2, 'rétablit'],
+      [1, 'ouvre', '1'],
+      [1, 'tape', 'E1', '100'],
+      { D1: '200', 'B!D1': '200' },
+      [1, 'annule'],
+      { D1: '20', 'B!D1': '20' },
+    ],
+    'toute la plage d’une somme, puis ramenée': [
+      [1, 'coupe', 'A1:A6'],
+      [1, 'ouvre', '1'],
+      [1, 'colle', 'F2'],
+      { D6: '210', 'B!D6': '210' },
+      [2, 'ouvre', '1'],
+      [2, 'tape', 'F2', '110'],
+      { D6: '310', 'B!D6': '310', 'B!D1': '220' },
+      [1, 'coupe', 'F2:F7'],
+      [1, 'ouvre', '0'],
+      [1, 'colle', 'A1'],
+      [1, 'tape', 'A2', '0'],
+      { D6: '290', 'B!D6': '290', 'B!D1': '220' },
+    ],
+    'avec les formules qui les lisent, dont une nomme sa feuille': [
+      [1, 'tape', 'E1', '=A!A1*3'],
+      [1, 'tape', 'E2', '=A1+A5+SUM(A1:A3)+SUM(A1:A5)'],
+      [1, 'tape', 'E8', '=A!A1*4'],
+      [1, 'coupe', 'A1:E3'],
+      [1, 'ouvre', '1'],
+      [1, 'colle', 'F1'],
+      [1, 'tape', 'F1', '7'],
+      { E8: '28', 'B!I1': '14', 'B!J1': '21', 'B!J2': '204', 'B!D1': '14' },
+      [1, 'annule'],
+      [1, 'annule'],
+      { A1: '10', E1: '30', E2: '270', E8: '40', 'B!D1': '20', 'B!I1': '' },
+      [1, 'rétablit'],
+      [2, 'ouvre', '1'],
+      [2, 'tape', 'F1', '8'],
+      { E8: '32', 'B!I1': '16', 'B!J1': '24', 'B!J2': '206', 'B!D1': '16' },
+    ],
+    'une formule étendue sans les cases qu’elle lit, puis annulée': [
+      [1, 'tape', 'E1', '=A1:A3*2'],
+      [1, 'coupe', 'E1:E3'],
+      [1, 'ouvre', '1'],
+      [1, 'colle', 'F2'],
+      { E1: '', 'B!F2': '20', 'B!F4': '60' },
+      [1, 'annule'],
+      { E1: '20', E3: '60', 'B!F2': '' },
+      [1, 'rétablit'],
+      [2, 'tape', 'A2', '9'],
+      { 'B!F3': '18' },
     ],
   },
   'ANN-30 : lignes et colonnes changées ici puis ailleurs, dans la même feuille': {
@@ -1114,6 +1258,61 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       { E3: '#NAME?', H1: '#NAME?' },
     ],
   },
+  'ETE-15 : deux formules étendues, une même case': {
+    'la même formule à deux endroits, l’une effacée puis rendue': [
+      [1, 'tape', 'F1', CARRE],
+      [1, 'tape', 'E2', CARRE],
+      { F1: '1', F2: '3', E2: '#SPILL!' },
+      [1, 'efface', 'F1'],
+      { E2: '1', F2: '2', F3: '4' },
+      [1, 'annule'],
+      { F1: '1', F2: '3', G2: '4', E2: '#SPILL!', E3: '' },
+      [1, 'rétablit'],
+      { F1: '', E2: '1', F2: '2', F3: '4' },
+    ],
+    'la même formule tapée ailleurs, qui garde la place': [
+      [1, 'efface', 'D1:D6'],
+      [1, 'tape', 'C2', CARRE],
+      { C2: '1', D2: '2', D3: '4' },
+      {
+        recue: [
+          ecrire({
+            D1: { v: '1', f: CARRE, s: { mat: '2x2d' } },
+            E1: { v: '2', f: CARRE },
+            D2: { v: '3', f: CARRE },
+            E2: { v: '4', f: CARRE },
+          }),
+        ],
+      },
+      { D1: '1', E1: '2', D2: '3', E2: '4', C2: '#SPILL!', C3: '', D3: '' },
+    ],
+    'une étendue fixe coupée par une valeur, puis laissée en valeurs': [
+      {
+        recue: [
+          ecrire({
+            E1: { v: '20', f: '=A1:A4*2', s: { mat: '4x1' } },
+            E2: { v: '40', f: '=A1:A4*2' },
+            E3: { v: '60', f: '=A1:A4*2' },
+            E4: { v: '80', f: '=A1:A4*2' },
+          }),
+        ],
+      },
+      { E1: '20', E3: '60', E4: '80' },
+      { recue: [ecrire({ E3: { v: '5' } }), ecrire({ E1: { v: '20' }, E2: { v: '40' }, E4: { v: '80' } })] },
+      { E1: '20', E2: '40', E3: '5', E4: '80' },
+    ],
+    'remplacée dans le même envoi qu’une valeur écrite au milieu': [
+      [1, 'tape', 'G1', '=A1:A4*2'],
+      { G1: '20', G4: '80' },
+      {
+        ensemble: [
+          ['tape', 'G3', '5'],
+          ['tape', 'G1', '7'],
+        ],
+      },
+      { G1: '7', G2: '', G3: '5', G4: '' },
+    ],
+  },
 };
 
 const valeur = (photos: Photo[], place: string) => {
@@ -1208,6 +1407,7 @@ function tirer(alea: () => number, marque: string): PasDunPoste[] {
   if (geste === 'copie' || geste === 'coupe')
     return [
       [geste, place(1 + entre(2))],
+      ...(entre(3) ? [] : [['ouvre', String(entre(2))] as PasDunPoste]),
       ['colle', place()],
     ];
   if (geste === 'trie') return [[geste, 'A1:B6']];
@@ -1225,14 +1425,17 @@ const placesDe = (plage: string) => {
 };
 const nommer = ({ l1, c1, l2, c2 }: ReturnType<typeof placesDe>) =>
   `${String.fromCharCode(64 + c1)}${l1}:${String.fromCharCode(64 + c2)}${l2}`;
-/** Liste de choix de la feuille ouverte, par plage. */
-const listes = (poste: Poste) =>
+/** Listes de choix et cases fusionnées de la feuille ouverte, par plage. */
+const plages = (poste: Poste) =>
   poste.frame.evaluate(() => {
-    const { elems = [] } = (window as any).Asc.editor.wbModel.getActiveWs().dataValidations ?? {};
-    const nom = ({ r1, c1, r2, c2 }: any) =>
+    const ws = (window as any).Asc.editor.wbModel.getActiveWs();
+    const nom = ({ r1, c1, r2, c2 }: any): string =>
       [`${String.fromCharCode(65 + c1)}${r1 + 1}`, `${String.fromCharCode(65 + c2)}${r2 + 1}`].join(':');
-    return elems.flatMap(({ ranges }: any) => ranges.map(nom)).sort();
+    const listes = (ws.dataValidations?.elems ?? []).flatMap(({ ranges }: any): string[] => ranges.map(nom));
+    const fusions = ws.mergeManager.getAll().map(({ bbox }: any) => nom(bbox));
+    return { listes: listes.sort() as string[], fusions: fusions.sort() as string[] };
   });
+const listes = async (poste: Poste) => (await plages(poste)).listes;
 
 test.describe('ANN-34 : listes de choix et lignes retirées depuis une case', () => {
   test.describe.configure({ timeout: 120_000 });
@@ -1271,6 +1474,30 @@ test.describe('ANN-34 : listes de choix et lignes retirées depuis une case', ()
         }
         for (const poste of postes) await poste.fermer(testInfo);
       });
+});
+
+test.describe('ANN-36 : cases fusionnées et ligne ou colonne ajoutée ailleurs au milieu', () => {
+  test.describe.configure({ timeout: 120_000 });
+  const cas: { titre: string; autre: PasDunPoste; attendue: string }[] = [
+    { titre: 'une ligne au milieu', autre: ['ajoute une ligne', 'A4'], attendue: 'E3:G6' },
+    { titre: 'une colonne au milieu', autre: ['ajoute une colonne', 'F1'], attendue: 'E3:H5' },
+    { titre: 'une ligne au-dessus', autre: ['ajoute une ligne', 'A1'], attendue: 'E4:G6' },
+  ];
+  for (const { titre, autre, attendue } of cas)
+    test(titre, async ({ browser, baseURL }, testInfo) => {
+      const postes = [await Poste.ouvrir(browser, baseURL), await Poste.ouvrir(browser, baseURL)];
+      const classeur = await Classeur.lier(postes);
+      const vues = async () => (await Promise.all(postes.map(plages))).map(({ fusions }) => fusions);
+      expect(await classeur.jouer(0, 'fusionne', 'E3:G5')).toEqual([]);
+      expect(await classeur.jouer(1, ...autre)).toEqual([]);
+      expect(await vues(), 'reçue').toEqual([[attendue], [attendue]]);
+      expect(await classeur.jouer(0, 'annule')).toEqual([]);
+      expect(await vues(), 'défaite').toEqual([[], []]);
+      expect(await classeur.jouer(0, 'rétablit')).toEqual([]);
+      expect(await vues(), 'refaite').toEqual([[attendue], [attendue]]);
+      expect(await classeur.rouvrir(1), 'rouvert').toEqual([]);
+      for (const poste of postes) await poste.fermer(testInfo);
+    });
 });
 
 /** Parties jouées d'office, par leur graine ; `GROLOT_PARTIES=100-400` en joue d'autres. */

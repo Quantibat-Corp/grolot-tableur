@@ -113,8 +113,16 @@ export class Base {
     if (!feuille) throw new Error(`${op} : feuille ${operation.feuille} inconnue de la base`);
     if (op === 'feuille.supprimer') this.feuilles = this.feuilles.filter((autre) => autre !== feuille);
     else if (op === 'feuille.modifier') this.modifier(feuille, operation);
-    else if (op === 'cellules.ecrire') return { op, ...operation, cellules: ecrire(feuille, operation.cellules) };
-    else if (op === 'cellules.resultats')
+    else if (op === 'cellules.ecrire') {
+      // Comme l'API (`_saisies`) : les formules que l'éditeur de ce poste a récrites sans que personne y touche.
+      const suivies = operation.cellules.flatMap(({ l, c, f, r }: any) => (f && r === 'contenu' ? [[l, c]] : []));
+      return {
+        op,
+        ...operation,
+        cellules: ecrire(feuille, operation.cellules),
+        ...(suivies.length ? { suivies } : {}),
+      };
+    } else if (op === 'cellules.resultats')
       for (const { l, c, ...recue } of operation.cellules) {
         const cle = `${l}|${c}`;
         feuille.cases.set(cle, calculee(feuille.cases.get(cle) ?? VIDE, recue));

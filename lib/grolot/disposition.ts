@@ -133,10 +133,15 @@ export function rendreLesTailles(win: any, ws: any, axe: Axe, plage: Plage): voi
   else ws.setColHidden(false, debut, fin);
 }
 
-/** Les mêmes, sans la mise en forme ni le niveau de leur voisine : ce que Grolot en sait suit dans la même demande. */
+const sansStyle = (cible: any) => cible.setStyle(null);
+
+/**
+ * Les mêmes, sans la mise en forme ni le niveau de leur voisine : ce que Grolot en sait suit dans la même demande. Une
+ * fusion qui les traverse reste, que `cleanFormat` déferait.
+ */
 export function rendreNeuves(win: any, ws: any, axe: Axe, plage: Plage): void {
   rendreLesTailles(win, ws, axe, plage);
-  ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2).cleanFormat();
+  ws.getRange3(plage.r1, plage.c1, plage.r2, plage.c2)._setPropertyNoEmpty(sansStyle, sansStyle, sansStyle);
   const [debut, fin] = axe === 'lignes' ? [plage.r1, plage.r2] : [plage.c1, plage.c2];
   for (let position = debut; position <= fin; position += 1) poserNiveau(ws, axe, position, 0);
 }

@@ -17,6 +17,7 @@ import { CommandesTableur } from './grolot/commandes';
 import { installerAnnulationMatrices } from './grolot/annulation-matrices';
 import { installerCasesSuivantes } from './grolot/cases-suivantes';
 import { installerControleBoucle } from './grolot/controle-boucle';
+import { installerCoupesEntreFeuilles } from './grolot/coupes-entre-feuilles';
 import { installerEtenduesDeplacees } from './grolot/etendues-deplacees';
 import { installerEtenduesTraversees } from './grolot/etendues-traversees';
 import { installerFichesEtendues } from './grolot/fiches-etendues';
@@ -383,6 +384,7 @@ export function initEmbedApi(): void {
     nommerUtilisateur(cadre());
     installerFormulesPartageesDesQuePret(cadre);
     installerControleBoucle(cadre());
+    installerCoupesEntreFeuilles(cadre());
     installerFonctionsInconnues(cadre());
     installerNomsCites(cadre());
     installerCasesSuivantes(cadre());

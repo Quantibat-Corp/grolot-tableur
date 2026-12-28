@@ -2,19 +2,17 @@
 // une feuille. Le moteur les retient par leur place et par le texte de leurs formules : laissés tels quels, Ctrl+Z
 // écrirait dans la case voisine, ou une formule qui lit d'autres cases.
 
-import { croiserLaPile, inverse } from './croisements';
+import { croiserLaPile, inverse, type Remaniement } from './croisements';
+import type { Axe } from './disposition';
 import { enAnglais } from './formules';
-import { dAffichage, genresDe, genresDeListes, PAR_RANGS } from './genres-de-gestes';
-import { sansLecture, type Liste } from './listes-suivies';
+import { dAffichage, genresDe, PAR_RANGS } from './genres-de-gestes';
 import type { Structure } from './ombre';
+import { retenuesDe, retenuesDesListes, suivre, type Retenue, type Suite } from './places-des-gestes';
 import { deplacer, referencesDe } from './references';
 import type { Deplacement } from './selection';
 
 /** Au-delà, relire toutes les formules des gestes figerait l'éditeur : la pile s'efface. */
-const FORMULES_MAX = 5_000;
-
-/** Gestes retenus par la case, la ligne ou la colonne qu'ils touchent : ils la suivent dans une feuille remaniée. */
-const PAR_PLACE = ['RemoveCell', 'RowProp', 'ColProp'];
+const FORMULES_MAX = 20_000;
 
 /** Parmi ces feuilles, celles où ce geste ajoute ou retire des lignes ou des colonnes. */
 export function remanieesPar(win: any, geste: object, feuilles: ReadonlySet<string>): Set<string> {
@@ -26,24 +24,7 @@ export function remanieesPar(win: any, geste: object, feuilles: ReadonlySet<stri
 }
 
 /** Gestes qui ne désignent que leur propre feuille : ailleurs, rien de ce que Grolot remanie ne les change. */
-const DANS_LEUR_FEUILLE = [
-  ...PAR_PLACE,
-  ...PAR_RANGS,
-  'RowHide',
-  'MoveRange',
-  'Sort',
-  'ChangeMerge',
-  'ShiftCellsLeft',
-  'ShiftCellsTop',
-  'ShiftCellsRight',
-  'ShiftCellsBottom',
-  'ChangeFrozenCell',
-  'GroupRow',
-  'GroupCol',
-  'CollapsedRow',
-  'CollapsedCol',
-  'Hide',
-];
+const DANS_LEUR_FEUILLE = ['ChangeFrozenCell', 'Hide'];
 
 /** Plusieurs feuilles d'un coup (`Un:Trois!A1`) : l'éditeur les suit par leur ordre, que rien ici ne relit. */
 const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
@@ -51,14 +32,12 @@ const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 /** Formule gardée hors de sa case, dans l'écriture du moteur (sans `=`). */
 export type Texte = { formula?: string | null; formulaRef?: unknown };
 type Contenu = Texte & { value?: Texte };
-type Donnees = { nRow?: number; nCol?: number; index?: number; bRow?: boolean; sheetIdTo?: unknown } & {
-  oOldVal?: Contenu | null;
-  oNewVal?: Contenu | null;
-  from?: Liste | number | null;
-  to?: Liste | number | null;
+type Donnees = { oOldVal?: Contenu | null; oNewVal?: Contenu | null } & {
+  hyperlink?: { Location?: string | null };
+  bFilter?: boolean;
 };
 /** Lignes ou colonnes (`from` à `to`) d'un geste qui en ajoute ou en retire. */
-type Rangs = { from: number; to: number };
+type Rangs = { bRow?: boolean; from: number; to: number };
 type Item = { Class: unknown; Type: number; SheetId: unknown; Data: Donnees };
 type Geste = { Items: Item[]; UpdateRigions?: Record<string, any>; UndoSheetId?: unknown } & {
   SelectRange?: any;
@@ -68,14 +47,17 @@ type Geste = { Items: Item[]; UpdateRigions?: Record<string, any>; UndoSheetId?:
 /** Feuilles que la demande touche : lignes ou colonnes déplacées, feuille retirée, nom changé. */
 export type Remaniees = { deplacees: ReadonlySet<string>; retirees: ReadonlySet<string>; renommage: boolean };
 
+type OrdreDe = (ws: string, axe: Axe, de: { donnees: object } | { ids: readonly string[] }) => number[] | undefined;
+
 /** Formule gardée hors de sa case, telle qu'elle était avant ce geste. */
 export type Gardee = { ws: string; texte: Texte; geste: object };
 
 /**
  * Relève ce que désignent ces gestes, et les formules gardées avec eux (`gardees`), avant l'écriture de Grolot ; ceux
  * jusqu'à `rang` sont faits, les autres défaits. Rend de quoi les mettre à jour ensuite, qui rend les gestes devenus sans
- * effet. Null si l'un d'eux ne peut pas suivre : il a coupé, trié ou fusionné des cases d'une feuille remaniée, désigne une
- * feuille par son rang, ou retire des lignes entre lesquelles Grolot en ajoute.
+ * effet. Null si l'un d'eux ne peut pas suivre : il désigne une feuille par son rang, tient à des cases que Grolot a ouvertes
+ * ou entamées, ou n'est pas de ceux qu'on sait lire. `ordreDe` : rangs, retirées comprises, des lignes ou des colonnes qu'un
+ * geste d'ici a retirées (`donnees`) ou que Grolot a ajoutées (`ids`).
  */
 export function suivreLesGestes(
   win: any,
@@ -83,19 +65,17 @@ export function suivreLesGestes(
   rang: number,
   gardees: Gardee[],
   { deplacees, retirees, renommage }: Remaniees,
+  ordreDe: OrdreDe = () => undefined,
 ): ((deplacements: Deplacement[]) => Set<object> | null) | null {
   const { AscCH: types, AscCommonExcel: moteur } = win;
   const { wbModel: classeur } = win.Asc.editor;
-  const [parPlace, connus] = [genresDe(types, PAR_PLACE), genresDe(types, DANS_LEUR_FEUILLE)];
-  const parRangs = genresDe(types, PAR_RANGS);
-  const [listes, affichage] = [genresDeListes(types), dAffichage(win)];
-  const { g_oUndoRedoComment: note, g_oUndoRedoRow: ligne, g_oUndoRedoCol: colonne } = moteur;
-  const sansReference = [note, ligne, colonne, moteur.g_oUndoRedoAutoFilters].filter(Boolean);
+  const [parRangs, connus] = [genresDe(types, PAR_RANGS), genresDe(types, DANS_LEUR_FEUILLE)];
+  const [retenir, affichage] = [retenuesDe(win), dAffichage(win)];
   const nommees = new Map<string, string>(
     classeur.aWorksheets.map((ws: any) => [ws.getName().toLowerCase(), String(ws.getId())]),
   );
   // Un geste désigne les rangs de son moment : `etat` compte les ajouts et les retraits de lignes ou de colonnes d'avant.
-  const places = new Map<Donnees, { ici: string; etat: number }>();
+  const places = new Map<Donnees, { retenues: Retenue[]; etat: number }>();
   const textes = new Map<Texte, { formule: any; etat: number }>();
   const remaniements: { donnees: Rangs; structure: Structure }[] = [];
 
@@ -115,7 +95,7 @@ export function suivreLesGestes(
     const ws = classeur.getWorksheetById(ici);
     if (!ws || textes.size >= FORMULES_MAX) return false;
     const formule = new moteur.parserFormula(texte.formula, null, ws);
-    if (!enAnglais(win, () => formule.parse(false, false, new moteur.ParseResult()))) return false;
+    if (!formule.parse(false, false, new moteur.ParseResult())) return false;
     textes.set(texte, { formule, etat });
     return true;
   };
@@ -135,27 +115,26 @@ export function suivreLesGestes(
     const ici = String(SheetId);
     if (retirees.has(ici)) return false;
     if (affichage(item)) return true;
-    if (sansReference.includes(classe)) return !deplacees.has(ici);
-    const cellule = classe === moteur.g_oUndoRedoCell;
-    const liste =
-      !cellule && listes.has(genre) && [donnees.from, donnees.to].every((liste) => sansLecture(liste as Liste | null));
-    if (!cellule && (classe !== moteur.g_oUndoRedoWorksheet || !(connus.has(genre) || liste))) return false;
     const etat = remaniements.length;
-    if (remanie(item)) {
-      const { from: debut, to: fin } = donnees as Rangs;
-      const axe = genre === types.historyitem_Worksheet_AddCols || genre === types.historyitem_Worksheet_RemoveCols;
-      const retrait: Structure = { type: axe ? 'colonnes-' : 'lignes-', ws: ici, debut, fin };
+    const parRang = classe === moteur.g_oUndoRedoWorksheet && parRangs.has(genre);
+    if (parRang) {
+      if (!deplacees.has(ici)) return true;
+      const rangs = donnees as Rangs;
+      const axe: Axe = rangs.bRow ? 'lignes' : 'colonnes';
+      const siennes = retenuesDesListes(ici, donnees, axe);
+      if (siennes.length) places.set(donnees, { retenues: siennes, etat });
+      const retrait = { type: `${axe}-`, ws: ici, debut: rangs.from, fin: rangs.to } as Structure;
       const ajoute = genre === types.historyitem_Worksheet_AddRows || genre === types.historyitem_Worksheet_AddCols;
-      remaniements.push({ donnees: donnees as Rangs, structure: ajoute ? inverse(retrait) : retrait });
+      remaniements.push({ donnees: rangs, structure: ajoute ? inverse(retrait) : retrait });
       return true;
     }
-    if (deplacees.has(ici)) {
-      if (!cellule && !parPlace.has(genre)) return false;
-      places.set(donnees, { ici, etat });
-    }
-    const versUneAutre = donnees?.sheetIdTo;
-    if (versUneAutre != null && (deplacees.has(String(versUneAutre)) || retirees.has(String(versUneAutre))))
-      return false;
+    if (classe === moteur.g_oUndoRedoWorksheet && connus.has(genre)) return !deplacees.has(ici);
+    if (classe === moteur.g_oUndoRedoAutoFilters || (classe === moteur.g_oUndoRedoSortState && donnees.bFilter))
+      return !deplacees.has(ici);
+    const retenues = retenir(item);
+    if (!retenues || retenues.some(({ ws }) => retirees.has(ws))) return false;
+    if (renommage && donnees.hyperlink?.Location) return false;
+    if (retenues.some(({ ws }) => deplacees.has(ws))) places.set(donnees, { retenues, etat });
     // Elle lit déjà les rangs d'après.
     const suivant = recrite(item) && place < dernier ? etat + 1 : etat;
     const relu = (contenu: Contenu | null | undefined, moment: number) =>
@@ -165,37 +144,57 @@ export function suivreLesGestes(
 
   const pile = gestes as readonly Geste[];
   const debuts: number[] = [];
-  for (const { Items } of pile) {
+  const relevees = enAnglais(win, () => {
+    const suivis = pile.every(({ Items }) => {
+      debuts.push(remaniements.length);
+      const dernier = Items.reduce((rang, item, place) => (remanie(item) ? place : rang), -1);
+      return Items.every((item, place) => suit(item, place, dernier));
+    });
     debuts.push(remaniements.length);
-    const dernier = Items.reduce((rang, item, place) => (remanie(item) ? place : rang), -1);
-    if (!Items.every((item, place) => suit(item, place, dernier))) return null;
-  }
-  debuts.push(remaniements.length);
-  if (
-    !gardees.every(({ ws, texte, geste }) => {
-      const place = gestes.indexOf(geste);
-      return place < 0 || relever(texte, ws, debuts[place]);
-    })
-  )
-    return null;
+    return (
+      suivis &&
+      gardees.every(({ ws, texte, geste }) => {
+        const place = gestes.indexOf(geste);
+        return place < 0 || relever(texte, ws, debuts[place]);
+      })
+    );
+  });
+  if (!relevees) return null;
   const selections = pile.map(({ SelectRange, SelectRangeRedo }) =>
     [SelectRange, SelectRangeRedo].map((plage) => plage?.clone?.() ?? null),
   );
   return (deplacements) => {
+    const avecSonOrdre = (structure: Structure, de: { donnees: object } | { ids: readonly string[] }): Remaniement => {
+      const ordre = ordreDe(structure.ws, structure.type.startsWith('lignes') ? 'lignes' : 'colonnes', de);
+      return ordre ? { ...structure, ordre } : structure;
+    };
     const croises = croiserLaPile(
-      remaniements.map(({ structure }) => structure),
+      remaniements.map(({ donnees, structure }) => avecSonOrdre(structure, { donnees })),
       debuts[rang + 1],
-      deplacements.map(structureDe),
+      deplacements.map((deplacement) => {
+        const structure = structureDe(deplacement);
+        return deplacement.ids ? avecSonOrdre(structure, { ids: deplacement.ids }) : structure;
+      }),
     );
     if (!croises) return null;
     const { etats, remaniements: remanies } = croises;
-    for (const [texte, { formule, etat }] of textes) {
-      for (const structure of etats[etat]) decaler(win, formule, structure);
-      texte.formula = enAnglais(win, () => formule.assemble(true));
-    }
-    const perdues = new Set(
-      [...places].flatMap(([donnees, { ici, etat }]) => (suivre(donnees, ici, etats[etat]) ? [] : [donnees as object])),
-    );
+    enAnglais(win, () => {
+      for (const [texte, { formule, etat }] of textes) {
+        for (const structure of etats[etat]) decaler(win, formule, structure);
+        texte.formula = formule.assemble(true);
+      }
+    });
+    const perdues = new Set<object>();
+    // Une même plage sert à plusieurs gestes : la liste d'après l'un est celle d'avant le suivant.
+    const suites = new Map<object, Map<string, Suite>>();
+    for (const [donnees, { retenues, etat }] of places)
+      for (const retenue of retenues) {
+        const siennes = suites.get(retenue.donnees) ?? new Map<string, Suite>();
+        const suite = siennes.get(retenue.debut) ?? suivre(retenue, etats[etat]);
+        suites.set(retenue.donnees, siennes.set(retenue.debut, suite));
+        if (suite === 'impossible') return null;
+        if (suite === 'partie' && (retenue.retirer?.() ?? true)) perdues.add(donnees);
+      }
     remaniements.forEach(({ donnees }, place) => {
       const reste = remanies[place];
       if (!reste) perdues.add(donnees);
@@ -244,21 +243,6 @@ function decaler(win: any, formule: any, structure: Structure): void {
     ? new win.Asc.Range(0, debut, derniereColonne, fin)
     : new win.Asc.Range(debut, 0, fin, derniereLigne);
   formule.shiftCells(avis.Shift, structure.ws, plage, lignes ? new CellBase(nombre, 0) : new CellBase(0, nombre));
-}
-
-/** Place d'un geste après ces déplacements ; faux quand sa ligne ou sa colonne est retirée. */
-function suivre(donnees: Donnees, ici: string, structures: Structure[]): boolean {
-  for (const structure of structures) {
-    if (structure.ws !== ici) continue;
-    const lignes = structure.type.startsWith('lignes');
-    const cle = donnees.nRow === undefined ? 'index' : lignes ? 'nRow' : 'nCol';
-    if (cle === 'index' && Boolean(donnees.bRow) !== lignes) continue;
-    const rang = donnees[cle] ?? 0;
-    const place = deplacer([rang, rang], structure);
-    if (!place) return false;
-    [donnees[cle]] = place;
-  }
-  return true;
 }
 
 /** Plage à redessiner ou à sélectionner une fois le geste défait. */

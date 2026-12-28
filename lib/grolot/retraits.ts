@@ -52,6 +52,11 @@ export class Retraits {
     return null;
   }
 
+  /** Identifiants des lignes ou des colonnes que ce geste a retirées, d'après ce que l'éditeur garde de lui. */
+  idsDe(rangs: object): string[] {
+    return this.retraits.find((retrait) => retrait.rangs === rangs)?.ids ?? [];
+  }
+
   /** Ce que l'éditeur garde de ce retrait ; deux fois les mêmes rangs dans un geste, chaque retrait a les siens. */
   private rangsDe(
     geste: object,

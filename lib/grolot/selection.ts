@@ -3,8 +3,14 @@
  * Sheets : la frappe suivante part dans la case choisie, pas dans celle qui a pris sa place. La vue ne défile pas.
  */
 
-/** Lignes ou colonnes insérées (`nombre` positif) ou retirées (négatif) dans une feuille, à partir de cette position. */
-export type Deplacement = { wsId: string; axe: 'lignes' | 'colonnes'; position: number; nombre: number };
+/** Lignes ou colonnes insérées (`nombre` positif, sous ces `ids`) ou retirées (négatif) dans une feuille, à partir de cette position. */
+export type Deplacement = {
+  wsId: string;
+  axe: 'lignes' | 'colonnes';
+  position: number;
+  nombre: number;
+  ids?: readonly string[];
+};
 
 type Bornes = { debut: number; fin: number };
 
