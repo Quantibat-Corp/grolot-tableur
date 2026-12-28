@@ -253,7 +253,14 @@ function etendueSaisie(win: any, ws: any, ligne: number, colonne: number, formul
   return ws.dynamicArrayManager.getDynamicRangeByFormula(lue, null, true, false);
 }
 
-export function poserMatricielle(win: any, ws: any, ligne: number, colonne: number, formule: string, etendue?: Etendue) {
+export function poserMatricielle(
+  win: any,
+  ws: any,
+  ligne: number,
+  colonne: number,
+  formule: string,
+  etendue?: Etendue,
+) {
   const seule = caseDe(ws, ligne, colonne);
   const deja = matricielleLa(seule, formule);
   // Case remplie par la même formule, posée plus haut ; ou formule déjà là, de la même étendue.
@@ -269,10 +276,12 @@ export function poserMatricielle(win: any, ws: any, ligne: number, colonne: numb
     };
     if (etendue && !etendue.endsWith('d')) return poser(plageDe(etendue, ligne, colonne));
     const resultat = etendueSaisie(win, ws, ligne, colonne, formule);
-    if (!resultat) return poserEnAnglais(win, seule, formule);
+    if (!resultat && !etendue) return poserEnAnglais(win, seule, formule);
+    const reduite = new win.Asc.Range(colonne, ligne, colonne, ligne);
+    // Une seule valeur pour l'instant (référence perdue, SI, faute de frappe) : elle s'étendra quand son résultat le fera.
+    if (!resultat) return poser(reduite, { range: reduite });
     // Comme une saisie : sans la place de s'étendre, elle reste sur sa case et le dit (#PROPAGATION!).
     if (ws.dynamicArrayManager.isAutoExpandBBox(resultat)) return poser(resultat, { range: resultat });
-    const reduite = new win.Asc.Range(colonne, ligne, colonne, ligne);
     return poser(reduite, { range: reduite, beforeSpillRange: resultat });
   });
 }

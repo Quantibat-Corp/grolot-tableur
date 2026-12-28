@@ -5,11 +5,11 @@
 import { A_RENDRE, deborde, debordements, matricesDe, type Tete } from './debordements';
 import { memesVolets, type Plage, type Volets } from './disposition';
 import { logique, type CelluleLue, type FeuilleLue, type Style, type TypeCellule } from './editeur';
-import { memeFormule } from './formules';
+import { cleDeFormule, memeFormule } from './formules';
 import { plageDe } from './matrices';
 import { styleEgal } from './mise-en-forme';
 import { placeDe } from './ordre-feuilles';
-import { REFERENCE_PERDUE, referencesPerdues, type Reecriture } from './references';
+import { aPerduSesCases, erreursDues, REFERENCE_PERDUE, type Reecriture } from './references';
 import { canoniques, type ValidationLue } from './validations';
 
 export type Operation = Record<string, any> & { op: string };
@@ -318,15 +318,16 @@ export class Ombre {
   }
 
   /**
-   * Une fois la copie à l'écran : les résultats gardés malgré un `#REF!` dont la cause n'est pas le fichier absent. La
-   * formule, ou une de celles qu'elle lit, a perdu ses cases chez Grolot aussi : l'erreur lui est due.
+   * Une fois la copie à l'écran : les résultats gardés malgré une erreur dont Grolot connaît la cause. La formule, ou une
+   * de celles qu'elle lit, a perdu ses cases, ou en lit une que Grolot aussi garde en `#NAME?` : l'erreur lui est due.
    */
-  rendreLesReferencesPerdues(): void {
-    if (!this.sansFichier) return;
-    const perdue = referencesPerdues(this.feuilles);
+  rendreLesErreursDues(): void {
+    if (!this.feuilles.some(({ tenus }) => tenus.size)) return;
+    const nommee = erreursDues(this.feuilles, NOM_INCONNU, ({ tenus }, id) => !tenus.has(id));
+    const perdue = erreursDues(this.feuilles, REFERENCE_PERDUE, (_, __, formule) => aPerduSesCases(formule));
     for (const feuille of this.feuilles) {
-      for (const id of feuille.tenus.keys()) {
-        if (!perdue(feuille, id)) continue;
+      for (const id of [...feuille.tenus.keys()]) {
+        if (!nommee(feuille, id) && !perdue(feuille, id)) continue;
         this.rendre(feuille, id);
         this.recalculees.add(feuille.wsId);
       }
@@ -410,11 +411,12 @@ export class Ombre {
     tetes: string[],
   ): Generator<[string, CelluleLue]> {
     if (!tetes.length) return;
+    const formules = new Set(tetes.map(cleDeFormule));
     const presentes = [new Set(feuille.lignes), new Set(feuille.colonnes)];
     for (const id of ids) {
       const cellule = connue(id);
-      if (!cellule?.f || cellule.m || !id.split('|').every((rang, axe) => presentes[axe].has(rang))) continue;
-      if (tetes.some((tete) => memeFormule(tete, cellule.f!))) yield [id, cellule];
+      if (!cellule?.f || cellule.m || !formules.has(cleDeFormule(cellule.f))) continue;
+      if (id.split('|').every((rang, axe) => presentes[axe].has(rang))) yield [id, cellule];
     }
   }
 

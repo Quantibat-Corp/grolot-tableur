@@ -144,10 +144,6 @@ export function installerRecalculEtendues(win: any): boolean {
     return decompter.apply(this, args);
   };
 
-  // Les formules dynamiques partagent une description dans le classeur, retirée quand le moteur n'en compte plus aucune.
-  // Il se trompe dans ce compte pendant une annulation. Gardée sans formule, elle ne change rien ; la suivante la reprend.
-  win.AscCommonExcel.Workbook.prototype.checkRemoveMetadataByCmIndex = () => null;
-
   const calculer = graphe.calcTree;
   let enCours = false;
   graphe.calcTree = function (this: any, ...args: unknown[]) {

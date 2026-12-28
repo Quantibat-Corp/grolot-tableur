@@ -193,17 +193,12 @@ function moteur(resultats: number[], { libre = true } = {}) {
       fin?.();
     }
   }
-  class Workbook {
-    checkRemoveMetadataByCmIndex(): unknown {
-      return 'retirée';
-    }
-  }
   const graphe = new DependencyGraph();
   ws.workbook = Object.assign(graphe.wb, { dependencyFormulas: graphe });
   const win = {
     Asc: { Range, editor: { wbModel: { aWorksheets: [ws] } } },
     AscCommon: { gc_nMaxRow0: 99, gc_nMaxCol0: 9 },
-    AscCommonExcel: { parserFormula, DependencyGraph, Workbook, cElementType: { array: 'array' } },
+    AscCommonExcel: { parserFormula, DependencyGraph, cElementType: { array: 'array' } },
   };
   const gestion = ws.dynamicArrayManager;
   return { win, graphe, formule, etendre, ws, gestion, journal, videes, oubliees, reposees, verrouillees };
@@ -403,12 +398,6 @@ describe('installerRecalculEtendues', () => {
     const { win, gestion } = moteur([]);
     installerRecalculEtendues(win);
     expect(() => gestion.deleteDynamicFormula('d')).not.toThrow();
-  });
-
-  it('garde la description partagée des formules dynamiques', () => {
-    const { win } = moteur([]);
-    installerRecalculEtendues(win);
-    expect(new win.AscCommonExcel.Workbook().checkRemoveMetadataByCmIndex()).toBeNull();
   });
 
   it('s’arrête même si deux formules se répondent sans fin', () => {

@@ -7,6 +7,7 @@ import {
   lireEtendue,
   matricielles,
   plageDe,
+  poserMatricielle,
   poserMatricielles,
   rempliesParLeurFormule,
 } from '../../lib/grolot/matrices';
@@ -32,6 +33,16 @@ const ecriture = (f?: string, m?: string, ligne = 0, colonne = 0) => ({
   colonne,
   cellule: { t: 'n' as const, v: '', f, m },
 });
+
+/** Plage du moteur. */
+class Plage {
+  constructor(
+    public c1: number,
+    public r1: number,
+    public c2: number,
+    public r2: number,
+  ) {}
+}
 
 describe('formules matricielles', () => {
   it('lit l’étendue sur la première case seulement, et si elle suit le résultat', () => {
@@ -128,13 +139,14 @@ describe('formules matricielles', () => {
     const editeur = {
       Asc: {
         ...win.Asc,
-        Range: class {},
+        Range: Plage,
         c_oAscCalculateType: {},
         editor: { wbModel: { dependencyFormulas: {}, calculate: () => posees.push('calcul') } },
       },
       AscCommonExcel: { ...win.AscCommonExcel, CCellWithFormula: class {} },
     };
     const ws = (nom: string) => ({
+      workbook: {},
       dynamicArrayManager: { getDynamicRangeByFormula: () => null },
       getRange3: (r1: number, c1: number) => ({
         setValue: (f: string) => posees.push(`${nom} ${r1}:${c1} ${f}`),
@@ -160,6 +172,30 @@ describe('formules matricielles', () => {
       `une 0:3 ${f}`,
       `une 1:1 ${f}`,
     ]);
+  });
+
+  it.each([
+    ['tapée sans étendue, une seule valeur : une formule simple', undefined, null, true, [undefined, undefined]],
+    ['une seule valeur pour l’instant : elle s’étendra', '1x1d', null, true, ['1x1', undefined]],
+    ['la place est libre', '1x1d', '3x1', true, ['3x1', undefined]],
+    ['la place est prise', '3x1d', '3x1', false, ['1x1', '3x1']],
+    ['étendue fixe', '2x1', '3x1', true, [undefined, undefined]],
+  ] as const)('%s', (_cas, etendue, resultat, libre, [posee, voulue]) => {
+    const taille = (p?: Plage | null) => p && `${p.r2 - p.r1 + 1}x${p.c2 - p.c1 + 1}`;
+    const plage = resultat && new Plage(4, 1, 4, Number(resultat[0]));
+    let options: { range?: Plage; beforeSpillRange?: Plage } | undefined;
+    const editeur = {
+      Asc: { ...win.Asc, Range: Plage },
+      AscCommonExcel: { ...win.AscCommonExcel, CCellWithFormula: class {} },
+    };
+    const ws = {
+      workbook: {},
+      dynamicArrayManager: { getDynamicRangeByFormula: () => plage, isAutoExpandBBox: () => libre },
+      getRange3: () => ({ setValue: (...args: any[]) => (options = args[5]) }),
+      _getCellNoEmpty: (_r: number, _c: number, lire: (cell: null) => void) => lire(null),
+    };
+    poserMatricielle(editeur, ws, 1, 4, '=IF(A1>5,A1:A3,0)', etendue);
+    expect([taille(options?.range), taille(options?.beforeSpillRange)]).toEqual([posee, voulue]);
   });
 
   it('une étendue fixe s’arrête au contenu d’une autre case, écrite ou déjà là', () => {

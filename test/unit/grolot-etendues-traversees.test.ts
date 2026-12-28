@@ -135,25 +135,27 @@ describe('installerEtenduesTraversees', () => {
     ]);
   });
 
-  it('au-dessus, en dessous ou pendant une annulation, laisse faire le moteur', () => {
+  it('au-dessus ou en dessous, laisse faire le moteur', () => {
     const { win, ws } = moteur();
     expect(installerEtenduesTraversees(win) && installerEtenduesTraversees(win)).toBe(true);
     posees.formules = [formule(1, 4, 4, 4)];
     ws._insertRowsBefore(1, 1);
     ws._insertRowsBefore(5, 1);
     ws._removeRows(1, 4);
-    for (const passage of ['bUndoChanges', 'bRedoChanges']) {
+    expect(posees.journal).toEqual(['ajoute lignes 1,1', 'ajoute lignes 5,1', 'retire lignes 1,4']);
+  });
+
+  it.each(['bUndoChanges', 'bRedoChanges'])(
+    'une formule reçue d’un autre poste suit la ligne qu’une annulation rend, sans geste de plus (%s)',
+    (passage) => {
+      const { win, ws } = moteur();
+      installerEtenduesTraversees(win);
+      posees.formules = [formule(1, 4, 4, 4)];
       ws.workbook = { [passage]: true };
       ws._insertRowsBefore(2, 1);
-    }
-    expect(posees.journal).toEqual([
-      'ajoute lignes 1,1',
-      'ajoute lignes 5,1',
-      'retire lignes 1,4',
-      'ajoute lignes 2,1',
-      'ajoute lignes 2,1',
-    ]);
-  });
+      expect(posees.journal).toEqual(['vide 1:4:4:4', '1:4 =F1:4 1x1', 'ajoute lignes 2,1', '1:4 =F1:4 5x1d']);
+    },
+  );
 
   it('ne s’installe pas sur un moteur inconnu', () => {
     expect([installerEtenduesTraversees({}), installerEtenduesTraversees(null)]).toEqual([false, false]);

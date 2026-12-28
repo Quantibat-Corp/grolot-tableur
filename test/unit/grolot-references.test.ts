@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CelluleLue } from '../../lib/grolot/editeur';
 import { feuilleVide, ident, Ombre, type FeuilleOmbre, type Structure } from '../../lib/grolot/ombre';
-import { Reecriture, referencesDe, referencesPerdues } from '../../lib/grolot/references';
+import { aPerduSesCases, erreursDues, Reecriture, referencesDe } from '../../lib/grolot/references';
 
 const feuille = (id: string, nom: string, lignes = 5, colonnes = 4): FeuilleOmbre => ({
   ...feuilleVide(id, `ws-${id}`, nom),
@@ -108,7 +108,7 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
   });
 });
 
-describe('références perdues', () => {
+describe('erreurs dues à une cause que Grolot connaît', () => {
   const erreur = (f: string): CelluleLue => ({ t: 'e', v: '#REF!', f });
 
   it('la formule qui a perdu ses cases, et celles qui la lisent, même d’une autre feuille', () => {
@@ -124,7 +124,7 @@ describe('références perdues', () => {
     const absente = poser(deux, 3, 1, erreur('=[1]Feuil!A1'));
     const enTexte = poser(deux, 4, 1, erreur('=[1]Feuil!A1&"#REF!"'));
     const boucle = poser(un, 3, 0, erreur('=A4'));
-    const perdue = referencesPerdues([un, deux]);
+    const perdue = erreursDues([un, deux], '#REF!', (_, __, formule) => aPerduSesCases(formule));
     expect([directe, boucle].map((id) => perdue(un, id))).toEqual([true, false]);
     expect([lectrice, suivante, absente, enTexte].map((id) => perdue(deux, id))).toEqual([true, true, false, false]);
   });
@@ -139,13 +139,44 @@ describe('références perdues', () => {
       un.cellules.set(id, erreur(f));
       un.tenus.set(id, { t: 'n', v: '8' });
     }
-    ombre.rendreLesReferencesPerdues();
+    ombre.rendreLesErreursDues();
     expect([...un.tenus.keys()]).toEqual([cases[2][0]]);
     expect(cases.map(([id]) => un.cellules.get(id)?.v)).toEqual(['8', '8', '#REF!']);
     expect([...ombre.recalculees]).toEqual(['ws-u']);
     const [avec] = [new Ombre()];
     avec.feuilles.push(un);
-    avec.rendreLesReferencesPerdues();
+    avec.rendreLesErreursDues();
     expect(avec.recalculees.size).toBe(0);
+  });
+
+  it('une somme qui lit un nom inconnu que Grolot garde aussi en erreur, et pas une formule qu’il sait calculée', () => {
+    const [ombre, un, deux] = [new Ombre(), feuille('u', 'Un', 6, 2), feuille('d', 'Deux', 2, 1)];
+    ombre.feuilles.push(un, deux);
+    const poser = (ou: FeuilleOmbre, l: number, c: number, f: string, tenue = true) => {
+      const id = ident(ou.lignes[l], ou.colonnes[c]);
+      ou.cellules.set(id, { t: 'e', v: '#NAME?', f });
+      if (tenue) ou.tenus.set(id, { t: 'n', v: '8' });
+    };
+    // Tapée ailleurs : Grolot a reçu son erreur. Au-dessous, une fonction que ce poste seul ne connaît pas.
+    poser(un, 0, 0, '=TOTO(1)', false);
+    poser(un, 1, 0, '=DUFICHIER(1)');
+    poser(un, 0, 1, '=SUM(A1:A3)');
+    poser(un, 1, 1, '=A2*2');
+    poser(un, 2, 1, '=B1+B2');
+    poser(deux, 0, 0, '=Un!B3');
+    poser(deux, 1, 0, '=Un!B2');
+    ombre.rendreLesErreursDues();
+    expect([...un.tenus.keys(), ...deux.tenus.keys()]).toEqual(['u-l1|u-c0', 'u-l1|u-c1', 'd-l1|d-c0']);
+    expect([...ombre.recalculees]).toEqual(['ws-u', 'ws-d']);
+  });
+
+  it('cherche une cause une fois par feuille, même entre des milliers de formules que ce poste ne connaît pas', () => {
+    const grande = feuille('g', 'Grande', 20_000, 2);
+    for (const ligne of grande.lignes)
+      grande.cellules.set(ident(ligne, 'g-c0'), { t: 'e', v: '#NAME?', f: '=DUFICHIER(B1:B20000)' });
+    let lues = 0;
+    const due = erreursDues([grande], '#NAME?', () => Boolean((lues += 1) && false));
+    expect(grande.lignes.some((ligne) => due(grande, ident(ligne, 'g-c0')))).toBe(false);
+    expect(lues).toBe(20_000);
   });
 });

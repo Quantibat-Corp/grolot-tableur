@@ -37,14 +37,26 @@ function moteur(remplie = plage(4, 4, 6, 4), dynamique = true) {
       return 'écrite';
     }
   }
+  /** Une saisie part de la case active ; avec Ctrl, elle prend les cases sélectionnées. */
   class WorksheetView {
     model = worksheet;
-    _saveCellValueAfterEdit(tapee: Range, texte: string, touches: { ctrlKey?: boolean } = {}) {
-      const etendue = touches.ctrlKey ? remplie : null;
-      return new Range(etendue ?? tapee.bbox).setValue(texte, null, null, etendue, null, null);
+    choisie: ReturnType<typeof plage> | null = null;
+    getSelectedRange() {
+      return new Range(this.choisie!);
+    }
+    _saveCellValueAfterEdit(_active: Range, texte: string, touches: { ctrlKey?: boolean } = {}) {
+      const choisie = this.choisie!;
+      const etendue = touches.ctrlKey ? (choisie.isOneCell() ? remplie : choisie) : null;
+      return new Range(etendue ?? _active.bbox).setValue(texte, null, null, etendue, null, null);
     }
   }
-  return { win: { AscCommonExcel: { Range, WorksheetView } }, Range, vue: new WorksheetView(), ecrites };
+  const vue = new WorksheetView();
+  const valider = (choisie: ReturnType<typeof plage>, touches: object) => {
+    vue.choisie = choisie;
+    const active = plage(choisie.r1, choisie.c1, choisie.r1, choisie.c1);
+    return vue._saveCellValueAfterEdit(new Range(active), '=SUM(A1:A3*2)', touches);
+  };
+  return { win: { AscCommonExcel: { Range, WorksheetView } }, Range, valider, ecrites };
 }
 
 describe('installerSaisieEtendues', () => {
@@ -76,9 +88,9 @@ describe('installerSaisieEtendues', () => {
     ['sa première case', plage(4, 4, 4, 4)],
     ['une case du milieu', plage(5, 4, 5, 4)],
   ])('validée par Ctrl+Maj+Entrée dans %s d’une formule dynamique, elle reste sur la case tapée', (_cas, sur) => {
-    const { win, Range, vue, ecrites } = moteur();
+    const { win, Range, valider, ecrites } = moteur();
     installerSaisieEtendues(win);
-    expect(vue._saveCellValueAfterEdit(new Range(sur), '=SUM(A1:A3*2)', matrice)).toBe('écrite');
+    expect(valider(sur, matrice)).toBe('écrite');
     expect(ecrites).toEqual([{ sur: expect.objectContaining({ r1: sur.r1, r2: sur.r2 }), etendue: sur }]);
     // La saisie d'après n'en garde rien.
     new Range(autre).setValue('=A1:A3*2', null, null, autre, null, null);
@@ -88,12 +100,16 @@ describe('installerSaisieEtendues', () => {
   it.each([
     ['dans une étendue fixe', false, plage(5, 4, 5, 4), matrice, autre],
     ['sur toute l’étendue sélectionnée', true, autre, matrice, autre],
+    ['sur plus de cases que l’étendue', true, plage(3, 4, 8, 5), matrice, plage(3, 4, 8, 5)],
     ['par Entrée seule', true, plage(5, 4, 5, 4), {}, null],
   ])('validée %s, elle s’écrit comme le moteur le veut', (_cas, dynamique, sur, touches, etendue) => {
-    const { win, Range, vue, ecrites } = moteur(autre, dynamique);
+    const { win, valider, ecrites } = moteur(autre, dynamique);
     installerSaisieEtendues(win);
-    vue._saveCellValueAfterEdit(new Range(sur), '=SUM(A1:A3*2)', touches);
-    expect(ecrites).toEqual([{ sur: etendue ?? sur, etendue }]);
+    valider(sur, touches);
+    // Une plage se compare par ses bornes : ses méthodes diffèrent d'un exemplaire à l'autre.
+    const bornes = ({ r1, c1, r2, c2 }: Plage) => [r1, c1, r2, c2];
+    expect(ecrites.map((ecrite) => bornes(ecrite.sur))).toEqual([bornes(etendue ?? sur)]);
+    expect(ecrites.map((ecrite) => ecrite.etendue && bornes(ecrite.etendue))).toEqual([etendue && bornes(etendue)]);
   });
 
   it('ne s’installe pas sur un moteur inconnu', () => {

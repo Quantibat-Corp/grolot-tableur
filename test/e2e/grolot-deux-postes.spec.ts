@@ -671,6 +671,31 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'annule'],
       { E1: '1', F1: '2', G1: '3', H1: '' },
     ],
+    'une ligne rendue au milieu d’une étendue tapée ailleurs, puis retirée de nouveau': [
+      [2, 'retire la ligne', 'A5'],
+      [1, 'tape', 'E3', '=A1:A3*1'],
+      [1, 'tape', 'H1', '=SUM(E3:E6)'],
+      [2, 'annule'],
+      { E3: '10', E4: '20', E5: '30', E6: '', H1: '60' },
+      [2, 'rétablit'],
+      { E3: '10', E5: '30', E6: '' },
+      [2, 'annule'],
+      [1, 'tape', 'A2', '7'],
+      { E4: '7', E6: '', H1: '47' },
+    ],
+    'une colonne rendue au milieu d’une étendue tapée ailleurs': [
+      [2, 'retire la colonne', 'F1'],
+      [1, 'tape', 'E3', '=SEQUENCE(2,3)'],
+      [2, 'annule'],
+      { E3: '1', F3: '2', G3: '3', H3: '', E4: '4', G4: '6', H4: '' },
+    ],
+    'une valeur rendue sous une étendue tapée ailleurs': [
+      [2, 'tape', 'E4', 'x'],
+      [2, 'efface', 'E4'],
+      [1, 'tape', 'E3', '=A1:A3*1'],
+      [2, 'annule'],
+      { E3: '10', E4: '20', E5: '30' },
+    ],
     'une étendue fixe refuse la ligne, comme dans Excel': [
       [1, 'tape en matrice', 'E1:E3', '=A1:A3*2'],
       [1, 'ajoute une ligne', 'A2'],
@@ -683,6 +708,110 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'annule'],
       [2, 'tape en matrice', 'E2', '=SUM(A1:A3*2)'],
       { E1: '#SPILL!', E2: '120', E3: '' },
+    ],
+    'une formule validée en matrice sur plusieurs cases les remplit toutes': [
+      [1, 'tape', 'E1', '=SEQUENCE(3)'],
+      [1, 'tape en matrice', 'E1:E3', '=A1:A3*2'],
+      { E1: '20', E2: '40', E3: '60' },
+      [1, 'annule'],
+      { E1: '1', E2: '2', E3: '3' },
+      [1, 'rétablit'],
+      [2, 'tape', 'A2', '7'],
+      { E1: '20', E2: '14', E3: '60' },
+    ],
+  },
+  'ETE-12 : cases d’une étendue lues sans la première': {
+    'une somme posée avant l’étendue, puis une source change': [
+      [1, 'tape', 'H4', '=SUM(E2:E3)'],
+      [1, 'tape', 'E1', '=A1:A3*2'],
+      { H4: '100' },
+      [1, 'tape', 'A2', '7'],
+      { E2: '14', E3: '60', H4: '74' },
+      [2, 'tape', 'A3', '8'],
+      { E2: '14', E3: '16', H4: '30' },
+      [2, 'annule'],
+      { E3: '60', H4: '74' },
+    ],
+    'une source triée': [
+      [1, 'tape', 'H4', '=SUM(E2:E4)'],
+      [1, 'tape', 'E1', '=A1:A4*1.5'],
+      { H4: '135' },
+      [1, 'trie', 'A1:B6'],
+      { E1: '90', E2: '75', E3: '60', E4: '45', H4: '180' },
+      [1, 'annule'],
+      { E1: '15', E2: '30', E3: '45', E4: '60', H4: '135' },
+    ],
+    'une étendue fixe dont la source est triée': [
+      [1, 'tape en matrice', 'G1:H2', '=TRANSPOSE(A1:A2)'],
+      [1, 'trie', 'A1:B6'],
+      [1, 'retire la ligne', 'A5'],
+      { G1: '60', G2: '60', H1: '50' },
+    ],
+    'une somme sur la seconde colonne': [
+      [1, 'tape', 'H4', '=SUM(F1:F3)'],
+      [1, 'tape', 'E1', '=SEQUENCE(3,2,A1)'],
+      [2, 'tape', 'A1', '100'],
+      { E1: '100', F1: '101', F3: '105', H4: '309' },
+    ],
+  },
+  'ETE-13 : formule étendue sans place ou réduite à une valeur': {
+    'une ligne ajoutée puis retirée dans sa source la récrit quand même': [
+      [1, 'tape', 'G3', '=FILTER(A1:A6,A1:A6>20)'],
+      [2, 'tape', 'G5', 'x'],
+      { G3: '#SPILL!', G4: '', G6: '' },
+      [1, 'ajoute une ligne', 'A2'],
+      { G4: '#SPILL!', G6: 'x' },
+      [1, 'efface', 'G6'],
+      { G4: '30', G5: '40', G6: '50', G7: '60' },
+      [2, 'retire la ligne', 'A7'],
+      { G4: '30', G5: '40', G6: '50', G7: '' },
+    ],
+    'une seule valeur pour l’instant, puis plusieurs depuis l’autre poste': [
+      [1, 'tape', 'G4', '=IF(A1>5,A1:A3,0)'],
+      { G4: '10', G5: '20', G6: '30' },
+      [1, 'tape', 'A1', '2'],
+      { G4: '0', G5: '', G6: '' },
+      [2, 'tape', 'A1', '9'],
+      { G4: '9', G5: '20', G6: '30' },
+    ],
+    'la colonne qu’elle lit, retirée puis rendue': [
+      [1, 'tape', 'G5', '=A2:A4*1.5'],
+      [1, 'retire la colonne', 'A1'],
+      { F5: '#REF!', F6: '' },
+      [1, 'annule'],
+      { G5: '30', G6: '45', G7: '60' },
+      [1, 'rétablit'],
+      { F5: '#REF!', F6: '' },
+    ],
+  },
+  'ETE-14 : nom de fonction inconnu dans une formule étendue': {
+    'effacée, sa source changée, puis annulé': [
+      [1, 'tape', 'E1', '=TOTO(A1:A3)'],
+      { E1: '#NAME?', E3: '#NAME?' },
+      [1, 'efface', 'E1'],
+      [1, 'annule'],
+      { E1: '#NAME?', E3: '#NAME?' },
+      [2, 'tape', 'A2', '7'],
+      [2, 'annule'],
+      { E1: '#NAME?', E3: '#NAME?' },
+    ],
+    'rattrapé par SIERREUR, il garde ses valeurs': [
+      [1, 'tape', 'E1', '=IFERROR(TOTO(A1:A3),A1:A3)'],
+      { E1: '10', E3: '30' },
+      [1, 'efface', 'E1'],
+      [1, 'annule'],
+      { E1: '10', E3: '30' },
+      [1, 'tape', 'A3', '5'],
+      { E3: '5' },
+      [1, 'annule'],
+      { E1: '10', E3: '30' },
+    ],
+    'reçue d’un autre poste, une somme la lit et une ligne s’ajoute': [
+      [1, 'tape', 'E3', '=TOTO(A1:A3)'],
+      [1, 'tape', 'H1', '=SUM(E1:F6)'],
+      { E3: '#NAME?', H1: '#NAME?' },
+      [2, 'ajoute une ligne', 'A7'],
+      { E3: '#NAME?', H1: '#NAME?' },
     ],
   },
 };
@@ -739,6 +868,24 @@ const TIRAGE: [poids: number, geste: Geste][] = [
 ];
 const TOTAL = TIRAGE.reduce((somme, [poids]) => somme + poids, 0);
 
+/** Formules sur plusieurs cases : en ligne, en colonne ou les deux, de taille variable, à nom inconnu. */
+const ETENDUES = [
+  '=SEQUENCE(3,1,0.5,1.5)',
+  '=SEQUENCE(1,3)',
+  '=SEQUENCE(2,2)',
+  '=SEQUENCE(COUNT(A1:A6)/2)',
+  '=A1:A3*2',
+  '=A1:B2',
+  '=B!A1:A3*2',
+  '=IF(A1:A4>25,A1:A4,0)',
+  '=FILTER(A1:A6,A1:A6>20,"rien")',
+  '=SORT(A1:A4,1,-1)',
+  '=UNIQUE(A1:A5)',
+  '=TRANSPOSE(A1:A3)',
+  '=IFERROR(TOTO(A1:A3),A1:A3)',
+  '=TOTO(A1:A3)',
+];
+
 /** Un geste tiré au sort ; copier et couper se finissent par un collage. */
 function tirer(alea: () => number, marque: string): [Geste, ...string[]][] {
   const entre = (n: number) => Math.floor(alea() * n);
@@ -750,9 +897,12 @@ function tirer(alea: () => number, marque: string): [Geste, ...string[]][] {
   let reste = alea() * TOTAL;
   const [, geste] = TIRAGE.find(([poids]) => (reste -= poids) <= 0) ?? TIRAGE[0];
   if (geste === 'tape') {
-    const suite = '=SEQUENCE(3,1,0.5,1.5)';
-    const formules = [`=A${entre(8) + 1}*1.5`, `=SUM(A1:A${3 + entre(5)})`, `=B!A${1 + entre(6)}+1`, suite];
-    return entre(3) ? [[geste, place(), marque]] : [[geste, place(1, 3 + entre(2)), formules[entre(4)]]];
+    if (entre(2)) return [[geste, place(), marque]];
+    if (entre(2)) return [[geste, place(1, 3 + entre(4)), ETENDUES[entre(ETENDUES.length)]]];
+    // Somme sur les cases qu'une formule étendue remplit, sans la lire toujours en entier.
+    if (!entre(4)) return [[geste, place(1, 7), '=SUM(E2:F6)']];
+    const formules = [`=A${entre(8) + 1}*1.5`, `=SUM(A1:A${3 + entre(5)})`, `=B!A${1 + entre(6)}+1`];
+    return [[geste, place(1, 3 + entre(2)), formules[entre(3)]]];
   }
   if (geste === 'copie' || geste === 'coupe')
     return [

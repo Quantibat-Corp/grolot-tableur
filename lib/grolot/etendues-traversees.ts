@@ -42,16 +42,21 @@ export function installerEtenduesTraversees(win: any): boolean {
     feuilles[nom] = function (this: any, position: number, nombreOuFin: number) {
       const { bUndoChanges, bRedoChanges } = this.workbook;
       const plage = entieres(win, axe, position, ajout ? nombreOuFin : nombreOuFin - position + 1);
-      const passees = bUndoChanges || bRedoChanges ? [] : traversees(this, axe, plage, ajout);
+      const rejoue = Boolean(bUndoChanges || bRedoChanges);
+      const passees = traversees(this, axe, plage, ajout);
       if (!passees.length) return jouer.call(this, position, nombreOuFin);
-      const { History } = win.AscCommon;
-      History.Create_NewPoint();
-      History.StartTransaction();
-      try {
+      const passer = () => {
         const suites = passees.map((passee) => laisserPasser(win, this, axe, plage, ajout, passee));
         const fait = jouer.call(this, position, nombreOuFin);
         for (const suite of suites) suite();
         return fait;
+      };
+      if (rejoue) return passer();
+      const { History } = win.AscCommon;
+      History.Create_NewPoint();
+      History.StartTransaction();
+      try {
+        return passer();
       } finally {
         History.EndTransaction();
       }

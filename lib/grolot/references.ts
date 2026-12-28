@@ -34,50 +34,55 @@ export function referencesDe(formule: string): Reference[] {
 }
 
 /**
- * Cases qui montrent `#REF!` parce qu'une formule a perdu les siennes : elle-même, ou une de celles qu'elle lit. Les autres
- * lisent ce que seul le fichier absent contient.
+ * Cases qui montrent `erreur` à bon droit : celles qui en sont l'`origine`, et celles qui en lisent une, de proche en proche.
+ * Les autres lisent ce que ce poste ne connaît pas.
  */
-export function referencesPerdues(feuilles: FeuilleOmbre[]): (feuille: FeuilleOmbre, id: string) => boolean {
-  const enErreur = new Map<FeuilleOmbre, { id: string; ligne: number; colonne: number; f: string }[]>();
-  const siennes = (feuille: FeuilleOmbre) => {
-    let cases = enErreur.get(feuille);
-    if (!cases) {
-      const [lignes, colonnes] = [feuille.lignes, feuille.colonnes].map(
-        (l) => new Map(l.map((id, rang) => [id, rang])),
-      );
-      cases = [...feuille.cellules].flatMap(([id, { f, v }]) => {
-        if (!f || v !== REFERENCE_PERDUE) return [];
-        const [ligne, colonne] = id.split('|');
-        return [{ id, ligne: lignes.get(ligne) ?? -1, colonne: colonnes.get(colonne) ?? -1, f }];
-      });
-      enErreur.set(feuille, cases);
+export function erreursDues(
+  feuilles: FeuilleOmbre[],
+  erreur: string,
+  origine: (feuille: FeuilleOmbre, id: string, formule: string) => boolean,
+): (feuille: FeuilleOmbre, id: string) => boolean {
+  type EnErreur = { ligne: number; colonne: number; f: string; origine: boolean };
+  const enErreur = new Map<FeuilleOmbre, Map<string, EnErreur>>();
+  let aucune = true;
+  for (const feuille of feuilles) {
+    const [lignes, colonnes] = [feuille.lignes, feuille.colonnes].map((l) => new Map(l.map((id, rang) => [id, rang])));
+    const cases = new Map<string, EnErreur>();
+    for (const [id, { f, v }] of feuille.cellules) {
+      if (!f || v !== erreur) continue;
+      const [ligne, colonne] = id.split('|');
+      const cause = origine(feuille, id, f);
+      aucune &&= !cause;
+      cases.set(id, { ligne: lignes.get(ligne) ?? -1, colonne: colonnes.get(colonne) ?? -1, f, origine: cause });
     }
-    return cases;
-  };
+    enErreur.set(feuille, cases);
+  }
+  if (aucune) return () => false;
   const vues = new Map<string, boolean>();
-  const perdue = (feuille: FeuilleOmbre, id: string): boolean => {
+  const due = (feuille: FeuilleOmbre, id: string): boolean => {
     const cle = `${feuille.id}|${id}`;
     const connue = vues.get(cle);
     if (connue !== undefined) return connue;
     // Une boucle ne se justifie pas elle-même.
     vues.set(cle, false);
-    const f = siennes(feuille).find((cellule) => cellule.id === id)?.f ?? '';
+    const montree = enErreur.get(feuille)?.get(id);
     const trouvee =
-      f.replace(TEXTE, '').includes(REFERENCE_PERDUE) ||
-      referencesDe(f).some(({ feuille: nom, l1 = 0, c1 = 0, l2 = Infinity, c2 = Infinity }) => {
-        const lue = nom ? feuilles.find((autre) => autre.nom.toLowerCase() === nom.toLowerCase()) : feuille;
-        return (
-          lue !== undefined &&
-          siennes(lue).some(
-            ({ id: autre, ligne: l, colonne: c }) => l1 <= l && l <= l2 && c1 <= c && c <= c2 && perdue(lue, autre),
-          )
-        );
-      });
+      montree !== undefined &&
+      (montree.origine ||
+        referencesDe(montree.f).some(({ feuille: nom, l1 = 0, c1 = 0, l2 = Infinity, c2 = Infinity }) => {
+          const lue = nom ? feuilles.find((autre) => autre.nom.toLowerCase() === nom.toLowerCase()) : feuille;
+          for (const [autre, { ligne: l, colonne: c }] of (lue && enErreur.get(lue)) ?? [])
+            if (l1 <= l && l <= l2 && c1 <= c && c <= c2 && due(lue!, autre)) return true;
+          return false;
+        }));
     vues.set(cle, trouvee);
     return trouvee;
   };
-  return perdue;
+  return due;
 }
+
+/** La formule a perdu une de ses cases : `#REF!` est écrit dans son texte. */
+export const aPerduSesCases = (formule: string): boolean => formule.replace(TEXTE, '').includes(REFERENCE_PERDUE);
 
 type Morceaux = { textes: string[]; references: (Lue | null)[] };
 /** Référence, et ses bornes figées (`$`), que l'éditeur ne change jamais. */

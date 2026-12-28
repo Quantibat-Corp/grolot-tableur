@@ -313,9 +313,10 @@ export class ContenusRecus {
         return !(part === 'note' && cible.n) && PARTS_EGALES[part](montree, cible);
       };
       const changees = parts.filter((part) => !egale(part));
-      ecrire(id, cible, changees);
-      if (tete && cible.f && changees.includes('contenu') && !ecritures.has(tete))
-        ecrire(tete, gardee(tete), ['contenu']);
+      const suit = tete !== undefined && Boolean(cible.f) && changees.includes('contenu');
+      // Une case remplie n'est pas une saisie : elle laisse sa place, où que le rejeu l'ait mise, et sa formule la remplit.
+      ecrire(id, suit ? { ...cible, ...VIDE, f: undefined, m: undefined } : cible, changees);
+      if (suit && !ecritures.has(tete)) ecrire(tete, gardee(tete), ['contenu']);
     }
     return [...ecritures.values()];
   }

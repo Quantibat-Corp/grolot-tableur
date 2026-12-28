@@ -3,7 +3,7 @@
 // la nouvelle, un total compté autant de fois. Elle reste sur la case tapée, comme dans Excel.
 //
 // - Dynamique elle aussi, sans la place de s'étendre.
-// - Validée par Ctrl+Maj+Entrée.
+// - Validée par Ctrl+Maj+Entrée, une seule case sélectionnée.
 
 import type { Plage } from './disposition';
 
@@ -20,10 +20,12 @@ export function installerSaisieEtendues(win: any): boolean {
   let matrice: Plage | null = null;
   const valider = vues._saveCellValueAfterEdit;
   vues._saveCellValueAfterEdit = function (this: any, ...args: any[]) {
-    const [{ bbox }, , touches] = args;
+    const touches = args[2];
+    // Plusieurs cases sélectionnées : la formule les remplit toutes, comme le moteur le fait.
+    const choisie: Plage & { isOneCell(): boolean } = this.getSelectedRange().bbox;
     matrice =
-      touches?.ctrlKey && touches.shiftKey && bbox.isOneCell() && remplieParUneDynamique(this.model, bbox)
-        ? bbox
+      touches?.ctrlKey && touches.shiftKey && choisie.isOneCell() && remplieParUneDynamique(this.model, choisie)
+        ? choisie
         : null;
     try {
       return valider.apply(this, args);
