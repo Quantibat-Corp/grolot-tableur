@@ -26,25 +26,58 @@ const arrivee = ({ de, vers, lignes, colonnes }: Coupe): Zone => ({
   c2: de.c2 + colonnes,
 });
 
+/** Au-delà, des plages éparses se compareraient trop longtemps une à une. */
+const COUPES_MAX = 5_000;
+
+const parCle = (coupes: Coupe[], cle: (coupe: Coupe) => string): Coupe[][] => {
+  const groupes = new Map<string, Coupe[]>();
+  for (const coupe of coupes) {
+    const groupe = groupes.get(cle(coupe));
+    if (groupe) groupe.push(coupe);
+    else groupes.set(cle(coupe), [coupe]);
+  }
+  return [...groupes.values()];
+};
+
+/** Réunit les plages d'un même déplacement qui se suivent, de même largeur (`r1`, `r2`) ou de même hauteur (`c1`, `c2`). */
+const enBandes = (coupes: Coupe[], debut: 'r1' | 'c1', fin: 'r2' | 'c2'): Coupe[] =>
+  parCle(coupes, ({ de }) => (debut === 'r1' ? `${de.c1}|${de.c2}` : `${de.r1}|${de.r2}`)).flatMap((bande) => {
+    const reunies: Coupe[] = [];
+    for (const coupe of bande.sort((a, b) => a.de[debut] - b.de[debut])) {
+      const derniere = reunies.at(-1);
+      if (!derniere || coupe.de[debut] > derniere.de[fin] + 1) reunies.push({ ...coupe, de: { ...coupe.de } });
+      else derniere.de[fin] = Math.max(derniere.de[fin], coupe.de[fin]);
+    }
+    return reunies;
+  });
+
+/** Un bloc coupé que des formules lisent case par case redevient une plage. */
+const reunir = (coupes: Coupe[]): Coupe[] =>
+  parCle(coupes, ({ de, vers, lignes, colonnes }) => [de.ws, vers, lignes, colonnes].join('|')).flatMap((parties) =>
+    enBandes(enBandes(parties, 'r1', 'r2'), 'c1', 'c2'),
+  );
+
 /** Ce que ces formules disent des cases coupées, dans l'ordre où le rejouer ; null quand elles ne s'accordent pas. */
 function coupesDe(win: any, recrites: Recrite[]): Coupe[] | null {
-  const coupes: Coupe[] = [];
+  const lues: Coupe[] = [];
   if (new Set(recrites.map(({ id }) => id)).size < recrites.length) return null;
   for (const { ws, avant, apres } of recrites) {
-    const [lues, relues] = [avant, apres].map((formule) => zonesLues(win, ws, formule));
-    if (lues.length !== relues.length) return null;
-    for (const [rang, de] of lues.entries()) {
-      const la = relues[rang];
+    const [anciennes, nouvelles] = [avant, apres].map((formule) => zonesLues(win, ws, formule));
+    if (anciennes.length !== nouvelles.length) return null;
+    for (const [rang, de] of anciennes.entries()) {
+      const la = nouvelles[rang];
       const coupe = { de, vers: la.ws, lignes: la.r1 - de.r1, colonnes: la.c1 - de.c1 };
       const places = arrivee(coupe);
       if (places.r2 !== la.r2 || places.c2 !== la.c2) return null;
-      const memeSens = (autre: Coupe) =>
-        autre.vers === coupe.vers && autre.lignes === coupe.lignes && autre.colonnes === coupe.colonnes;
-      const autres = coupes.filter((autre) => autre.de.ws === de.ws && seTouchent(autre.de, de));
-      if (!autres.every(memeSens)) return null;
-      if (!autres.some((autre) => dans(de, autre))) coupes.push(coupe);
+      lues.push(coupe);
     }
   }
+  const coupes = reunir(lues);
+  if (coupes.length > COUPES_MAX) return null;
+  const memeSens = (a: Coupe, b: Coupe) => a.vers === b.vers && a.lignes === b.lignes && a.colonnes === b.colonnes;
+  const seContredisent = (a: Coupe, b: Coupe) => a.de.ws === b.de.ws && seTouchent(a.de, b.de) && !memeSens(a, b);
+  if (coupes.some((une, rang) => coupes.some((autre, suivant) => suivant > rang && seContredisent(une, autre))))
+    return null;
   // Une plage part avant qu'une autre ne prenne sa place : dans un même déplacement, la plus avancée d'abord.
   const avance = ({ de, lignes, colonnes }: Coupe) => de.r1 * lignes + de.c1 * colonnes;
   const parties = coupes
