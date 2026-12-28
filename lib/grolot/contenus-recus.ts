@@ -7,7 +7,7 @@ import { ContenuSuivi } from './contenu-suivi';
 import { lireTaille, poserLaTaille, type Axe, type Taille } from './disposition';
 import { cle, executerSansTrace, lireCases, type CelluleLue, type Ecriture } from './editeur';
 import { deplacentDesCases, emporte, zonesLues, type Zone } from './gestes-rejoues';
-import type { Texte } from './gestes-suivis';
+import type { Gardee } from './gestes-suivis';
 import { teteDe, viderEtendue } from './matrices';
 import { ident, PARTS_EGALES, type FeuilleOmbre, type Operation, type Structure } from './ombre';
 import { Matricielles } from './pose-matricielles';
@@ -79,12 +79,12 @@ export class ContenusRecus {
   }
 
   /** Formules des saisies remises, telles qu'elles étaient avant les gestes qui les ont récrites. */
-  textesGardes(): { ws: string; texte: Texte }[] {
+  textesGardes(): Gardee[] {
     const remises = [...this.recus.values()].flatMap((recus) =>
       [...recus.values()].flatMap(({ remise }) => remise ?? []),
     );
     return remises.flatMap(({ saisie, recouvert }) =>
-      [saisie, recouvert].flatMap(({ wsId: ws, gardes }) => gardes.map((texte) => ({ ws, texte }))),
+      [saisie, recouvert].flatMap(({ wsId: ws, gardes }) => gardes.map((garde) => ({ ws, ...garde }))),
     );
   }
 
@@ -129,12 +129,16 @@ export class ContenusRecus {
     renommes(this.tailles);
   }
 
-  /** Retient ce qu'une écriture de Grolot a changé dans `feuille`, les gestes `points` étant déjà faits. */
+  /**
+   * Retient ce qu'une écriture de Grolot a changé dans `feuille`, les gestes `points` étant déjà faits. `suivies` : une
+   * formule qui n'a fait que suivre des lignes, des colonnes ou un nom de feuille n'est de personne.
+   */
   noter(
     win: any,
     feuille: FeuilleOmbre,
     avant: ReadonlyMap<string, CelluleLue>,
     demandees: ReadonlyMap<string, CelluleLue>,
+    suivies: ReadonlyMap<string, boolean>,
     points: readonly object[],
     origine: Origine | undefined,
   ): void {
@@ -153,7 +157,9 @@ export class ContenusRecus {
         recu.remise = { saisie: suivre(montree), recouvert: recu.remise?.recouvert ?? suivre(ancienne) };
         continue;
       }
-      const parts = PARTS.filter((part) => !PARTS_EGALES[part](ancienne, montree));
+      const parts = PARTS.filter(
+        (part) => !PARTS_EGALES[part](ancienne, montree) && !(part === 'contenu' && suivies.get(id)),
+      );
       if (!parts.length && !recu?.remise) continue;
       if (recu) lacher(recu);
       if (parts.length) recus.set(id, { points: faits, parts });

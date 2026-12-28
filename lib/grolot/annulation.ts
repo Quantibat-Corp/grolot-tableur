@@ -16,7 +16,8 @@ type Geste = { Items: { Class: unknown; SheetId: unknown; Type?: number }[] };
 export class Annulation {
   /** Gestes faits ou défaits avant l'écriture, tels que le moteur les garde. */
   points: readonly Geste[];
-  private index: number;
+  /** Rang du dernier geste fait ; les suivants sont défaits. */
+  index: number;
 
   constructor(private historique: any) {
     this.points = [...historique.Points];

@@ -5,7 +5,10 @@
 import type { Axe } from './disposition';
 import type { Structure } from './ombre';
 
-type Retrait = { geste: object; ws: string; axe: Axe; position: number; nombre: number; ids: string[] };
+/** Lignes ou colonnes d'un geste, telles que l'éditeur les garde : à jour de ce que Grolot remanie entre-temps. */
+type Rangs = { from: number; to: number };
+type Retrait = { geste: object; ws: string; axe: Axe; rangs: Rangs; ids: string[] };
+type Item = { SheetId?: unknown; Data?: Partial<Rangs> & { bRow?: boolean } };
 
 export const axeDe = ({ type }: Structure): Axe => (type.startsWith('lignes') ? 'lignes' : 'colonnes');
 
@@ -31,19 +34,37 @@ export class Retraits {
     if ('debut' in evenement) {
       const geste = gestes[gestes.length - 1];
       this.retraits = this.retraits.filter((retrait) => points.includes(retrait.geste));
-      if (geste) this.retraits.push({ geste, ws, axe, position: evenement.debut, nombre: ids.length, ids });
+      const rangs = geste && this.rangsDe(geste, evenement);
+      if (rangs) this.retraits.push({ geste, ws, axe, rangs, ids });
       return null;
     }
     for (let rang = this.retraits.length - 1; rang >= 0; rang -= 1) {
       const retrait = this.retraits[rang];
+      const { from, to } = retrait.rangs;
       const rendu =
         gestes.includes(retrait.geste) &&
         retrait.ws === ws &&
         retrait.axe === axe &&
-        retrait.position === evenement.position &&
-        retrait.nombre === evenement.nombre;
+        from === evenement.position &&
+        to - from + 1 === evenement.nombre;
       if (rendu) return this.retraits.splice(rang, 1)[0].ids;
     }
     return null;
+  }
+
+  /** Ce que l'éditeur garde de ce retrait ; deux fois les mêmes rangs dans un geste, chaque retrait a les siens. */
+  private rangsDe(
+    geste: object,
+    { ws, type, debut, fin }: Structure & { debut: number; fin: number },
+  ): Rangs | undefined {
+    const pris = new Set(this.retraits.map(({ rangs }) => rangs));
+    return (geste as { Items: Item[] }).Items.find(
+      ({ SheetId, Data }) =>
+        String(SheetId) === ws &&
+        Data?.from === debut &&
+        Data.to === fin &&
+        Boolean(Data.bRow) === type.startsWith('lignes') &&
+        !pris.has(Data as Rangs),
+    )?.Data as Rangs | undefined;
   }
 }

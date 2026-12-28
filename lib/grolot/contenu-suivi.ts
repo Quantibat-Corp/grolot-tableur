@@ -23,9 +23,9 @@ export class ContenuSuivi {
     return this.texte ? { ...this.contenu, f: this.texte } : this.contenu;
   }
 
-  /** Textes d'avant, à tenir à jour avec les gestes qui les ont récrits. */
-  get gardes(): Texte[] {
-    return [...this.avant.values()];
+  /** Texte d'avant chacun de ces gestes, à tenir à jour avec eux. */
+  get gardes(): { geste: object; texte: Texte }[] {
+    return [...this.avant].map(([geste, texte]) => ({ geste, texte }));
   }
 
   /** Ces gestes viennent d'être défaits : la formule reprend le texte qu'elle avait. */
