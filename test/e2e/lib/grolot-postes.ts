@@ -434,8 +434,8 @@ export class Poste {
           return `${ref.r2 - l + 1}x${ref.c2 - c + 1}${(formule.getCm() ?? null) === null ? '' : 'd'}`;
         };
         const notes = new Map((ws.aComments ?? []).map((note: any) => [`${note.nRow}:${note.nCol}`, note.sText]));
-        for (let l = 0; l < 16; l += 1)
-          for (let c = 0; c < 9; c += 1)
+        for (let l = 0; l < 40; l += 1)
+          for (let c = 0; c < 18; c += 1)
             ws._getCellNoEmpty(l, c, (cell: any) => {
               if (!cell) return;
               const plage = ws.getCell3(l, c);

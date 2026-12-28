@@ -107,13 +107,13 @@ describe('gestes à rétablir', () => {
   });
 });
 
-describe('feuilles dont une écriture change les fusions, les volets, les listes ou le masquage', () => {
+describe('feuilles dont une écriture change les fusions, les volets ou le masquage', () => {
   const ombre = { parId: (id: string) => (id === 'f' ? { wsId: '1' } : undefined) } as never;
 
   it.each<[Operation, string[]]>([
     [{ op: 'feuille.modifier', feuille: 'f', fusions: [] }, ['1']],
     [{ op: 'feuille.modifier', feuille: 'f', volets: null }, ['1']],
-    [{ op: 'feuille.modifier', feuille: 'f', validations: [] }, ['1']],
+    [{ op: 'feuille.modifier', feuille: 'f', validations: [] }, []],
     [{ op: 'feuille.modifier', feuille: 'f', masquee: false }, ['1']],
     [{ op: 'feuille.modifier', feuille: 'inconnue', fusions: [] }, []],
     [{ op: 'feuille.modifier', feuille: 'f', nom: 'N' }, []],
@@ -122,18 +122,32 @@ describe('feuilles dont une écriture change les fusions, les volets, les listes
   ])('%j : %j', (operation, attendues) => {
     expect([...feuillesDisposees([operation], ombre)]).toEqual(attendues);
   });
+
+  it('ou les seules listes', () => {
+    const operations = [
+      { op: 'feuille.modifier', feuille: 'f', validations: [] },
+      { op: 'feuille.modifier', feuille: 'g', fusions: [] },
+    ];
+    const deux = { parId: (id: string) => ({ wsId: id }) } as never;
+    expect([...feuillesDisposees(operations, deux, ['validations'])]).toEqual(['f']);
+  });
 });
 
 describe('gestes faits avant une écriture de Grolot', () => {
-  const Case = {};
-  const win = { AscCommonExcel: { g_oUndoRedoCell: Case } };
-  const geste = (Class: object, SheetId: string | null) => ({ Items: [{ Class, SheetId }] });
+  const [Case, Feuille, MiseEnPage] = [{}, {}, {}];
+  const win = {
+    AscCH: { historyitem_Worksheet_ChangeMerge: 5, historyitem_Worksheet_SetTopLeftCell: 55 },
+    AscCommonExcel: { g_oUndoRedoCell: Case, g_oUndoRedoWorksheet: Feuille, g_oUndoRedoLayout: MiseEnPage },
+  };
+  const geste = (Class: object, SheetId: string | null, Type = 5) => ({ Items: [{ Class, SheetId, Type }] });
   const releves = (...Points: object[]) => new Annulation({ Points, Index: Points.length - 1 });
 
   it.each([
     ['une case de cette feuille', geste(Case, '1'), false],
-    ['une fusion de cette feuille', geste({}, '1'), true],
-    ['une fusion d’une autre feuille', geste({}, '2'), false],
+    ['une fusion de cette feuille', geste(Feuille, '1'), true],
+    ['une fusion d’une autre feuille', geste(Feuille, '2'), false],
+    ['le défilement', geste(Feuille, '1', 55), false],
+    ['la mise en page', geste(MiseEnPage, '1'), false],
     ['le classeur', geste({}, null), true],
   ])('concernent sa disposition : %s', (_titre, fait, attendu) => {
     expect(releves(fait).concernent(win, new Set(['1']))).toBe(attendu);

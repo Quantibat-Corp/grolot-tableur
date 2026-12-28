@@ -1,6 +1,7 @@
 // Ctrl+Z ne défait que les gestes de l'utilisateur. Défait, un changement venu de Grolot repartirait comme une saisie d'ici :
 // celui qui l'a fait ailleurs le perdrait.
 
+import { dAffichage } from './gestes-suivis';
 import type { Ombre, Operation } from './ombre';
 
 /**
@@ -9,7 +10,7 @@ import type { Ombre, Operation } from './ombre';
  */
 export type Effet = 'sortir' | 'rester' | 'effacer';
 
-type Geste = { Items: { Class: unknown; SheetId: unknown }[] };
+type Geste = { Items: { Class: unknown; SheetId: unknown; Type?: number }[] };
 
 /** Gestes à défaire et à refaire, relevés avant une écriture de Grolot. */
 export class Annulation {
@@ -22,13 +23,16 @@ export class Annulation {
     this.index = historique.Index;
   }
 
-  /** Un de ces gestes change-t-il, dans une de ces feuilles ou dans le classeur, autre chose que des cases ? */
+  /** Un de ces gestes change-t-il, dans une de ces feuilles ou dans le classeur, autre chose que des cases et l'affichage ? */
   concernent(win: any, feuilles: ReadonlySet<string>): boolean {
     if (!feuilles.size) return false;
+    const affichage = dAffichage(win);
     return this.points.some(({ Items }) =>
       Items.some(
-        ({ Class, SheetId }) =>
-          Class !== win.AscCommonExcel.g_oUndoRedoCell && (SheetId == null || feuilles.has(String(SheetId))),
+        (item) =>
+          item.Class !== win.AscCommonExcel.g_oUndoRedoCell &&
+          !affichage(item) &&
+          (item.SheetId == null || feuilles.has(String(item.SheetId))),
       ),
     );
   }
@@ -98,13 +102,17 @@ export function effetDunDeplacement(operations: Operation[], ombre: Ombre): Effe
   return 'rester';
 }
 
-const DISPOSITION = ['masquee', 'fusions', 'volets', 'validations'];
+const DISPOSITION = ['masquee', 'fusions', 'volets'];
 
-/** Feuilles de l'éditeur dont ces opérations changent les fusions, les volets, les listes ou le masquage. */
-export const feuillesDisposees = (operations: Operation[], ombre: Ombre): Set<string> =>
+/** Feuilles de l'éditeur dont ces opérations changent les fusions, les volets ou le masquage, ou les `champs` donnés. */
+export const feuillesDisposees = (
+  operations: Operation[],
+  ombre: Ombre,
+  champs: readonly string[] = DISPOSITION,
+): Set<string> =>
   new Set(
     operations.flatMap((operation) =>
-      operation.op === 'feuille.modifier' && DISPOSITION.some((cle) => cle in operation)
+      operation.op === 'feuille.modifier' && champs.some((cle) => cle in operation)
         ? (ombre.parId(operation.feuille)?.wsId ?? [])
         : [],
     ),

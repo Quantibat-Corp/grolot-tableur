@@ -5,7 +5,9 @@
 //   l'étendue (`=SOMME(E2:E3)` sous une formule en E1) avait toujours une saisie de retard ;
 // - vidée seule (étendue gênée ou réduite), elle emportait l'écoute de toute la formule, qui ne suivait plus les lignes
 //   ajoutées dans ses références ni ses sources. Reposée telle quelle dans sa première case, une formule gênée la perdait
-//   aussi.
+//   aussi ;
+// - vidée avec elle, elle ne le disait à personne : un total posé sur une partie d'une étendue effacée ou remplacée gardait
+//   son ancien montant, enregistré tel quel.
 
 const MARQUE = Symbol.for('grolot.cases-suivantes');
 
@@ -34,6 +36,7 @@ export function installerCasesSuivantes(win: any): boolean {
   };
   cases.setFormulaInternal = function (this: any, nouvelle: any, ...reste: unknown[]) {
     const { formulaParsed: formule } = this;
+    if (formule && formule !== nouvelle && suivie(this)) this.ws.workbook.dependencyFormulas.addToChangedCell(this);
     // Une annulation rend à chaque case sa copie de la formule : celle-là part avec sa case.
     if (!formule || (formule !== nouvelle && !suivie(this)?.checkFirstCellArray()))
       return poser.call(this, nouvelle, ...reste);

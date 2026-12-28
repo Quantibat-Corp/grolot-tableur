@@ -4,6 +4,7 @@ import { installerCasesSuivantes } from '../../lib/grolot/cases-suivantes';
 /** Moteur réduit : une formule, son écoute, et des cases qui se calculent quand on les lit. */
 function moteur() {
   const calculees: string[] = [];
+  const changees: string[] = [];
   class Formule {
     ecoute = true;
     constructor(private ref: { r1: number; c1: number; r2: number; c2: number } | null) {}
@@ -44,6 +45,9 @@ function moteur() {
   }
   const cases = new Map<string, Cell>();
   const feuille = {
+    workbook: {
+      dependencyFormulas: { addToChangedCell: ({ nRow, nCol }: Cell) => changees.push(`${nRow}:${nCol}`) },
+    },
     _getCellNoEmpty: (r: number, c: number, lire: (cell?: Cell) => void) => lire(cases.get(`${r}:${c}`)),
   };
   const poser = (formule: Formule, ...places: [number, number][]) =>
@@ -53,7 +57,7 @@ function moteur() {
       cases.set(`${r}:${c}`, cell);
       return cell;
     });
-  return { win: { AscCommonExcel: { Cell } }, Formule, poser, calculees };
+  return { win: { AscCommonExcel: { Cell } }, Formule, poser, calculees, changees };
 }
 
 const ETENDUE = { r1: 0, c1: 4, r2: 1, c2: 4 };
@@ -94,6 +98,21 @@ describe('Cases qu’une formule étendue remplit', () => {
     expect([formule.ecoute, suivante.formulaParsed]).toEqual([true, null]);
     premiere.setFormulaInternal(null);
     expect(formule.ecoute).toBe(false);
+  });
+
+  it('vidée ou remplacée, une case suivante fait recalculer ce qui la lit ; reposée telle quelle, non', () => {
+    const { win, Formule, poser, changees } = moteur();
+    installerCasesSuivantes(win);
+    const formule = new Formule(ETENDUE);
+    const [premiere, suivante, seule] = [...poser(formule, [0, 4], [1, 4]), ...poser(new Formule(null), [5, 4])];
+    suivante.setFormulaInternal(formule);
+    premiere.setFormulaInternal(null);
+    seule.setFormulaInternal(null);
+    expect(changees).toEqual([]);
+    suivante.setFormulaInternal(null);
+    suivante.setFormulaInternal(formule);
+    suivante.setFormulaInternal(new Formule(null));
+    expect(changees).toEqual(['1:4', '1:4']);
   });
 
   it('la même formule reposée dans sa case garde ses lectures', () => {

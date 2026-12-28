@@ -155,4 +155,42 @@ test.describe('Grolot : annuler et rétablir', () => {
     const retirees = envoi.filter(({ op }) => op === 'lignes.supprimer').flatMap(({ ids }) => ids);
     expect(retirees).toEqual(envoi.filter(({ op }) => op === 'lignes.inserer').flatMap(({ ids }) => ids));
   });
+
+  test('ANN-29 : une ligne ou une colonne supprimée puis rendue dit laquelle elle était', async ({ page }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    const retirer = (option: string, [ligne, colonne]: [number, number]) =>
+      frame.evaluate(
+        ([l, c, nom]) => {
+          const { editor: api, Range, c_oAscDeleteOptions: options } = (window as any).Asc;
+          api.wb.getWorksheet().setSelection(new Range(c, l, c, l));
+          api.asc_deleteCells(options[nom]);
+        },
+        [ligne, colonne, option] as const,
+      );
+    for (const [option, place, id, supprimer, inserer] of [
+      ['DeleteRows', [2, 0], 'l3', 'lignes.supprimer', 'lignes.inserer'],
+      ['DeleteColumns', [0, 1], 'c2', 'colonnes.supprimer', 'colonnes.inserer'],
+    ] as const) {
+      await viderRecus(page);
+      await retirer(option, [...place]);
+      await page.waitForTimeout(900);
+      expect((await envoyees(page)).find(({ op }) => op === supprimer)).toMatchObject({ ids: [id] });
+      // Défaite, refaite puis défaite : chaque fois, celle d'avant.
+      let connue: string = id;
+      for (const touches of ['z', 'Shift+z', 'z']) {
+        await viderRecus(page);
+        await raccourci(page, `ControlOrMeta+${touches}`);
+        const envoi = await envoyees(page);
+        if (touches === 'Shift+z') {
+          expect(envoi.find(({ op }) => op === supprimer)).toMatchObject({ ids: [connue] });
+          continue;
+        }
+        const { ids, rendues } = envoi.find(({ op }) => op === inserer) as any;
+        expect(rendues).toEqual({ [ids[0]]: connue });
+        [connue] = ids;
+      }
+    }
+    expect(await lire(frame, 'A3:B3')).toEqual([['2', 'Plafonds']]);
+  });
 });

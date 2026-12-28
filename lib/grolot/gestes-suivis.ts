@@ -3,6 +3,7 @@
 // écrirait dans la case voisine, ou une formule qui lit d'autres cases.
 
 import { enAnglais } from './formules';
+import { genresDeListes } from './listes-suivies';
 import type { Structure } from './ombre';
 import { deplacer, referencesDe } from './references';
 import type { Deplacement } from './selection';
@@ -12,6 +13,35 @@ const FORMULES_MAX = 5_000;
 
 /** Gestes retenus par la case, la ligne ou la colonne qu'ils touchent : ils la suivent dans une feuille remaniée. */
 const PAR_PLACE = ['RemoveCell', 'RowProp', 'ColProp'];
+
+/**
+ * Réglages d'affichage d'une feuille, qui ne désignent aucune case : ils tiennent quoi que Grolot remanie. Le moteur note
+ * ainsi le défilement (`SetTopLeftCell`) avec la saisie qui le suit.
+ */
+const D_AFFICHAGE = [
+  'SetTopLeftCell',
+  'SetDisplayGridlines',
+  'SetDisplayHeadings',
+  'SetShowZeros',
+  'SetShowFormulas',
+  'SetTabColor',
+  'SetFitToPage',
+  'SetSummaryBelow',
+  'SetSummaryRight',
+  'SetRightToLeft',
+];
+
+const genresDe = (types: Record<string, number>, noms: string[]) =>
+  new Set(noms.map((nom) => types[`historyitem_Worksheet_${nom}`]));
+
+/** Un élément de geste ne change-t-il que l'affichage de sa feuille ? */
+export function dAffichage(win: any): (item: { Class: unknown; Type?: number }) => boolean {
+  const { AscCH: types, AscCommonExcel: moteur } = win;
+  const genres = genresDe(types, D_AFFICHAGE);
+  const miseEnPage = [moteur.g_oUndoRedoLayout, moteur.g_oUndoRedoHeaderFooter].filter(Boolean);
+  return ({ Class: classe, Type: genre }) =>
+    miseEnPage.includes(classe) || (classe === moteur.g_oUndoRedoWorksheet && genres.has(genre as number));
+}
 
 /** Gestes qui ne désignent que leur propre feuille : ailleurs, rien de ce que Grolot remanie ne les change. */
 const DANS_LEUR_FEUILLE = [
@@ -33,6 +63,7 @@ const DANS_LEUR_FEUILLE = [
   'GroupCol',
   'CollapsedRow',
   'CollapsedCol',
+  'Hide',
 ];
 
 /** Plusieurs feuilles d'un coup (`Un:Trois!A1`) : l'éditeur les suit par leur ordre, que rien ici ne relit. */
@@ -41,9 +72,12 @@ const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 /** Formule gardée hors de sa case, dans l'écriture du moteur (sans `=`). */
 export type Texte = { formula?: string | null; formulaRef?: unknown };
 type Contenu = Texte & { value?: Texte };
+type Liste = { formula1?: { text?: string | null } | null; formula2?: { text?: string | null } | null };
 type Donnees = { nRow?: number; nCol?: number; index?: number; bRow?: boolean; sheetIdTo?: unknown } & {
   oOldVal?: Contenu | null;
   oNewVal?: Contenu | null;
+  from?: Liste | number | null;
+  to?: Liste | number | null;
 };
 type Item = { Class: unknown; Type: number; SheetId: unknown; Data: Donnees };
 type Geste = { Items: Item[]; UpdateRigions?: Record<string, any>; UndoSheetId?: unknown } & {
@@ -67,9 +101,10 @@ export function suivreLesGestes(
 ): ((deplacements: Deplacement[]) => Set<object>) | null {
   const { AscCH: types, AscCommonExcel: moteur } = win;
   const { wbModel: classeur } = win.Asc.editor;
-  const genres = (noms: string[]) => new Set(noms.map((nom) => types[`historyitem_Worksheet_${nom}`]));
-  const [parPlace, connus] = [genres(PAR_PLACE), genres(DANS_LEUR_FEUILLE)];
-  const sansReference = [moteur.g_oUndoRedoComment, moteur.g_oUndoRedoRow, moteur.g_oUndoRedoCol].filter(Boolean);
+  const [parPlace, connus] = [genresDe(types, PAR_PLACE), genresDe(types, DANS_LEUR_FEUILLE)];
+  const [listes, affichage] = [genresDeListes(types), dAffichage(win)];
+  const { g_oUndoRedoComment: note, g_oUndoRedoRow: ligne, g_oUndoRedoCol: colonne } = moteur;
+  const sansReference = [note, ligne, colonne, moteur.g_oUndoRedoAutoFilters].filter(Boolean);
   const nommees = new Map<string, string>(
     classeur.aWorksheets.map((ws: any) => [ws.getName().toLowerCase(), String(ws.getId())]),
   );
@@ -95,14 +130,17 @@ export function suivreLesGestes(
     return true;
   };
 
-  const suit = ({ Class: classe, Type: genre, SheetId, Data: donnees }: Item): boolean => {
+  const suit = (item: Item): boolean => {
+    const { Class: classe, Type: genre, SheetId, Data: donnees } = item;
     if (genre === types.historyitem_Unknown) return true;
     if (SheetId == null) return false;
     const ici = String(SheetId);
     if (retirees.has(ici)) return false;
+    if (affichage(item)) return true;
     if (sansReference.includes(classe)) return !deplacees.has(ici);
     const cellule = classe === moteur.g_oUndoRedoCell;
-    if (!cellule && (classe !== moteur.g_oUndoRedoWorksheet || !connus.has(genre))) return false;
+    const liste = !cellule && listes.has(genre) && sansLecture(donnees);
+    if (!cellule && (classe !== moteur.g_oUndoRedoWorksheet || !(connus.has(genre) || liste))) return false;
     if (deplacees.has(ici)) {
       if (!cellule && !parPlace.has(genre)) return false;
       places.set(donnees, ici);
@@ -144,6 +182,13 @@ export function suivreLesGestes(
     return vides;
   };
 }
+
+/** Liste de choix écrite en toutes lettres : elle ne lit aucune case. */
+const sansLecture = ({ from, to }: Donnees): boolean =>
+  [from, to].every((liste) => {
+    const { formula1, formula2 } = (liste ?? {}) as Liste;
+    return [formula1, formula2].every((formule) => !formule?.text || !referencesDe(formule.text).length);
+  });
 
 const structureDe = ({ wsId: ws, axe, position, nombre }: Deplacement): Structure =>
   nombre > 0

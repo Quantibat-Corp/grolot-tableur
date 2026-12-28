@@ -16,6 +16,7 @@ import { cle, feuilles, type CelluleLue, type Ecriture } from './editeur';
 import { Matricielles } from './pose-matricielles';
 import { changeLesRangs, renomme } from './gestes-ouverts';
 import { suivreLesGestes, type Remaniees } from './gestes-suivis';
+import { detacherLesListes } from './listes-suivies';
 import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, type CelluleDb, type FeuilleOmbre } from './ombre';
@@ -84,6 +85,8 @@ export async function appliquer(
   let gardees = true;
   let commencee = false;
   const annulation = new Annulation(win.AscCommon.History);
+  const listees = feuillesDisposees(operations, ombre, ['validations']);
+  annulation.oublier(detacherLesListes(win, annulation.points, listees));
   const deplacement = effetDunDeplacement(operations, ombre);
   // Venu d'ailleurs, même le retrait d'une ligne vide sort de la pile, sauf si les gestes d'avant ne peuvent pas suivre.
   const suivre =

@@ -18,7 +18,8 @@
 //     de la colonne `colonne` si la feuille la connaît (`colonne` rendue, null sinon), sans rien écrire.
 // Messages émis : sheet:changes { operations }, à chaque lot de changements faits dans l'éditeur, et après une écriture de
 //   Grolot si des formules en changent de résultat. `cellules.resultats` : ce que l'éditeur a recalculé sans saisie, que
-//   Grolot enregistre sans le compter comme une saisie ni le rendre aux autres postes ;
+//   Grolot enregistre sans le compter comme une saisie ni le rendre aux autres postes ; `rendues`, sur des lignes ou des
+//   colonnes insérées : les identifiants qu'elles avaient avant d'être supprimées, puis rendues par Ctrl+Z ;
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, type Instantane } from './alignement';
@@ -38,6 +39,7 @@ import { rangements } from './ordre-feuilles';
 import { chargerPolices } from './polices';
 import { ecouterRecritures, Recritures } from './recritures';
 import { Reecriture } from './references';
+import { axeDe, Retraits } from './retraits';
 
 type Envoi = (type: string, payload?: Record<string, any>, id?: string) => void;
 
@@ -77,6 +79,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private rejoues: readonly object[] | null = null;
   private recritures = new Recritures();
   private recus = new ContenusRecus();
+  private retraits = new Retraits();
   /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
   private depart: string | null = null;
   private sales = new Set<string>();
@@ -301,7 +304,11 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     for (const { gestes, ...evenement } of this.structures.splice(0)) {
       const suite = ops.length;
       this.ombre.structure(evenement, ops);
-      this.recus.suivre(evenement, ops[suite]?.ids, gestes);
+      const [axe, ids] = [axeDe(evenement), ops[suite]?.ids];
+      const anciens = this.retraits.suivre(evenement, ids, gestes, win.AscCommon.History.Points);
+      if (!anciens) continue;
+      ops[suite].rendues = Object.fromEntries(anciens.map((ancien, rang) => [ids[rang], ancien]));
+      this.recus.renommer(evenement.ws, { [axe]: anciens }, { [axe]: ids });
     }
     for (const feuille of this.ombre.feuilles.slice()) {
       if (ids.has(feuille.wsId)) continue;
@@ -543,6 +550,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.structures = [];
     this.recritures = new Recritures();
     this.recus.vider();
+    this.retraits.vider();
     this.sales.clear();
     this.toutSale = false;
   }

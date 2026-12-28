@@ -24,6 +24,12 @@ const ecrire = (cases: Record<string, Record<string, unknown>>, feuille = 'a') =
   feuille,
   cellules: Object.entries(cases).map(([place, contenu]) => cellule(place, contenu, feuille)),
 });
+/** Liste des statuts, telle que Grolot la repose quand ses lignes changent. */
+const STATUTS = {
+  op: 'feuille.modifier',
+  feuille: 'a',
+  validations: [{ l1: 'al1', c1: 'ac3', l2: 'al6', c2: 'ac3', valeurs: ['Non commencé', 'En cours'] }],
+};
 const SUITE = '=SEQUENCE(3)';
 const PAIRE = '=_xlfn.SEQUENCE(1,2)';
 const DOUBLES = '=A2:A5*2.5';
@@ -62,6 +68,16 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [2, 'tape', 'D2', '=A2*5'],
       [1, 'annule'],
       { A1: '10', D3: '150' },
+    ],
+    'une ligne supprimée, rendue, lue ailleurs, puis supprimée de nouveau': [
+      [1, 'retire la ligne', 'A2'],
+      [1, 'annule'],
+      [2, 'tape', 'E5', '=A2*5'],
+      { A2: '20', E5: '100' },
+      [1, 'rétablit'],
+      { A2: '30', E4: '#REF!' },
+      [1, 'annule'],
+      { A2: '20' },
     ],
     'une colonne ajoutée': [[1, 'ajoute une colonne', 'A1'], [2, 'tape', 'E2', '=B2*5'], [1, 'annule'], { D2: '100' }],
     'une ligne ajoutée dans la feuille qu’elle lit depuis une autre': [
@@ -112,6 +128,27 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'annule'],
       [1, 'annule'],
       { A1: '10', E3: '' },
+    ],
+    'une ligne ajoutée dans une autre feuille, après un défilement': [
+      [1, 'tape', 'P38', 'LOIN'],
+      [1, 'retire la ligne', 'A3'],
+      { A3: '40', P37: 'LOIN' },
+      { recue: [{ op: 'lignes.inserer', feuille: 'b', position: 0, ids: ['neuve'] }] },
+      [1, 'annule'],
+      { A3: '30', P38: 'LOIN' },
+      [1, 'annule'],
+      { P38: '' },
+    ],
+    'une liste de choix reposée sur la feuille, puis tout défait et refait': [
+      [1, 'ajoute une ligne', 'A4'],
+      [1, 'tape', 'B4', 'Neuf'],
+      { recue: [STATUTS] },
+      [1, 'annule'],
+      [1, 'annule'],
+      { A4: '40', B4: 'A4' },
+      [1, 'rétablit'],
+      [1, 'rétablit'],
+      { A4: '', B4: 'Neuf', A5: '40' },
     ],
     'une colonne élargie ailleurs': [
       [1, 'tape', 'C1', 'UN'],
@@ -752,6 +789,28 @@ const SCENES: Record<string, Record<string, Pas[]>> = {
       [1, 'tape', 'E1', '=SEQUENCE(3,2,A1)'],
       [2, 'tape', 'A1', '100'],
       { E1: '100', F1: '101', F3: '105', H4: '309' },
+    ],
+  },
+  'ETE-15 : total sur une partie d’une étendue qui s’en va': {
+    'sa première case effacée, rendue, puis remplacée par une valeur': [
+      [1, 'tape', 'E1', '=A1:A3*2'],
+      [1, 'tape', 'H4', '=SUM(E2:E3)'],
+      { H4: '100' },
+      [1, 'efface', 'E1'],
+      { E3: '', H4: '0' },
+      [1, 'annule'],
+      { E3: '60', H4: '100' },
+      [2, 'tape', 'E1', '7'],
+      { E1: '7', E2: '', H4: '0' },
+    ],
+    'remplacée par une formule qui prend d’autres cases': [
+      [1, 'tape', 'E1', '=SEQUENCE(1,3)'],
+      [1, 'tape', 'H4', '=G1*2'],
+      { H4: '6' },
+      [1, 'tape', 'E1', '=SEQUENCE(2)'],
+      { E2: '2', G1: '', H4: '0' },
+      [1, 'annule'],
+      { E2: '', G1: '3', H4: '6' },
     ],
   },
   'ETE-13 : formule étendue sans place ou réduite à une valeur': {

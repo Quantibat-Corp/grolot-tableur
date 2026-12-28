@@ -1,7 +1,7 @@
 // Ce qu'un autre a écrit dans une case, ou la taille qu'il a donnée à une ligne ou à une colonne, depuis un geste d'ici.
 // Défaire ou refaire ce geste rendrait ce qui était là alors, et partirait comme une saisie : l'autre perdrait le sien. La
-// case garde donc ce qu'elle a reçu, et un geste qui l'emporterait avec sa ligne, sa colonne ou sa feuille, ou qui
-// retirerait des cases que lit une formule reçue, ne se défait plus.
+// case garde donc ce qu'elle a reçu, et un geste qui l'emporterait avec sa ligne, sa colonne ou sa feuille ne se défait ni
+// ne se refait plus. Il ne se défait pas non plus quand il retirerait des cases que lit une formule reçue.
 
 import { ContenuSuivi } from './contenu-suivi';
 import { lireTaille, poserLaTaille, type Axe, type Taille } from './disposition';
@@ -58,16 +58,6 @@ function placeApres(rang: number, wsId: string, axe: Axe, gestes: Structure[]): 
   return place;
 }
 
-/** Lignes ou colonnes retirées ici par `geste`, à cette place. */
-type Retrait = {
-  geste: object;
-  ws: string;
-  axe: Axe;
-  position: number;
-  nombre: number;
-  ids: string[];
-};
-
 /** Rangs d'une feuille par identifiant, lignes puis colonnes. */
 const rangsDe = ({ lignes, colonnes }: FeuilleOmbre) =>
   [lignes, colonnes].map((ids) => new Map(ids.map((id, rang) => [id, rang])));
@@ -82,7 +72,6 @@ export class ContenusRecus {
   /** Tailles reçues, par feuille puis par ligne (`id|`) ou par colonne (`|id`) ; gestes déjà faits à la réception. */
   private tailles = new Map<string, Map<string, WeakSet<object>>>();
 
-  private retraits: Retrait[] = [];
   private feuillesRetirees = new Map<string, Pick<FeuilleOmbre, 'lignes' | 'colonnes'>>();
 
   get vides(): boolean {
@@ -107,33 +96,7 @@ export class ContenusRecus {
     for (const recus of this.recus.values()) for (const recu of recus.values()) lacher(recu);
     this.recus.clear();
     this.tailles.clear();
-    this.retraits = [];
     this.feuillesRetirees.clear();
-  }
-
-  /** Lignes ou colonnes `ids` ajoutées ou retirées ici par `gestes` : rendues par Ctrl+Z, elles reviennent sous d'autres ids. */
-  suivre(evenement: Structure, ids: string[] | undefined, gestes: readonly object[]): void {
-    const { ws } = evenement;
-    if (!ids || !this.aRecu(ws)) return;
-    const axe = evenement.type.startsWith('lignes') ? 'lignes' : 'colonnes';
-    if ('debut' in evenement) {
-      const [position, nombre] = [evenement.debut, evenement.fin - evenement.debut + 1];
-      this.retraits.push({ geste: gestes[gestes.length - 1], ws, axe, position, nombre, ids });
-      return;
-    }
-    for (let rang = this.retraits.length - 1; rang >= 0; rang -= 1) {
-      const retrait = this.retraits[rang];
-      const rendu =
-        gestes.includes(retrait.geste) &&
-        retrait.ws === ws &&
-        retrait.axe === axe &&
-        retrait.position === evenement.position &&
-        retrait.nombre === evenement.nombre;
-      if (!rendu) continue;
-      this.retraits.splice(rang, 1);
-      this.renommer(ws, { [axe]: retrait.ids }, { [axe]: ids });
-      return;
-    }
   }
 
   /** Feuille retirée ici ; Ctrl+Z la rend au même nom d'éditeur, avec d'autres lignes et d'autres colonnes. */
@@ -147,7 +110,8 @@ export class ContenusRecus {
     this.feuillesRetirees.delete(feuille.wsId);
   }
 
-  private renommer(
+  /** Lignes et colonnes rendues par Ctrl+Z sous de nouveaux identifiants : ce qu'elles ont reçu les suit. */
+  renommer(
     wsId: string,
     anciens: { lignes?: string[]; colonnes?: string[] },
     nouveaux: { lignes?: string[]; colonnes?: string[] },
@@ -245,7 +209,8 @@ export class ContenusRecus {
           if (place && deplacent) {
             const [r1, c1] = place;
             zones.push({ ws: feuille.wsId, r1, c1, r2: r1, c2: c1 });
-            if (cible.f) zones.push(...zonesLues(win, feuille.wsId, cible.f));
+            // Refaire une suppression, c'est supprimer de nouveau : comme à la main, une formule qui lit ces cases la suit.
+            if (cible.f && annuler) zones.push(...zonesLues(win, feuille.wsId, cible.f));
           }
           return [id, contenu] as const;
         }),

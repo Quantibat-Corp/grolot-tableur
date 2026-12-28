@@ -23,6 +23,7 @@ import { installerFichesEtendues } from './grolot/fiches-etendues';
 import { installerFonctionsInconnues } from './grolot/fonctions-inconnues';
 import { installerFormulesPartageesDesQuePret } from './grolot/formules-partagees';
 import { installerFormulesVolatiles } from './grolot/formules-volatiles';
+import { installerListesSuivies } from './grolot/listes-suivies';
 import { installerRecalculEtendues } from './grolot/recalcul-etendues';
 import { installerRecopieMatrices } from './grolot/recopie-matrices';
 import { installerSaisieEtendues } from './grolot/saisie-etendues';
@@ -394,6 +395,7 @@ export function initEmbedApi(): void {
     installerEtenduesDeplacees(cadre());
     installerEtenduesTraversees(cadre());
     installerRecalculTableaux(cadre());
+    installerListesSuivies(cadre());
   });
 
   window.addEventListener('load', () => {
