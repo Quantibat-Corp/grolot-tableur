@@ -1,6 +1,7 @@
 // Cases et plages que lit une formule en anglais, d'après son texte, et ce que devient chacune quand l'éditeur récrit la
 // formule : lignes et colonnes insérées ou retirées, feuille renommée.
 
+import { MAX_COLONNES, MAX_LIGNES } from './grille';
 import type { FeuilleOmbre, Structure } from './ombre';
 import { Recritures } from './recritures';
 
@@ -249,16 +250,19 @@ export class Reecriture {
     return cleDe(nom === undefined ? ici : (feuille?.id ?? `?${nom}`), lue);
   }
 
+  /** Une plage qui finit au bout de la feuille y reste ; une case poussée au-delà est perdue. */
   private deplacee(lue: Lue, wsId: string): Lue | null {
     const suivie = { ...lue };
     for (const geste of this.gestes) {
       if (geste.ws !== wsId) continue;
-      const [debut, fin] = geste.type.startsWith('lignes') ? (['l1', 'l2'] as const) : (['c1', 'c2'] as const);
+      const lignes = geste.type.startsWith('lignes');
+      const [debut, fin] = lignes ? (['l1', 'l2'] as const) : (['c1', 'c2'] as const);
+      const bout = (lignes ? MAX_LIGNES : MAX_COLONNES) - 1;
       const bornes = [suivie[debut], suivie[fin]] as const;
       if (bornes[0] === undefined || bornes[1] === undefined) continue;
       const places = deplacer([bornes[0], bornes[1]], geste);
-      if (!places) return null;
-      [suivie[debut], suivie[fin]] = places;
+      if (!places || places[0] > bout) return null;
+      [suivie[debut], suivie[fin]] = [places[0], bornes[1] >= bout ? bout : Math.min(places[1], bout)];
     }
     return suivie;
   }

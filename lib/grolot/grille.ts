@@ -151,8 +151,8 @@ export function resteVersLaDroite(vue: any): number | null {
   return vue.getHorizontalSmoothScrollRange() - position / pas;
 }
 
-const MAX_LIGNES = 1048576;
-const MAX_COLONNES = 16384;
+export const MAX_LIGNES = 1048576;
+export const MAX_COLONNES = 16384;
 
 /** Ce qui distingue les deux axes de défilement dans le moteur. */
 type Axe = {

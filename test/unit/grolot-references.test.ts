@@ -82,6 +82,30 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
     expect(monter(retiree(2)).suit(avant, apres)).toBe(attendu);
   });
 
+  it.each([
+    ['=SUM(Un!B2:B1048576)', '=SUM(Un!B2:B1048576)', '=SUM(Un!B2:B1048576)'],
+    ['=SUM(Un!$B$2:$B$1048576)', '=SUM(Un!$B$2:$B$1048576)', '=SUM(Un!$B$2:$B$1048576)'],
+    ['=SUM(Un!B1048570:B1048576)', '=SUM(Un!B1048571:B1048576)', '=SUM(Un!B1048569:B1048576)'],
+    ['=SUM(Un!B1048570:B1048575)', '=SUM(Un!B1048571:B1048576)', '=SUM(Un!B1048569:B1048574)'],
+    ['=SUM(Un!B2:XFD2)', '=SUM(Un!B2:XFD2)', '=SUM(Un!B2:XFD2)'],
+    ['=Un!B1048576', '=#REF!', '=Un!B1048575:B1048576'],
+  ])('au bout de la feuille, comme le moteur : %s', (avant, inseree4, retiree4) => {
+    for (const [geste, apres] of [
+      [inseree(3), inseree4],
+      [retiree(3), retiree4],
+    ] as const) {
+      expect(monter(geste).suit(avant, apres)).toBe(true);
+      expect(monter(geste).differe(avant)).toBe(avant !== apres);
+    }
+  });
+
+  it('au bout de la feuille, une colonne ajoutée laisse la dernière', () => {
+    const { suit, differe } = monter({ type: 'colonnes+', ws: 'ws-u', position: 1, nombre: 1 });
+    expect(suit('=SUM(Un!B2:XFD2)', '=SUM(Un!C2:XFD2)')).toBe(true);
+    expect(differe('=SUM(Un!A2:XFD2)')).toBe(false);
+    expect(suit('=Un!XFD2', '=#REF!')).toBe(true);
+  });
+
   it('suit les gestes l’un après l’autre, chacun dans sa feuille', () => {
     expect(monter(inseree(0, 3), retiree(1)).suit('=Un!B1*2', '=Un!B3*2')).toBe(true);
     expect(monter(retiree(1), inseree(0, 3)).suit('=Un!B2*2', '=#REF!*2')).toBe(true);
