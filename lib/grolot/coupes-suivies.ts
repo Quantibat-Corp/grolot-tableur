@@ -247,19 +247,24 @@ export function suivreLesCoupes(
     if (items.some(({ Class, Type }) => Class === moteur.g_oUndoRedoWorkbook && illisibles.includes(Type))) return null;
     const pile = new Pile(win, items, debuts[index + 1]);
     const suite = new FormulesSuivies(win, pile, dites, changee);
+    // Refaire un geste ne relit pas la formule que le moteur y a récrite : il la récrit de nouveau.
+    const jamaisRelue = ({ Class, Type }: Item) =>
+      Class === moteur.g_oUndoRedoCell && Type === types.historyitem_Cell_ChangeValueUndo;
+    const recouvertes = pile.recouvertes(fins);
     for (const { ws, texte, geste } of gardees) {
       const rang = gestes.indexOf(geste);
       if (rang >= 0 && !suite.suivre(texte, ws, debuts[rang])) return null;
     }
     const perdues = new Map<string, Place>();
-    for (const [rang, { Class: classe, SheetId, Data: donnees }] of items.entries()) {
+    for (const [rang, item] of items.entries()) {
+      const { Class: classe, SheetId, Data: donnees } = item;
       const ws = String(SheetId);
       const matrice = classe === moteur.g_oUndoRedoArrayFormula && donnees;
-      const sienne = matrice
+      const avant = matrice
         ? suite.suivre(texteDEtendue(donnees), ws, rang, donnees)
-        : suite.suivreLeContenu(donnees?.oOldVal, ws, rang) &&
-          suite.suivreLeContenu(donnees?.oNewVal, ws, pile.apres(rang, fins[rang]));
-      if (sienne) continue;
+        : suite.suivreLeContenu(donnees?.oOldVal, ws, rang);
+      const apres = matrice || suite.suivreLeContenu(donnees?.oNewVal, ws, pile.apres(rang, fins[rang]));
+      if ((avant || recouvertes.has(rang)) && (apres || jamaisRelue(item))) continue;
       const [ligne, colonne] = matrice ? [donnees.range.r1, donnees.range.c1] : [donnees.nRow, donnees.nCol];
       const place = pile.place(ws, ligne, colonne, rang);
       if (!place) return null;

@@ -367,6 +367,24 @@ describe('formules d’ici d’avant un geste d’ici qui a déplacé leurs case
     expect(suivreLaPile(({ ecrire }) => [[ecrire('E1', null, 'A6')]], vers, illisible).perdues).toBeNull();
   });
 
+  it('un contenu que le même geste recouvre ne revient pas : seul compte celui d’avant lui', () => {
+    // Le moteur récrit le total de la ligne 5 avant de la retirer, puis garde la ligne avec ce total récrit.
+    const retiree = (total: string) => (ouvert: ReturnType<typeof moteur>) => [
+      [
+        ouvert.ecrire('E5', total, 'ILLISIBLE(A6)', 'a', 23),
+        { ...ouvert.deplacer('SetTopLeftCell', {}), Type: 99, Data: ouvert.ecrire('E5', 'ILLISIBLE(A6)', null).Data },
+        ouvert.deplacer('RemoveRows', { from: 4, to: 4 }),
+      ],
+    ];
+    expect(suivreLaPile(retiree('A6*2'), [recrite('F1', '=A5', '=C8')])).toMatchObject({ perdues: [] });
+    expect(suivreLaPile(retiree('ILLISIBLE(A6)'), [recrite('F1', '=A5', '=C8')]).perdues).toBeNull();
+    // D'une ligne déplacée entre les deux, ce n'est plus la même case.
+    const deplacee = ({ ecrire, ajouter }: ReturnType<typeof moteur>) => [
+      [ecrire('E5', 'A9*2', 'A9*3'), ajouter(1), ecrire('E5', 'ILLISIBLE(A5)', null)],
+    ];
+    expect(suivreLaPile(deplacee, [recrite('F1', '=A5', '=C8')]).perdues).toEqual(['E5']);
+  });
+
   it('le défilement noté avec une saisie ne déplace rien', () => {
     const defile = ({ ecrire, deplacer }: ReturnType<typeof moteur>) => [
       [deplacer('SetTopLeftCell', {}), ecrire('E1', null, 'A6')],

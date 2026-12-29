@@ -117,6 +117,21 @@ describe('formule récrite par l’éditeur, ou retapée', () => {
     expect(differe('=B2')).toBe(false);
   });
 
+  it('reconnaît une plage qui n’a gagné que des lignes ajoutées', () => {
+    const [un, deux] = [feuille('u', 'Un'), feuille('d', 'Deux')];
+    // Une ligne vient d'être ajoutée en ligne 4 de « Un » : retirée, il reste ce que la formule lisait.
+    const sans = new Reecriture([un, deux], [{ type: 'lignes-', ws: 'ws-u', debut: 3, fin: 3 }]);
+    const memes = (avant: string, apres: string, ici = 'u') => sans.memesCases(avant, apres, ici);
+    expect(memes('=SUM(A1:A3)', '=SUM(A1:A4)')).toBe(true);
+    expect(memes('=SUM(Un!A1:A3)*2', '=SUM(Un!A1:A4)*2', 'd')).toBe(true);
+    expect(memes('=SUM(A1:A3)', '=SUM(A1:A5)')).toBe(false);
+    expect(memes('=SUM(A1:A3)', '=SUM(A1:A4)', 'd')).toBe(false);
+    expect(memes('=SUM(A1:A3)*2', '=SUM(A1:A4)*3')).toBe(false);
+    expect(memes('=A3', '=A5')).toBe(false);
+    // Elle ne lit que la ligne ajoutée : rien ne dit d'où elle vient.
+    expect(memes('=A4', '=A4')).toBe(false);
+  });
+
   it('suit un nom de feuille, et la feuille qu’il désigne', () => {
     const { un, deux, suit } = monter();
     [un.nom, deux.nom] = ['Deux', "L'été"];

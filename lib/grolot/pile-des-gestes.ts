@@ -76,6 +76,26 @@ export class Pile {
     return (this.deplacants.find((autre) => rang < autre && autre < fin) ?? rang) + 1;
   }
 
+  /**
+   * Éléments dont le contenu d'avant ne revient pas : dans le même geste (`fins` : où finit celui de chacun), un élément
+   * plus ancien écrit la même case, et la rend après lui. Ainsi le total d'une ligne supprimée, que le moteur récrit d'abord.
+   */
+  recouvertes(fins: readonly number[]): Set<number> {
+    const { AscCH: types, AscCommonExcel: moteur } = this.win;
+    const saisies = [types.historyitem_Cell_ChangeValue, types.historyitem_Cell_ChangeValueUndo];
+    const deplacants = new Set(this.deplacants);
+    const recouvertes = new Set<number>();
+    let ecrites = new Set<string>();
+    this.items.forEach(({ Class: classe, Type: type, SheetId, Data: donnees }, rang) => {
+      if (fins[rang] !== fins[rang - 1] || deplacants.has(rang)) ecrites = new Set();
+      if (donnees?.nRow === undefined) return;
+      const place = [String(SheetId), donnees.nRow, donnees.nCol].join('|');
+      if (ecrites.has(place)) recouvertes.add(rang);
+      if (classe === moteur.g_oUndoRedoCell && saisies.includes(type)) ecrites.add(place);
+    });
+    return recouvertes;
+  }
+
   /** Cette feuille portait-elle alors un autre nom qu'à l'écran ? */
   renommee(ws: string, moment: number): boolean {
     if (!this.noms.length) return false;

@@ -1,5 +1,6 @@
 // Application dans l'éditeur des opérations venues de Grolot : synchronisation, refus, journal d'un autre poste.
 
+import type { AllersRetours } from './allers-retours';
 import { Annulation, effetDunDeplacement, feuillesDisposees } from './annulation';
 import { intervalles } from './contexte';
 import type { ContenusRecus, Origine } from './contenus-recus';
@@ -23,11 +24,12 @@ import { inserer, supprimer } from './mouvements';
 import { memeNom, nomNumerote } from './noms';
 import { depuisDb, feuilleVide, ident, PARTS_EGALES, type CelluleDb, type FeuilleOmbre } from './ombre';
 import type { Ombre, Operation, Role, Structure } from './ombre';
+import { pourLOrdreDeLEcran } from './ordre-des-formules';
 import type { OrdreDesRangs } from './ordre-des-rangs';
 import { OrdreEcran } from './ordre-ecran';
 import { ranger } from './ordre-feuilles';
 import { oublierLesOptions, suivreLaCoupe } from './places-retenues';
-import { referencesRecrites } from './references';
+import { Reecriture, referencesRecrites } from './references';
 import type { Retraits } from './retraits';
 import { type Deplacement, suivreLaSelection } from './selection';
 import { poserValidations } from './validations';
@@ -64,7 +66,7 @@ function renommer(builder: any, win: any, feuille: FeuilleOmbre, nom: string): v
 }
 
 /** Ce que ce poste retient d'une demande de Grolot à l'autre, pour que Ctrl+Z ne défasse que ses propres gestes. */
-type Memoire = { recus: ContenusRecus; retraits: Retraits; ordre: OrdreDesRangs };
+type Memoire = { recus: ContenusRecus; retraits: Retraits; ordre: OrdreDesRangs; allers: AllersRetours };
 
 /**
  * Applique des opérations de Grolot ; la copie fantôme suit sans rien émettre. `signales` : lignes et colonnes que
@@ -76,11 +78,13 @@ export async function appliquer(
   ombre: Ombre,
   operations: Operation[],
   signales: Structure[],
-  { recus, retraits, ordre, origine }: Memoire & { origine?: Origine },
+  { recus, retraits, ordre, allers, origine }: Memoire & { origine?: Origine },
 ): Promise<void> {
   const suivi: Suivi = {
     touchees: new Set(),
     deplacements: [],
+    ajouts: [],
+    remanies: [],
     supprimees: [],
     demandees: new Map(),
     suivies: new Map(),
@@ -90,7 +94,7 @@ export async function appliquer(
     ecran: new OrdreEcran(ombre, signales),
     ordre,
   };
-  const { touchees, deplacements, supprimees, demandees, suivies, ecran } = suivi;
+  const { touchees, supprimees, demandees, suivies, ecran } = suivi;
   const cases = operations.every(({ op }) => op === 'cellules.ecrire') ? suivi.cases : undefined;
   const avant = new Map(ombre.feuilles.map((feuille) => [feuille, feuille.cellules]));
   let ecrites = new Map<FeuilleOmbre, Ecrite>();
@@ -133,6 +137,7 @@ export async function appliquer(
       gardees = false;
     }
     if (ecran.defaire()) gardees = false;
+    const deplacements = suivi.deplacements.filter(({ enBout }) => !enBout);
     const deplacee = deplacements.length > 0 || operations.some((op) => changeLesRangs(op) || renomme(op));
     if (deplacee) oublierLesOptions(win);
     if (touchees.size || supprimees.length) {
@@ -146,11 +151,15 @@ export async function appliquer(
     if (!absorberFeuilles(win, ombre, touchees, ecrites, { cases, contenus: demandees, deplacees })) gardees = false;
     for (const feuille of touchees)
       if (!voisinesGardees(avant.get(feuille) ?? new Map(), feuille, demandees)) gardees = false;
-    if (!commencee || (gardees && !deplacee && !disposee)) annulation.terminer('sortir');
+    if (!commencee) annulation.terminer('sortir');
     else {
-      const vides = gardees && !disposee && suivre ? ouRien(() => suivre(deplacements)) : null;
-      if (vides) annulation.oublier(vides);
-      annulation.terminer(vides ? 'sortir' : gardees && !disposee ? deplacement : 'effacer');
+      const intacte = gardees && !disposee;
+      // Une ligne ajoutée en bout de feuille ne déplace rien à l'écran, mais compte pour celles qu'un geste d'ici a retirées.
+      const suivis = deplacee || suivi.deplacements.length > 0;
+      const suite = intacte && suivis && suivre ? ouRien(() => suivre(suivi.deplacements)) : null;
+      if (suite) annulation.oublier(suite.vides);
+      if (suivi.remanies.length) allers.noter(suivi.remanies, suite?.suivies ?? new Map());
+      annulation.terminer(suite || (intacte && !deplacee) ? 'sortir' : intacte ? deplacement : 'effacer');
     }
     const enPile = win.AscCommon.History.Points.length > 0;
     const perdues = enPile
@@ -165,6 +174,8 @@ export async function appliquer(
       for (const [wsId, ids] of perdues) recus.figer(wsId, ids, points);
       if (origine === 'ailleurs') recus.noterLesTailles(ombre.feuilles, operations, points);
     } else recus.vider();
+    // Un texte d'avant nommerait une feuille par son ancien nom, qu'une autre a pu prendre.
+    if (!perdues || operations.some(renomme)) allers.vider();
   }
   if (gardees) return;
   // L'écran n'est pas celui de Grolot : ses résultats n'y valent rien, la page relit la feuille.
@@ -192,7 +203,8 @@ function coupesPerdues(
     return ident(feuille?.lignes[ligne] ?? '', feuille?.colonnes[colonne] ?? '');
   };
   // Des places prises avant et après un autre changement de la même demande ne se comparent pas.
-  const comparables = !illisibles && !deplacements.length && !supprimees.length;
+  const deplacees = deplacements.some(({ enBout }) => !enBout) || supprimees.length > 0;
+  const comparables = !illisibles && !deplacees;
   // Une formule que l'autre a retapée ensuite ne dit plus où sont ses cases.
   const siennes = comparables ? recrites.filter(({ id }) => suivies.get(id) !== false) : null;
   const places = ouRien(() =>
@@ -202,6 +214,18 @@ function coupesPerdues(
     perdues.set(ws, [...(perdues.get(ws) ?? []), idDe(ws, ligne, colonne)]);
   return places && perdues;
 }
+
+/** De quoi retirer de l'écran les lignes et les colonnes qu'une demande y a ajoutées, de la dernière à la première. */
+const sansLesAjouts = (ajouts: Ajout[]): Structure[] =>
+  ajouts
+    .flatMap(({ feuille, axe, ids }) =>
+      intervalles(ids.map((id) => feuille[axe].indexOf(id)).filter((rang) => rang >= 0)).map((bornes): Structure => ({
+        type: `${axe}-`,
+        ws: feuille.wsId,
+        ...bornes,
+      })),
+    )
+    .sort((a, b) => ('debut' in b ? b.debut : 0) - ('debut' in a ? a.debut : 0));
 
 /** La pile d'annulation ne fait jamais refuser une écriture : ce qu'elle ne sait pas suivre l'efface. */
 function ouRien<T>(relever: () => T): T | null {
@@ -225,10 +249,16 @@ function remaniees(operations: Operation[], ombre: Ombre): Remaniees {
   };
 }
 
+/** Lignes ou colonnes qu'une demande ajoute. */
+type Ajout = { feuille: FeuilleOmbre; axe: 'lignes' | 'colonnes'; ids: string[] };
+
 /** Ce qu'une demande a touché, pour en contrôler le résultat. */
 type Suivi = {
   touchees: Set<FeuilleOmbre>;
   deplacements: Deplacement[];
+  ajouts: Ajout[];
+  /** Lignes et colonnes ajoutées ou retirées, chacune par le premier identifiant qu'elle a eu. */
+  remanies: string[];
   supprimees: { feuille: FeuilleOmbre; index: number }[];
   /** Dernier contenu écrit dans chaque case, par ses identifiants. */
   demandees: Map<string, CelluleLue>;
@@ -255,12 +285,22 @@ const recritLesFormules = (operation: Operation) =>
  */
 function releverLesSuivies(
   ws: any,
+  { feuilles: connues }: Ombre,
+  feuille: FeuilleOmbre,
   ids: string[],
   ecritures: Ecriture[],
-  { suivies, recrites }: Pick<Suivi, 'suivies' | 'recrites'>,
+  suivi: Suivi,
   remaniee: boolean,
   dites: ReadonlySet<string>,
 ): void {
+  const { suivies, recrites, ajouts } = suivi;
+  let sansAjouts: Reecriture | null = null;
+  // Une ligne ajoutée au bord d'une plage l'agrandit : la formule n'en lit pas moins ses cases d'avant, à leur place.
+  const litAussiUnAjout = (avant: string, apres: string) => {
+    if (!ajouts.length) return false;
+    sansAjouts ??= new Reecriture(connues, sansLesAjouts(ajouts));
+    return sansAjouts.memesCases(avant, apres, feuille.id);
+  };
   const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
   const montrees = lireCases(ws, places);
   ecritures.forEach(({ ligne, colonne, cellule }, rang) => {
@@ -270,15 +310,15 @@ function releverLesSuivies(
       const suivie = dites.has(id) && suivies.get(id) !== false && avant && apres && referencesRecrites(avant, apres);
       suivies.set(id, Boolean(suivie));
       // La même formule n'a changé que de cases remplies : sa place s'est libérée, ou ne l'est plus.
-      if (suivie && !memeFormule(avant, apres))
-        recrites.push({ id, ws: String(ws.getId()), ligne, colonne, avant, apres });
+      if (suivie && !memeFormule(avant, apres) && !litAussiUnAjout(avant, apres))
+        recrites.push({ id, ws: feuille.wsId, ligne, colonne, avant, apres });
     } else if (cellule.f && remaniee && !suivies.has(id)) suivies.set(id, true);
   });
 }
 
 /** Écrit les opérations dans l'éditeur, action ouverte. Une opération inconnue vient d'une version plus récente de Grolot. */
 function ecrire(win: any, builder: any, ombre: Ombre, operations: Operation[], suivi: Suivi): void {
-  const { touchees, deplacements, supprimees, demandees, aRelever, cases, ecran, ordre } = suivi;
+  const { touchees, deplacements, ajouts, remanies, supprimees, demandees, aRelever, cases, ecran, ordre } = suivi;
   const matricielles = new Matricielles();
   let remaniee = false;
   for (const op of operations) {
@@ -336,14 +376,28 @@ function ecrire(win: any, builder: any, ombre: Ombre, operations: Operation[], s
         const ids = op.ids.filter((id: string) => !liste.includes(id));
         if (!ids.length) break;
         ordre.tenir(feuille.wsId, axe, liste);
-        ordre.ajouter(feuille.wsId, axe, ids, liste[op.position], (id) => op.rendues?.[id]);
+        ordre.ajouter(
+          feuille.wsId,
+          axe,
+          ids,
+          liste[op.position],
+          (id) => op.rendues?.[id],
+          op.apres,
+          op.voisine_saisie,
+        );
+        ajouts.push({ feuille, axe, ids });
+        remanies.push(...ids.map((id: string) => ordre.origineDe(id)));
+        const deplacement = { wsId: feuille.wsId, axe, position: op.position, nombre: ids.length, ids } as const;
         if (op.position < liste.length) {
           touchees.add(feuille);
           const inserees = inserer(win, wsDe(win, feuille.wsId), axe, op.position, ids.length);
           if (!inserees || !ecran.suivre(ids)) throw new EcriturePerdue();
           rendreNeuves(win, wsDe(win, feuille.wsId), axe, inserees);
-          deplacements.push({ wsId: feuille.wsId, axe, position: op.position, nombre: ids.length, ids });
-        } else liste.push(...ids);
+          deplacements.push(deplacement);
+        } else {
+          deplacements.push({ ...deplacement, position: liste.length, enBout: true });
+          liste.push(...ids);
+        }
         touchees.add(feuille);
         break;
       }
@@ -353,6 +407,7 @@ function ecrire(win: any, builder: any, ombre: Ombre, operations: Operation[], s
         const axe = op.op.startsWith('lignes') ? 'lignes' : 'colonnes';
         const ids = new Set(op.ids);
         const retirees = intervalles(feuille[axe].flatMap((id, p) => (ids.has(id) ? [p] : [])));
+        remanies.push(...feuille[axe].flatMap((id) => (ids.has(id) ? [ordre.origineDe(id)] : [])));
         touchees.add(feuille);
         if (retirees.length) ordre.tenir(feuille.wsId, axe, feuille[axe]);
         for (const { debut, fin } of retirees.reverse()) {
@@ -384,16 +439,20 @@ function ecrire(win: any, builder: any, ombre: Ombre, operations: Operation[], s
         if (!feuille || !sheet) break;
         const ecritures: Ecriture[] = [];
         const ids: string[] = [];
+        const traduire = pourLOrdreDeLEcran(win, ombre, op.ordres ?? []);
         for (const cellule of op.cellules as CelluleDb[]) {
           const [ligne, colonne] = [feuille.lignes.indexOf(cellule.l), feuille.colonnes.indexOf(cellule.c)];
           if (ligne < 0 || colonne < 0) continue;
           ids.push(ident(cellule.l, cellule.c));
-          ecritures.push({ ligne, colonne, cellule: depuisDb(cellule) });
+          const lue = depuisDb(cellule);
+          if (lue.f) lue.f = traduire(lue.f, feuille.wsId);
+          ecritures.push({ ligne, colonne, cellule: lue });
         }
         const places = ecritures.map(({ ligne, colonne }) => cle(ligne, colonne));
         cases.set(feuille, new Set([...(cases.get(feuille) ?? []), ...places]));
         const dites = new Set((op.suivies ?? []).map(([l, c]: [string, string]) => ident(l, c)));
-        if (aRelever) releverLesSuivies(wsDe(win, feuille.wsId), ids, ecritures, suivi, remaniee, dites as Set<string>);
+        const ws = wsDe(win, feuille.wsId);
+        if (aRelever) releverLesSuivies(ws, ombre, feuille, ids, ecritures, suivi, remaniee, dites as Set<string>);
         const ecrites = matricielles.ecrire(win, sheet, feuille.wsId, ecritures);
         ecrites.forEach(({ cellule }, rang) => demandees.set(ids[rang], cellule));
         touchees.add(feuille);

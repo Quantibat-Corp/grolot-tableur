@@ -34,14 +34,11 @@ export const inverse = (geste: Remaniement): Remaniement =>
 
 /**
  * Combien des lignes ajoutées par `autre`, à la même place que celles de `geste`, vont au-dessus : celles qui y étaient avant
- * d'être retirées. Null quand il y en a entre celles de `geste`.
+ * d'être retirées. Une ligne qui était entre celles de `geste` va au-dessous : il les rend ensemble, et Grolot, qui les range
+ * chacune à sa place, redonne alors son ordre à l'écran.
  */
-function auDessus({ ordre: autres }: Remaniement, { ordre: siennes }: Remaniement): number | null {
-  if (!autres || !siennes?.length) return 0;
-  const [premiere, derniere] = [siennes[0], siennes[siennes.length - 1]];
-  if (autres.some((rang) => premiere < rang && rang < derniere)) return null;
-  return autres.filter((rang) => rang < premiere).length;
-}
+const auDessus = ({ ordre: autres }: Remaniement, { ordre: siennes }: Remaniement): number =>
+  autres && siennes?.length ? autres.filter((rang) => rang < siennes[0]).length : 0;
 
 /**
  * `geste` et `autre` partent du même état : rend le premier tel qu'il se joue après le second, null s'il n'y reste rien à
@@ -55,7 +52,6 @@ function croiser(geste: Remaniement, autre: Remaniement): Croises | null {
       if (autre.position < position) return { geste: ajout(geste, position + autre.nombre, nombre), autres: [autre] };
       if (autre.position > position) return { geste, autres: [ajout(autre, autre.position + nombre, autre.nombre)] };
       const dessus = auDessus(autre, geste);
-      if (dessus === null) return null;
       const { nombre: siennes, ordre } = autre;
       return {
         geste: ajout(geste, position + dessus, nombre),

@@ -25,6 +25,29 @@ describe('ordre des lignes, retirées comprises', () => {
     expect(ordre.rangsDe('f', 'lignes', ['a', 'b', 'x', 'y', 'c', 'z'])).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
+  it('une ligne ajoutée ailleurs se place contre la plus proche de celles que Grolot avait au-dessus d’elle', () => {
+    const places = (precedents: string[] | undefined, suivant: string | undefined, voisine?: string[]) => {
+      const ordre = new OrdreDesRangs();
+      ordre.tenir('f', 'lignes', ['a', 'b', 'c', 'd']);
+      ordre.ajouter('f', 'lignes', ['x'], suivant, neuves, precedents, voisine);
+      return ['a', 'b', 'c', 'd', 'x'].sort(
+        (un, deux) => ordre.rangsDe('f', 'lignes', [un])![0] - ordre.rangsDe('f', 'lignes', [deux])![0],
+      );
+    };
+    // `c` est retirée ici : l'écran montre `d` juste après `b`.
+    expect(places(['a', 'b'], 'd')).toEqual(['a', 'b', 'x', 'c', 'd']);
+    expect(places(['a', 'b', 'c'], 'd')).toEqual(['a', 'b', 'c', 'x', 'd']);
+    expect(places(['a', 'b', 'inconnue'], 'd')).toEqual(['a', 'b', 'x', 'c', 'd']);
+    expect(places([], 'b')).toEqual(['x', 'a', 'b', 'c', 'd']);
+    // Mise sous `c` par un écran qui la montrait encore, déjà retirée chez Grolot.
+    expect(places(['a', 'b'], 'd', ['c'])).toEqual(['a', 'b', 'c', 'x', 'd']);
+    expect(places([], 'b', ['a'])).toEqual(['a', 'x', 'b', 'c', 'd']);
+    expect(places(['a', 'b'], 'd', ['a'])).toEqual(['a', 'b', 'x', 'c', 'd']);
+    // Sans voisine connue, ou sans que Grolot les dise : juste avant celle qui la suit à l'écran.
+    expect(places(['inconnue'], 'd')).toEqual(['a', 'b', 'c', 'x', 'd']);
+    expect(places(undefined, 'd')).toEqual(['a', 'b', 'c', 'x', 'd']);
+  });
+
   it('une ligne rendue sous un autre identifiant reprend sa place, même rendue deux fois', () => {
     const ordre = new OrdreDesRangs();
     ordre.tenir('f', 'lignes', ['a', 'b', 'c']);

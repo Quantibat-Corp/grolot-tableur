@@ -9,6 +9,10 @@
 //     sheet:error si l'éditeur en a perdu, même une case, si l'une est d'un type inconnu (version plus récente de Grolot)
 //     ou sans classeur lié : à la page de rouvrir la feuille. Une ligne, une colonne ou une feuille que la copie n'a plus
 //     vient d'être retirée ici : ce qui la vise est laissé de côté, et le retrait part à Grolot ;
+//     `apres`, sur des lignes ou des colonnes insérées : celles qui les précédaient chez Grolot, la plus proche en dernier ;
+//     `voisine_saisie` : celle qui les précédait à l'écran d'où elles viennent ;
+//     `ordres`, sur des cases à formules : l'ordre des lignes et des colonnes pour lequel ces formules sont écrites, quand
+//     celui de l'écran en diffère (une ligne retirée ici n'est pas encore enregistrée) ;
 //   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
 //     la case en cours de saisie refermée ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
@@ -23,6 +27,7 @@
 //   sheet:shown { feuille }, quand l'utilisateur ouvre une autre feuille enregistrée.
 
 import { aligner, type Instantane } from './alignement';
+import { AllersRetours } from './allers-retours';
 import { garderCeQuiSeRetablit, renoncer } from './annulation';
 import { appliquer } from './application';
 import { waitForDocumentContentReady } from '../onlyoffice/open-state';
@@ -82,6 +87,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
   private recus = new ContenusRecus();
   private retraits = new Retraits();
   private ordre = new OrdreDesRangs();
+  private allers = new AllersRetours();
   /** Feuille de départ retirée à l'ouverture : Grolot la garde si elle a servi ailleurs entre-temps. */
   private depart: string | null = null;
   private sales = new Set<string>();
@@ -441,9 +447,9 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
       const signales: Structure[] = [];
       ecritures.signales = signales;
       try {
-        const { recus, retraits, ordre } = this;
+        const { recus, retraits, ordre, allers } = this;
         await this.sansEcho(() =>
-          appliquer(win, this.ombre, operations, signales, { recus, retraits, ordre, origine }),
+          appliquer(win, this.ombre, operations, signales, { recus, retraits, ordre, allers, origine }),
         );
       } finally {
         ecritures.signales = null;
@@ -565,6 +571,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.recus.vider();
     this.retraits.vider();
     this.ordre.vider();
+    this.allers.vider();
     this.sales.clear();
     this.toutSale = false;
   }

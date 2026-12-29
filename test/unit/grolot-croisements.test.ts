@@ -62,7 +62,10 @@ describe('un geste d’ici et ce que Grolot a changé sans lui', () => {
     });
   });
 
-  /** Deux retraits de lignes voisines, défaits l'un après l'autre : elles reviennent dans l'ordre d'origine. */
+  /**
+   * Deux retraits de lignes voisines, défaits l'un après l'autre : elles reviennent dans l'ordre d'origine. Une ligne qui
+   * était entre celles d'ici revient sous elles : Ctrl+Z les rend d'un bloc.
+   */
   it('rend à leur rang les lignes retirées de deux côtés au même endroit', () => {
     const rendre = (lignes: string[], { position, ordre }: Remaniement & { position: number }) =>
       lignes.toSpliced(position, 0, ...ordre!.map((rang) => LIGNES[rang]));
@@ -75,7 +78,7 @@ describe('un geste d’ici et ce que Grolot a changé sans lui', () => {
       }
       return suites;
     };
-    let [rendues, refusees] = [0, 0];
+    let [rendues, separees] = [0, 0];
     for (let retirees = 1; retirees < 3 ** 6; retirees += 1) {
       const sort = LIGNES.map((_, rang) => Math.floor(retirees / 3 ** rang) % 3);
       const rangsDe = (qui: number) => sort.flatMap((celui, rang) => (celui === qui ? [rang] : []));
@@ -87,20 +90,26 @@ describe('un geste d’ici et ce que Grolot a changé sans lui', () => {
       if (!ici.length || !eux.length) continue;
       if ([ici, eux].some((rangs) => new Set(rangs.map(place)).size > 1)) continue;
       const croises = croiserLaPile([ajoutDe(ici)], 0, [ajoutDe(eux)]);
-      if (!croises) {
-        refusees += 1;
-        expect(eux.some((rang) => ici[0] < rang && rang < ici.at(-1)!)).toBe(true);
-        continue;
-      }
       rendues += 1;
+      const entre = eux.some((rang) => ici[0] < rang && rang < ici.at(-1)!);
+      if (entre) separees += 1;
+      const attendues = entre
+        ? [...eux.filter((rang) => rang < ici[0]), ...ici, ...eux.filter((rang) => rang > ici[0])]
+        : LIGNES.map((_, rang) => rang).filter((rang) => sort[rang]);
+      const enOrdre = LIGNES.map((_, rang) => rang)
+        .filter((rang) => !sort[rang])
+        .toSpliced(place(ici[0]), 0, ...attendues)
+        .map((rang) => LIGNES[rang]);
       const depart = restantes.map((rang) => LIGNES[rang]);
-      const geste = croises.remaniements[0] as Remaniement & { position: number };
+      const geste = croises!.remaniements[0] as Remaniement & { position: number };
       expect(rendre(rendre(depart, ajoutDe(eux)), geste).length).toBe(6);
-      const apres = [ajoutDe(ici), ...(croises.etats[1] as (Remaniement & { position: number })[])];
-      expect(apres.reduce(rendre, depart), JSON.stringify({ ici, eux })).toEqual(LIGNES);
-      if (parties(eux).length === 1) expect(rendre(rendre(depart, ajoutDe(eux)), geste)).toEqual(LIGNES);
+      const apres = [ajoutDe(ici), ...(croises!.etats[1] as (Remaniement & { position: number })[])];
+      expect(apres.reduce(rendre, depart), JSON.stringify({ ici, eux })).toEqual(
+        place(ici[0]) === place(eux[0]) ? enOrdre : LIGNES,
+      );
+      if (parties(eux).length === 1 && !entre) expect(rendre(rendre(depart, ajoutDe(eux)), geste)).toEqual(LIGNES);
     }
-    expect([rendues > 100, refusees > 10]).toEqual([true, true]);
+    expect([rendues > 100, separees > 10]).toEqual([true, true]);
   });
 
   it('garde une pile entière juste, gestes faits et gestes défaits', () => {

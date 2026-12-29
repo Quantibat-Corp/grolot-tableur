@@ -2,6 +2,7 @@
 // une feuille. Le moteur les retient par leur place et par le texte de leurs formules : laissés tels quels, Ctrl+Z
 // écrirait dans la case voisine, ou une formule qui lit d'autres cases.
 
+import type { Suivie } from './allers-retours';
 import { croiserLaPile, inverse, type Remaniement } from './croisements';
 import type { Axe } from './disposition';
 import { enAnglais } from './formules';
@@ -38,15 +39,22 @@ const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 
 /** Formule gardée hors de sa case, dans l'écriture du moteur (sans `=`). */
 export type Texte = { formula?: string | null; formulaRef?: unknown };
-/** Formule d'une étendue posée ou retirée par un geste, que le moteur écrit avec son `=`. */
-export const texteDEtendue = (donnees: { formula?: string | null }): Texte => ({
-  get formula() {
-    return donnees.formula?.replace(/^=/, '');
-  },
-  set formula(texte) {
-    donnees.formula = `=${texte}`;
-  },
-});
+/** Formule d'une étendue posée ou retirée par un geste, que le moteur écrit avec son `=` ; toujours la même pour ce geste. */
+export function texteDEtendue(donnees: { formula?: string | null }): Texte {
+  const connue = etendues.get(donnees);
+  if (connue) return connue;
+  const texte: Texte = {
+    get formula() {
+      return donnees.formula?.replace(/^=/, '');
+    },
+    set formula(suivie) {
+      donnees.formula = `=${suivie}`;
+    },
+  };
+  etendues.set(donnees, texte);
+  return texte;
+}
+const etendues = new WeakMap<object, Texte>();
 type Contenu = Texte & { value?: Texte };
 type Donnees = { oOldVal?: Contenu | null; oNewVal?: Contenu | null; formula?: string | null } & {
   hyperlink?: { Location?: string | null };
@@ -63,6 +71,9 @@ type Geste = { Items: Item[]; UpdateRigions?: Record<string, any>; UndoSheetId?:
 /** Feuilles que la demande touche : lignes ou colonnes déplacées, feuille retirée, nom changé. */
 export type Remaniees = { deplacees: ReadonlySet<string>; retirees: ReadonlySet<string>; renommage: boolean };
 
+/** Gestes devenus sans effet, et formules relues, avant et après la demande. */
+type Suivis = { vides: Set<object>; suivies: Map<Texte, Suivie> };
+
 type OrdreDe = (ws: string, axe: Axe, de: { donnees: object } | { ids: readonly string[] }) => number[] | undefined;
 
 /** Formule gardée hors de sa case, telle qu'elle était avant ce geste. */
@@ -70,8 +81,7 @@ export type Gardee = { ws: string; texte: Texte; geste: object };
 
 /**
  * Relève ce que désignent ces gestes, et les formules gardées avec eux (`gardees`), avant l'écriture de Grolot ; ceux
- * jusqu'à `rang` sont faits, les autres défaits. Rend de quoi les mettre à jour ensuite, qui rend les gestes devenus sans
- * effet. Null si l'un d'eux ne peut pas suivre : il désigne une feuille par son rang, tient à des cases que Grolot a ouvertes
+ * jusqu'à `rang` sont faits, les autres défaits. Rend de quoi les mettre à jour ensuite. Null si l'un d'eux ne peut pas suivre : il désigne une feuille par son rang, tient à des cases que Grolot a ouvertes
  * ou entamées, ou n'est pas de ceux qu'on sait lire. `ordreDe` : rangs, retirées comprises, des lignes ou des colonnes qu'un
  * geste d'ici a retirées (`donnees`) ou que Grolot a ajoutées (`ids`).
  */
@@ -82,7 +92,7 @@ export function suivreLesGestes(
   gardees: Gardee[],
   { deplacees, retirees, renommage }: Remaniees,
   ordreDe: OrdreDe = () => undefined,
-): ((deplacements: Deplacement[]) => Set<object> | null) | null {
+): ((deplacements: Deplacement[]) => Suivis | null) | null {
   const { AscCH: types, AscCommonExcel: moteur } = win;
   const { wbModel: classeur } = win.Asc.editor;
   const [parRangs, connus] = [genresDe(types, PAR_RANGS), genresDe(types, DANS_LEUR_FEUILLE)];
@@ -187,20 +197,26 @@ export function suivreLesGestes(
       const ordre = ordreDe(structure.ws, structure.type.startsWith('lignes') ? 'lignes' : 'colonnes', de);
       return ordre ? { ...structure, ordre } : structure;
     };
+    // Des lignes ajoutées en bout de feuille ne déplacent que celles qu'un geste d'ici a retirées ou ajoutées.
+    const compte = ({ enBout, wsId, axe }: Deplacement) =>
+      !enBout || remaniements.some(({ structure: { ws, type } }) => ws === wsId && type.startsWith(axe));
     const croises = croiserLaPile(
       remaniements.map(({ donnees, structure }) => avecSonOrdre(structure, { donnees })),
       debuts[rang + 1],
-      deplacements.map((deplacement) => {
+      deplacements.filter(compte).map((deplacement) => {
         const structure = structureDe(deplacement);
         return deplacement.ids ? avecSonOrdre(structure, { ids: deplacement.ids }) : structure;
       }),
     );
     if (!croises) return null;
     const { etats, remaniements: remanies } = croises;
+    const suivies = new Map<Texte, Suivie>();
     enAnglais(win, () => {
       for (const [texte, { formule, etat }] of textes) {
         for (const structure of etats[etat]) decaler(win, formule, structure);
-        texte.formula = formule.assemble(true);
+        const [avant, apres] = [texte.formula!, formule.assemble(true)];
+        texte.formula = apres;
+        suivies.set(texte, { avant, apres });
       }
     });
     const perdues = new Set<object>();
@@ -240,7 +256,7 @@ export function suivreLesGestes(
       glisser(depart, String(geste.UndoSheetId), avant);
       glisser(arrivee, String(geste.UndoSheetId), apres);
     });
-    return vides;
+    return { vides, suivies };
   };
 }
 
@@ -250,7 +266,7 @@ const structureDe = ({ wsId: ws, axe, position, nombre }: Deplacement): Structur
     : { type: `${axe}-`, ws, debut: position, fin: position - nombre - 1 };
 
 /** Le moteur récrit la formule comme il le fait pour celles des cases. */
-function decaler(win: any, formule: any, structure: Structure): void {
+export function decaler(win: any, formule: any, structure: Structure): void {
   const { gc_nMaxRow0: derniereLigne, gc_nMaxCol0: derniereColonne, CellBase, c_oNotifyType: avis } = win.AscCommon;
   const [debut, fin, sens] =
     'position' in structure

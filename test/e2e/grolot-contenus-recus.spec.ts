@@ -1,5 +1,16 @@
 import type { Frame, Page } from '@playwright/test';
-import { appliquer, envoyees, FICHIER_VIDE, lierA, lire, ouvrir, point, saisir, viderRecus } from './lib/grolot-hote';
+import {
+  appliquer,
+  envoyees,
+  feuilleNeuve,
+  FICHIER_VIDE,
+  lierA,
+  lire,
+  ouvrir,
+  point,
+  saisir,
+  viderRecus,
+} from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
 
 /** Ctrl+Z et Ctrl+Y sur un geste plus ancien que ce qu'un autre a écrit au même endroit : l'autre garde ce qu'il a écrit. */
@@ -384,4 +395,96 @@ test.describe('Grolot : Ctrl+Z et ce qu’un autre a écrit', () => {
         await page.waitForTimeout(700);
         expect(await lire(frame, 'A1:A3', 'Un')).toEqual([['un'], ['ailleurs'], ['trois']]);
       });
+
+  /** Six nombres vers le bas depuis A1, quatre vers la droite. */
+  const nombres = () => ({
+    ...feuille(),
+    cellules: [10, 20, 30, 40, 50, 60].flatMap((v, rang) => [
+      { l: `l${rang + 1}`, c: 'c1', t: 'n', v: String(v) },
+      ...(0 < rang && rang < 4 ? [{ l: 'l1', c: `c${rang + 1}`, t: 'n', v: String(v) }] : []),
+    ]),
+  });
+  /** Formules écrites par un autre, qui montre encore toutes les lignes et toutes les colonnes de la feuille. */
+  const formules = (dans: string, cases: [l: string, c: string, f: string][]) => {
+    const { id, lignes, colonnes } = nombres();
+    return {
+      op: 'cellules.ecrire',
+      feuille: dans,
+      ordres: [{ feuille: id, lignes: lignes.map((ligne) => ligne.id), colonnes: colonnes.map(({ id: c }) => c) }],
+      cellules: cases.map(([l, c, f]) => ({ l, c, t: 'n', v: '0', f })),
+    };
+  };
+
+  for (const [titre, [ligne, colonne], retrait, plage, rendue, lues, montrees] of [
+    ['la ligne 3', [2, 0], 'sansLigne', 'C6:C8', 'C7:C9', ['A4+1', 'SUM(A2:A5)', 'A6'], ['A3+1', 'SUM(A2:A4)', 'A5']],
+    ['la ligne 1', [0, 0], 'sansLigne', 'C6:C8', 'C7:C9', ['A4+1', 'SUM(A3:A5)', 'A6'], ['A3+1', 'SUM(A2:A4)', 'A5']],
+    [
+      'la colonne B',
+      [0, 1],
+      'sansColonne',
+      'B7:B9',
+      'C7:C9',
+      ['C1+1', 'SUM(A1:D1)', 'D1'],
+      ['B1+1', 'SUM(A1:C1)', 'C1'],
+    ],
+  ] as const)
+    test(`ANN-38 : ${titre} supprimée ici, une formule écrite ailleurs avant de l’apprendre lit les mêmes cases`, async ({
+      page,
+    }) => {
+      expect((await lierA(page, [nombres(), feuilleNeuve('Autre', 'v', 1)])).type).toBe('sheet:bound');
+      await choisir(page, frame, ligne, colonne);
+      await editer(frame, retrait);
+      await partis(page);
+      const ecrites = formules(
+        'u',
+        lues.map((f, rang) => [`l${rang + 7}`, 'c3', `=${f}`]),
+      );
+      const lointaines = formules(
+        'v',
+        lues.map((f, rang) => [`vl${rang + 1}`, 'vc1', `=${f.replace(/([A-D]\d(:[A-D]\d)?)/, 'Un!$1')}`]),
+      );
+      expect(await appliquer(page, [ecrites, lointaines], 'ailleurs')).toBe('sheet:applied');
+      const enListe = async (cases: string, nom: string) => (await lire(frame, cases, nom, true)).flat();
+      const loin = (textes: readonly string[]) => textes.map((f) => f.replace(/([A-D]\d(:[A-D]\d)?)/, 'Un!$1'));
+      expect(await enListe(plage, 'Un')).toEqual(montrees);
+      expect(await enListe('A1:A3', 'Autre')).toEqual(loin(montrees));
+      // Défaite, la suppression rend la ligne ou la colonne : ces formules lisent toujours les mêmes cases.
+      await defaire(page);
+      expect(await lire(frame, 'A1:A6', 'Un')).toEqual([['10'], ['20'], ['30'], ['40'], ['50'], ['60']]);
+      expect(await enListe(rendue, 'Un')).toEqual(lues);
+      expect(await enListe('A1:A3', 'Autre')).toEqual(loin(lues));
+    });
+
+  /** Lignes que montre l'écran, par leur première case ; vide pour une ligne ajoutée ailleurs. */
+  const premieres = async () => (await lire(frame, 'A1:A7', 'Un')).flat();
+  const ajoutee = (position: number, apres: string[]) => ({
+    op: 'lignes.inserer',
+    feuille: 'u',
+    position,
+    ids: ['neuve'],
+    apres,
+  });
+
+  for (const [titre, retiree, position, voisines, avant, apres] of [
+    ['sous la ligne 4', 2, 3, ['l1', 'l2', 'l4'], '10 20 40  50 60 ', '10 20 30 40  50 60'],
+    ['au-dessus de la ligne 3', 2, 2, ['l1', 'l2'], '10 20  40 50 60 ', '10 20  30 40 50 60'],
+    ['sous la ligne 3', 2, 2, ['l1', 'l2', 'l3'], '10 20  40 50 60 ', '10 20 30  40 50 60'],
+    ['en tête', 0, 0, [], ' 20 30 40 50 60 ', ' 10 20 30 40 50 60'],
+    ['au-dessus de la dernière, supprimée ici', 5, 5, ['l3', 'l4', 'l5'], '10 20 30 40 50  ', '10 20 30 40 50  60'],
+  ] as const)
+    test(`ANN-39 : une ligne ajoutée ailleurs ${titre} garde sa place, et la ligne supprimée ici revient`, async ({
+      page,
+    }) => {
+      const sixLignes = { ...nombres(), lignes: nombres().lignes.slice(0, 6) };
+      expect((await lierA(page, [sixLignes])).type).toBe('sheet:bound');
+      await saisir(page, frame, [0, 2], '=SUM(A2:A6)');
+      await choisir(page, frame, retiree, 0);
+      await editer(frame, 'sansLigne');
+      await partis(page);
+      expect(await appliquer(page, [ajoutee(position, [...voisines])], 'ailleurs')).toBe('sheet:applied');
+      expect((await premieres()).join(' ')).toBe(avant);
+      expect(await annulables(frame)).toEqual([true, false]);
+      await defaire(page);
+      expect((await premieres()).join(' ')).toBe(apres);
+    });
 });

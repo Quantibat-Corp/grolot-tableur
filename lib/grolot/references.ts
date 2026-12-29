@@ -200,6 +200,18 @@ export class Reecriture {
     return couper(formule).references.some((lue) => this.attendue(lue, ici) !== this.lieu(lue, ici));
   }
 
+  /** Ces deux formules lisent-elles les mêmes cases, une fois ces gestes faits ? Aucune n'y est perdue. */
+  memesCases(une: string, autre: string, ici: string): boolean {
+    const [a, b] = [couper(une), couper(autre)];
+    return (
+      a.textes.join('\0') === b.textes.join('\0') &&
+      a.references.every((lue, rang) => {
+        const suivie = this.attendue(lue, ici);
+        return suivie !== null && suivie === this.attendue(b.references[rang], ici);
+      })
+    );
+  }
+
   /** Aucun nombre de la formule n'atteint la première ligne touchée : elle ne lit rien de ce que ces gestes déplacent. */
   private auDessus(formule: string): boolean {
     this.premiereLigne ??= this.lirePremiereLigne();
