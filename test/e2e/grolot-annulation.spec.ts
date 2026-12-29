@@ -155,6 +155,39 @@ test.describe('Grolot : annuler et rétablir', () => {
     expect(await lire(frame, 'A1:D5')).toEqual(avant);
   });
 
+  test('ANN-39 : la ligne rendue par Ctrl+Z, où Grolot remet ce qu’un autre y avait tapé, ne repart plus par Rétablir', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    for (const remis of ['Plafonds', 'D’un autre']) {
+      await viderRecus(page);
+      await frame.evaluate(() => {
+        const api = (window as any).Asc.editor;
+        api.wb.getWorksheet().setSelection(new (window as any).Asc.Range(0, 2, 0, 2));
+        api.asc_deleteCells((window as any).Asc.c_oAscDeleteOptions.DeleteRows);
+      });
+      await page.waitForTimeout(900);
+      await viderRecus(page);
+      await raccourci(page, 'ControlOrMeta+z');
+      const [rendue] = (await envoyees(page)).find(({ op }) => op === 'lignes.inserer')!.ids;
+      expect(await appliquer(page, [ecrire(rendue, 'c2', { t: 's', v: remis })])).toBe('sheet:applied');
+      const ecran = await lire(frame, 'A1:D5');
+      expect(ecran[2][1]).toBe(remis);
+      await viderRecus(page);
+      await raccourci(page, 'ControlOrMeta+Shift+z');
+      const retirees = (await envoyees(page)).filter(({ op }) => op === 'lignes.supprimer').map(({ ids }) => ids);
+      if (remis === 'Plafonds') {
+        expect(retirees).toEqual([[rendue]]);
+        await raccourci(page, 'ControlOrMeta+z');
+        continue;
+      }
+      expect(retirees).toEqual([]);
+      expect(await lire(frame, 'A1:D5')).toEqual(ecran);
+      expect(await annulables(frame)).toEqual([false, false]);
+    }
+  });
+
   test('ANN-12 : la ligne ajoutée par « Ajouter une note », ou retirée vide, laisse défaire les gestes d’avant', async ({
     page,
   }) => {

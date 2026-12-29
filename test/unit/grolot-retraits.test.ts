@@ -61,6 +61,18 @@ describe('lignes et colonnes rendues par Ctrl+Z', () => {
     expect(retraits.suivre(ajout(4, 1), ['d'], [un], points)).toEqual(['a']);
   });
 
+  it('dit les lignes rendues que « Rétablir » retirerait encore', () => {
+    const retraits = new Retraits();
+    retraits.suivre(retrait(4, 5), ['a', 'b'], [un], points);
+    expect(retraits.rendues(points)).toEqual(new Set());
+    retraits.suivre(ajout(4, 2), ['c', 'd'], [un], points);
+    expect(retraits.rendues(points)).toEqual(new Set(['c', 'd']));
+    // Un geste neuf efface ceux à refaire.
+    expect(retraits.rendues([deux])).toEqual(new Set());
+    retraits.suivre(retrait(4, 5), ['c', 'd'], [un], points);
+    expect(retraits.rendues(points)).toEqual(new Set());
+  });
+
   it('oublie un geste que l’éditeur ne peut plus défaire', () => {
     const retraits = new Retraits();
     retraits.suivre(retrait(4, 4), ['a'], [un], points);

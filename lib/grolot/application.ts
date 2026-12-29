@@ -159,8 +159,9 @@ export async function appliquer(
     if (enPile && !perdues) annulation.terminer('effacer');
     if (perdues) {
       const { points } = annulation;
+      const rendues = retraits.rendues(points);
       for (const feuille of touchees)
-        recus.noter(win, feuille, avant.get(feuille) ?? new Map(), demandees, suivies, points, origine);
+        recus.noter(win, feuille, avant.get(feuille) ?? new Map(), demandees, suivies, points, origine, rendues);
       for (const [wsId, ids] of perdues) recus.figer(wsId, ids, points);
       if (origine === 'ailleurs') recus.noterLesTailles(ombre.feuilles, operations, points);
     } else recus.vider();

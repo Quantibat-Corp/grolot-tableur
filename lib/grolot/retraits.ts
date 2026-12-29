@@ -14,9 +14,12 @@ export const axeDe = ({ type }: Structure): Axe => (type.startsWith('lignes') ? 
 
 export class Retraits {
   private retraits: Retrait[] = [];
+  /** Retraits défaits, et les identifiants sous lesquels leurs lignes ou leurs colonnes sont revenues. */
+  private defaits: Pick<Retrait, 'geste' | 'ids'>[] = [];
 
   vider(): void {
     this.retraits = [];
+    this.defaits = [];
   }
 
   /**
@@ -34,6 +37,7 @@ export class Retraits {
     if ('debut' in evenement) {
       const geste = gestes[gestes.length - 1];
       this.retraits = this.retraits.filter((retrait) => points.includes(retrait.geste));
+      this.defaits = this.defaits.filter((defait) => defait.geste !== geste);
       const rangs = geste && this.rangsDe(geste, evenement);
       if (rangs) this.retraits.push({ geste, ws, axe, rangs, ids });
       return null;
@@ -47,9 +51,16 @@ export class Retraits {
         retrait.axe === axe &&
         from === evenement.position &&
         to - from + 1 === evenement.nombre;
-      if (rendu) return this.retraits.splice(rang, 1)[0].ids;
+      if (!rendu) continue;
+      this.defaits.push({ geste: retrait.geste, ids });
+      return this.retraits.splice(rang, 1)[0].ids;
     }
     return null;
+  }
+
+  /** Lignes et colonnes rendues par Ctrl+Z, tant que « Rétablir » peut les retirer encore. */
+  rendues(points: readonly object[]): Set<string> {
+    return new Set(this.defaits.flatMap(({ geste, ids }) => (points.includes(geste) ? ids : [])));
   }
 
   /** Identifiants des lignes ou des colonnes que ce geste a retirées, d'après ce que l'éditeur garde de lui. */

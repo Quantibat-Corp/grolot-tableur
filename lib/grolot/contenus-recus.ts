@@ -149,7 +149,8 @@ export class ContenusRecus {
   /**
    * Retient ce qu'une écriture de Grolot a changé dans `feuille`, les gestes `points` étant déjà faits ; ce qu'une case a
    * reçu avant y reste. `suivies` : une formule qui n'a fait que suivre des lignes, des colonnes ou un nom de feuille n'est
-   * de personne (vrai) ; un contenu changé en route est de l'autre, même remis comme il était (faux).
+   * de personne (vrai) ; un contenu changé en route est de l'autre, même remis comme il était (faux). `rendues` : lignes et
+   * colonnes rendues par Ctrl+Z, où même la réponse de Grolot à un envoi d'ici remet ce qu'un autre y avait mis.
    */
   noter(
     win: any,
@@ -159,13 +160,15 @@ export class ContenusRecus {
     suivies: ReadonlyMap<string, boolean>,
     points: readonly object[],
     origine: Origine | undefined,
+    rendues: ReadonlySet<string>,
   ): void {
-    if (!origine || !points.length) return;
+    if (!points.length || !(origine || rendues.size)) return;
     const recus = this.recus.get(feuille.wsId) ?? new Map<string, Recu>();
     const lignes = new Set(feuille.lignes);
     const faits = new WeakSet(points);
     for (const id of demandees.keys()) {
-      if (!lignes.has(id.split('|')[0])) continue;
+      const [ligne, colonne] = id.split('|');
+      if (!lignes.has(ligne) || !(origine || rendues.has(ligne) || rendues.has(colonne))) continue;
       const [ancienne, montree] = [avant.get(id) ?? VIDE, feuille.cellules.get(id) ?? VIDE];
       const recu = recus.get(id);
       if (origine === 'remise') {
