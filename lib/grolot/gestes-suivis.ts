@@ -7,7 +7,14 @@ import type { Axe } from './disposition';
 import { enAnglais } from './formules';
 import { dAffichage, genresDe, PAR_RANGS } from './genres-de-gestes';
 import type { Structure } from './ombre';
-import { retenuesDe, retenuesDesListes, suivre, type Retenue, type Suite } from './places-des-gestes';
+import {
+  retenuesDe,
+  retenuesDesListes,
+  retenuesDUneEtendue,
+  suivre,
+  type Retenue,
+  type Suite,
+} from './places-des-gestes';
 import { deplacer, referencesDe } from './references';
 import type { Deplacement } from './selection';
 
@@ -31,8 +38,17 @@ const DE_FEUILLE_EN_FEUILLE = /:(?:'[^']*'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 
 /** Formule gardée hors de sa case, dans l'écriture du moteur (sans `=`). */
 export type Texte = { formula?: string | null; formulaRef?: unknown };
+/** Formule d'une étendue posée ou retirée par un geste, que le moteur écrit avec son `=`. */
+export const texteDEtendue = (donnees: { formula?: string | null }): Texte => ({
+  get formula() {
+    return donnees.formula?.replace(/^=/, '');
+  },
+  set formula(texte) {
+    donnees.formula = `=${texte}`;
+  },
+});
 type Contenu = Texte & { value?: Texte };
-type Donnees = { oOldVal?: Contenu | null; oNewVal?: Contenu | null } & {
+type Donnees = { oOldVal?: Contenu | null; oNewVal?: Contenu | null; formula?: string | null } & {
   hyperlink?: { Location?: string | null };
   bFilter?: boolean;
 };
@@ -75,7 +91,7 @@ export function suivreLesGestes(
     classeur.aWorksheets.map((ws: any) => [ws.getName().toLowerCase(), String(ws.getId())]),
   );
   // Un geste désigne les rangs de son moment : `etat` compte les ajouts et les retraits de lignes ou de colonnes d'avant.
-  const places = new Map<Donnees, { retenues: Retenue[]; etat: number }>();
+  const places = new Map<object, { retenues: Retenue[]; etat: number }>();
   const textes = new Map<Texte, { formule: any; etat: number }>();
   const remaniements: { donnees: Rangs; structure: Structure }[] = [];
 
@@ -84,12 +100,14 @@ export function suivreLesGestes(
     if (!texte?.formula) return true;
     const relevee = textes.get(texte);
     if (relevee) return relevee.etat === etat;
-    if (texte.formulaRef && deplacees.has(ici)) return false;
     if (DE_FEUILLE_EN_FEUILLE.test(texte.formula)) return false;
     const lues = referencesDe(texte.formula).map(({ feuille: nom }) =>
       nom === undefined ? ici : (nommees.get(nom.toLowerCase()) ?? ''),
     );
     if (lues.some((lue) => retirees.has(lue))) return false;
+    if ((places.get(texte)?.etat ?? etat) !== etat) return false;
+    if (texte.formulaRef && deplacees.has(ici))
+      places.set(texte, { retenues: retenuesDUneEtendue(ici, texte, 'formulaRef'), etat });
     if (!lues.some((lue) => deplacees.has(lue) || (renommage && lue !== ici))) return true;
     // Feuille supprimée par un geste d'ici : le moteur ne la rendrait pas avec ses formules à jour.
     const ws = classeur.getWorksheetById(ici);
@@ -111,7 +129,7 @@ export function suivreLesGestes(
   const suit = (item: Item, place: number, dernier: number): boolean => {
     const { Class: classe, Type: genre, SheetId, Data: donnees } = item;
     if (genre === types.historyitem_Unknown) return true;
-    if (SheetId == null) return false;
+    if (SheetId == null) return affichage(item);
     const ici = String(SheetId);
     if (retirees.has(ici)) return false;
     if (affichage(item)) return true;
@@ -139,6 +157,7 @@ export function suivreLesGestes(
     const suivant = recrite(item) && place < dernier ? etat + 1 : etat;
     const relu = (contenu: Contenu | null | undefined, moment: number) =>
       relever(contenu, ici, moment) && relever(contenu?.value, ici, moment);
+    if (classe === moteur.g_oUndoRedoArrayFormula) return relever(texteDEtendue(donnees), ici, etat);
     return relu(donnees?.oOldVal, etat) && relu(donnees?.oNewVal, suivant);
   };
 

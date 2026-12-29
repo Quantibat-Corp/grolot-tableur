@@ -52,6 +52,12 @@ const plageDe = (ws: string, plage: any, tenues: Tenues = {}, retirer?: () => bo
         { ws, axe: 'colonnes', donnees: plage, debut: 'c1', fin: 'c2', tenue: tenues.colonnes, retirer },
       ];
 
+/** Étendue d'une formule, qui ne peut être ni ouverte ni entamée. Le moteur la partage avec la case : la sienne reste. */
+export const retenuesDUneEtendue = (ws: string, donnees: any, nom: string): Retenue[] => {
+  donnees[nom] = donnees[nom].clone();
+  return plageDe(ws, donnees[nom], ENTIERE);
+};
+
 const avantApres = (ws: string, { from, to }: any): Retenue[] => [...plageDe(ws, from), ...plageDe(ws, to)];
 
 /** Plages d'une liste ; elle tient tant qu'il lui en reste une. */
@@ -118,6 +124,8 @@ export function retenuesDe(win: any): (item: Item) => Retenue[] | null {
     if (classe === moteur.g_oUndoRedoCell) return caseDe(ws, donnees);
     if (classe === moteur.g_oUndoRedoRow || classe === moteur.g_oUndoRedoCol) return entiere(ws, donnees);
     if (classe === moteur.g_oUndoRedoComment) return note(ws, donnees);
+    if (classe === moteur.g_oUndoRedoArrayFormula)
+      return donnees.range ? retenuesDUneEtendue(ws, donnees, 'range') : null;
     if (classe === moteur.g_oUndoRedoSortState && !donnees.bFilter) return tri(ws, donnees);
     if (classe !== moteur.g_oUndoRedoWorksheet) return null;
     return parGenre.get(genre)?.(ws, donnees) ?? null;

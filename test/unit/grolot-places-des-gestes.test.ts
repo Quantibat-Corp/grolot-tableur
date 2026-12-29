@@ -18,7 +18,7 @@ const GENRES = [
   'Null',
 ];
 const types = Object.fromEntries(GENRES.map((nom, rang) => [`historyitem_Worksheet_${nom}`, rang]));
-const CLASSES = ['Cell', 'Row', 'Col', 'Comment', 'SortState', 'Worksheet'].map((nom) => [
+const CLASSES = ['ArrayFormula', 'Cell', 'Row', 'Col', 'Comment', 'SortState', 'Worksheet'].map((nom) => [
   `g_oUndoRedo${nom}`,
   { nom },
 ]);
@@ -129,6 +129,17 @@ describe('places qu’un geste retient', () => {
 
   it('couper vers une autre feuille laisse dans celle d’arrivée un élément sans effet', () => {
     expect(deFeuille('Null', {})).toEqual([]);
+  });
+
+  it('l’étendue d’une formule suit entière, sans bouger celle que la case partage avec le geste', () => {
+    const deLaCase = { ...plage(2, 4), clone: () => plage(2, 4) };
+    const donnees = { range: deLaCase as ReturnType<typeof plage>, formula: '=A1:A3' };
+    expect(jouer(moteur()('ArrayFormula', donnees), ajout(0), gauche(0))).toEqual(['suivie', 'suivie']);
+    expect([donnees.range, deLaCase.r1]).toEqual([plage(3, 5, 2, 2), 2]);
+    for (const dedans of [ajout(4), retrait(4)]) {
+      donnees.range = { ...plage(3, 5), clone: () => plage(3, 5) } as ReturnType<typeof plage>;
+      expect(jouer(moteur()('ArrayFormula', donnees), dedans)).toEqual(['impossible', 'suivie']);
+    }
   });
 
   it('un geste inconnu ne se suit pas', () => {

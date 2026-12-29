@@ -155,6 +155,37 @@ test.describe('Grolot : annuler et rétablir', () => {
     expect(await lire(frame, 'A1:D5')).toEqual(avant);
   });
 
+  test('ANN-40 : une formule sur plusieurs cases se retire et se refait entière, une ligne ajoutée ailleurs au-dessus d’elle', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    const etendues = async () =>
+      (await envoyees(page)).flatMap(({ op, cellules: envoi }) =>
+        op === 'cellules.ecrire' ? envoi.map(({ l, f, s }: any) => [l, f ?? '', s?.mat ?? '']) : [],
+      );
+    await viderRecus(page);
+    await saisir(page, frame, [1, 5], '=A2:A4');
+    expect((await etendues())[0]).toEqual(['l2', '=A2:A4', '3x1d']);
+    const neuve = { op: 'lignes.inserer', feuille: 'metre', position: 0, ids: ['neuve'] };
+    expect(await appliquer(page, [neuve], 'ailleurs')).toBe('sheet:applied');
+    expect(await annulables(frame)).toEqual([true, false]);
+    await viderRecus(page);
+    await raccourci(page, 'ControlOrMeta+z');
+    expect(await etendues()).toEqual(['l2', 'l3', 'l4'].map((ligne) => [ligne, '', '']));
+    expect(await lire(frame, 'F1:F6')).toEqual(Array.from({ length: 6 }, () => ['']));
+    await viderRecus(page);
+    await raccourci(page, 'ControlOrMeta+Shift+z');
+    expect(await etendues()).toEqual([
+      ['l2', '=A3:A5', '3x1d'],
+      ['l3', '=A3:A5', ''],
+      ['l4', '=A3:A5', ''],
+    ]);
+    expect((await lire(frame, 'F1:F6')).flat()).toEqual(
+      (await lire(frame, 'A1:A6')).flat().map((v, l) => (l > 1 && l < 5 ? v : '')),
+    );
+  });
+
   test('ANN-39 : la ligne rendue par Ctrl+Z, où Grolot remet ce qu’un autre y avait tapé, ne repart plus par Rétablir', async ({
     page,
   }) => {

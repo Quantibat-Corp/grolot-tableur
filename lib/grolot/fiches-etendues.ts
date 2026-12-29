@@ -8,8 +8,9 @@
 // Le registre ne fait donc que grandir : un numéro donné vaut pour toute la séance. Une même place est réécrite sous la même
 // fiche, il reste petit ; il n'est jamais enregistré en base.
 
+import { genresDuRegistre } from './genres-de-gestes';
+
 const MARQUE = Symbol.for('grolot.fiches-etendues');
-const REGISTRE = ['Metadata', 'RichValueData', 'RichValueStructures', 'RichValueTypesInfo'];
 
 /** Garde les fiches du moteur chargé dans `win` ; sans effet si c'est déjà fait. */
 export function installerFichesEtendues(win: any): boolean {
@@ -20,7 +21,7 @@ export function installerFichesEtendues(win: any): boolean {
   if (classeur[MARQUE]) return true;
   classeur.checkRemoveMetadataByCmIndex = () => null;
   classeur.checkRemoveMetadataByVmIndex = () => null;
-  const gardes = new Set(REGISTRE.map((nom) => win.AscCH[`historyitem_Workbook_${nom}`]));
+  const gardes = genresDuRegistre(win.AscCH);
   const jouer = annulation.UndoRedo;
   annulation.UndoRedo = function (this: any, type: number, ...reste: unknown[]) {
     return gardes.has(type) ? undefined : jouer.call(this, type, ...reste);

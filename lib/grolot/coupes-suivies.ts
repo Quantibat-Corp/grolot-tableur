@@ -6,7 +6,7 @@
 import type { Plage } from './disposition';
 import { enAnglais } from './formules';
 import { dAffichage } from './genres-de-gestes';
-import type { Gardee, Texte } from './gestes-suivis';
+import { texteDEtendue, type Gardee, type Texte } from './gestes-suivis';
 import { zonesLues, type Zone } from './gestes-rejoues';
 import { Pile, type Item, type Place } from './pile-des-gestes';
 
@@ -131,16 +131,6 @@ function chercher(zone: Zone, { bandes, restees }: Dites, changee: (zone: Zone) 
   if (premiere) return autres.every((autre) => memePlace(premiere, autre)) ? premiere : null;
   return changee(zone) ? null : zone;
 }
-
-/** Formule d'une étendue posée ou retirée par un geste, que le moteur écrit avec son `=`. */
-const texteDEtendue = (donnees: { formula?: string | null }): Texte => ({
-  get formula() {
-    return donnees.formula?.replace(/^=/, '');
-  },
-  set formula(texte) {
-    donnees.formula = `=${texte}`;
-  },
-});
 
 /** Formules gardées par des gestes, chacune mise à jour une fois. */
 class FormulesSuivies {

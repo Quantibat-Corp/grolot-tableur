@@ -37,7 +37,7 @@ export class Retraits {
     if ('debut' in evenement) {
       const geste = gestes[gestes.length - 1];
       this.retraits = this.retraits.filter((retrait) => points.includes(retrait.geste));
-      this.defaits = this.defaits.filter((defait) => defait.geste !== geste);
+      this.defaits = this.defaits.filter((defait) => defait.geste !== geste && points.includes(defait.geste));
       const rangs = geste && this.rangsDe(geste, evenement);
       if (rangs) this.retraits.push({ geste, ws, axe, rangs, ids });
       return null;
