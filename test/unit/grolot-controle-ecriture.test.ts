@@ -11,6 +11,7 @@ const feuille = (cellules: Record<string, CelluleLue>, extra: Partial<FeuilleLue
   hauteurs: new Map(),
   largeurs: new Map(),
   lignesMasquees: new Set(),
+  lignesFiltrees: new Set(),
   colonnesMasquees: new Set(),
   cellules: new Map(Object.entries(cellules)),
   niveauxLignes: new Map(),

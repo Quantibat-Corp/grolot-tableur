@@ -133,6 +133,12 @@ export function rendreLesTailles(win: any, ws: any, axe: Axe, plage: Plage): voi
   else ws.setColHidden(false, debut, fin);
 }
 
+/** Dit si une ligne est prise dans un filtre appliqué, celui de la feuille ou d'un de ses tableaux Excel. */
+export function lignesFiltrees(ws: any): (ligne: number) => boolean {
+  const filtres = [ws.AutoFilter, ...(ws.TableParts ?? [])].filter((filtre) => filtre?.isApplyAutoFilter?.());
+  return (ligne) => filtres.some(({ Ref }) => Ref.r1 < ligne && ligne <= Ref.r2);
+}
+
 const sansStyle = (cible: any) => cible.setStyle(null);
 
 /**

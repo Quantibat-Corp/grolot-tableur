@@ -80,6 +80,26 @@ test.describe('Grolot : changement reçu pendant une saisie', () => {
     expect(await ecrites(page)).toMatchObject({ 'l2:c4': '12', 'l3:c4': '34' });
   });
 
+  test('SAI-11 : en quittant l’écran, la case ouverte est validée et tout part ; une formule fausse reste ouverte', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page);
+    await lier(page, frame);
+    await saisir(page, frame);
+    expect(((await envoyer(page, 'sheet:flush', { refermer: true })) as any).type).toBe('sheet:flushed');
+    expect(await ecrites(page)).toMatchObject({ 'l2:c4': '12', 'l3:c4': '34' });
+    expect(await enEdition(frame)).toBe(false);
+    const p = await point(page, frame, 1, 3);
+    await page.mouse.click(p.x, p.y);
+    await page.keyboard.type('=SUM(1;;');
+    const reponse = envoyer(page, 'sheet:flush', { refermer: true }).then(
+      () => 'rendue',
+      () => 'page fermée',
+    );
+    expect(await Promise.race([reponse, page.waitForTimeout(2_500)])).toBeUndefined();
+    expect(await ecrites(page)).toMatchObject({ 'l2:c4': '12' });
+  });
+
   test('SAI-04 : une frappe longue, avec une pause, reste entière, dans sa case', async ({ page }) => {
     const frame = await ouvrir(page);
     await lier(page, frame);

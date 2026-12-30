@@ -140,4 +140,54 @@ test.describe('Grolot : hauteurs et largeurs', () => {
     expect(apres.hauteurs[2]).toBe(hauteurs[0]);
     expect(await partis(page)).toEqual([]);
   });
+
+  test('TAI-04 : une ligne cachée par un filtre ne part pas masquée, une ligne masquée à la main le reste', async ({
+    page,
+  }) => {
+    const frame = await ouvrir(page, FICHIER_VIDE);
+    const feuille = feuilleNeuve('Un', 'u', 0, {
+      '1:1': { t: 's', v: 'Niveau' },
+      '2:1': { t: 's', v: 'RDC' },
+      '3:1': { t: 's', v: 'R+1' },
+      '4:1': { t: 's', v: 'RDC' },
+    });
+    await lierA(page, [feuille]);
+    await partis(page);
+    const filtrer = (valeur: string | null) =>
+      frame.evaluate((choix) => {
+        const { Asc, AscCommonExcel } = window as any;
+        const api = Asc.editor;
+        if (choix === null) return api.asc_clearFilter();
+        api.asc_addAutoFilter(null, api.asc_getAddFormatTableOptions('A1:A4'));
+        const options = new Asc.AutoFiltersOptions();
+        options.asc_setCellId('A1');
+        options.asc_setValues(
+          ['RDC', 'R+1'].map((niveau) => {
+            const element = new AscCommonExcel.AutoFiltersOptionsElements();
+            element.asc_setVal(niveau);
+            element.asc_setText(niveau);
+            element.asc_setVisible(niveau === choix);
+            return element;
+          }),
+        );
+        const filtre = new Asc.AutoFilterObj();
+        filtre.asc_setType(Asc.c_oAscAutoFilterTypes.Filters);
+        options.asc_setFilterObj(filtre);
+        api.asc_applyAutoFilter(options);
+      }, valeur);
+    await filtrer('RDC');
+    expect((await mesures(frame)).masquees).toEqual([false, false, true, false]);
+    expect((await partis(page)).filter(({ op }) => op === 'ligne.modifier')).toEqual([]);
+    // Un changement reçu pendant le filtre ne la rend pas masquée non plus.
+    expect(await appliquer(page, [{ op: 'lignes.inserer', feuille: 'u', position: 4, ids: ['neuve'] }])).toBe(
+      'sheet:applied',
+    );
+    expect(await partis(page)).toEqual([]);
+    await filtrer(null);
+    expect((await mesures(frame)).masquees).toEqual([false, false, false, false]);
+    expect(await partis(page)).toEqual([]);
+    expect(await agir(page, frame, (ws) => ws.setRowHidden(true, 1, 1))).toEqual([
+      { op: 'ligne.modifier', ligne: 'ul2', masquee: true },
+    ]);
+  });
 });

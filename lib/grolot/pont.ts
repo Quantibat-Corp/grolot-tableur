@@ -13,8 +13,8 @@
 //     `voisine_saisie` : celle qui les précédait à l'écran d'où elles viennent ;
 //     `ordres`, sur des cases à formules : l'ordre des lignes et des colonnes pour lequel ces formules sont écrites, quand
 //     celui de l'écran en diffère (une ligne retirée ici n'est pas encore enregistrée) ;
-//   sheet:flush { attendre? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` : une fois
-//     la case en cours de saisie refermée ;
+//   sheet:flush { attendre?, refermer? } -> sheet:flushed : envoie tout de suite les changements en attente ; `attendre` :
+//     une fois la case en cours de saisie refermée ; `refermer` : la valide d'abord, parce qu'on quitte l'écran ;
 //   sheet:activate { feuille } -> sheet:activated : affiche une feuille enregistrée ;
 //   sheet:dim { feuilles } -> sheet:dimmed : grise le nom de ces feuilles dans la barre des onglets ;
 //   sheet:select { feuille, lignes, colonne? } -> sheet:selected { lignes, colonne } ou
@@ -288,6 +288,18 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     this.vider();
   }
 
+  /** Valide la case en cours de saisie, comme Entrée. */
+  private validerLaSaisie(): void {
+    const { editor } = this.win().Asc;
+    if (editor.isCellEdited) editor.asc_closeCellEditor?.();
+  }
+
+  /** On quitte l'écran : la case ouverte est validée, puis tout part. Une formule fausse, elle, reste ouverte. */
+  private async toutRendre(): Promise<void> {
+    this.validerLaSaisie();
+    await this.saisieTerminee();
+  }
+
   /** Calcule et envoie les changements faits dans l'éditeur depuis le dernier envoi. */
   vider(): void {
     if (this.minuteur) clearTimeout(this.minuteur);
@@ -486,7 +498,7 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
     const ws = feuille ? api.wbModel.getWorksheetById?.(feuille.wsId) : undefined;
     if (!feuille || !ws) throw new Error(AUCUNE_LIGNE);
     // Une saisie en cours est validée et envoyée avant : les positions des lignes sont alors à jour.
-    if (api.isCellEdited) api.asc_closeCellEditor?.();
+    this.validerLaSaisie();
     this.vider();
     const trouvees = [...new Set(lignes.map(String))].filter((ligne) => feuille.lignes.includes(ligne));
     if (!trouvees.length) throw new Error(AUCUNE_LIGNE);
@@ -623,7 +635,15 @@ export class PontGrolot implements ReglesFeuilles, LocalisationCases, ClasseurIm
         }
         return true;
       case 'sheet:flush':
-        await this.repondre('sheet:flushed', async () => (payload.attendre ? this.saisieTerminee() : this.vider()), id);
+        await this.repondre(
+          'sheet:flushed',
+          async () => {
+            if (payload.refermer) await this.toutRendre();
+            else if (payload.attendre) await this.saisieTerminee();
+            else this.vider();
+          },
+          id,
+        );
         return true;
       default:
         return false;

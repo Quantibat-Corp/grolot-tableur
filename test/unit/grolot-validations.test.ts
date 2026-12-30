@@ -177,6 +177,7 @@ function feuilleLue(validations: ValidationLue[]): FeuilleLue {
     hauteurs: new Map(),
     largeurs: new Map(),
     lignesMasquees: new Set(),
+    lignesFiltrees: new Set(),
     colonnesMasquees: new Set(),
     cellules: new Map([['3:2', { t: 's', v: 'x' }]]),
     niveauxLignes: new Map(),

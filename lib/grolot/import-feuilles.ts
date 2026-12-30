@@ -10,6 +10,7 @@
 
 import { prepareSpreadsheetBytes } from '../converter';
 import { poserEnAnglais } from './formules';
+import { retirerLesNoms } from './noms-definis';
 
 /** Formats lus. */
 export const FORMATS_IMPORT = ['xlsx', 'xls', 'ods'] as const;
@@ -212,6 +213,7 @@ export class ImportFeuilles {
       });
       const copie = win.AscCommonExcel.g_clipboardExcel.copyProcessor;
       win.AscFormat.ExecuteNoHistory(() => {
+        retirerLesNoms(win, classeur);
         lues.forEach((ws, rang) => ws.setName(source.noms[rang]));
         // Lues comme un collage, les formules gardent le nom des feuilles du fichier : sans ce renommage, une
         // référence à « Métré » viserait la feuille Métré du classeur ouvert plutôt que « Métré (2) » importée.

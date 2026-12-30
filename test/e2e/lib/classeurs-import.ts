@@ -49,8 +49,26 @@ export function xlsxImport(): Uint8Array {
     '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
     '</styleSheet>';
-  const type = (chemin: string, contenu: string) => `<Override PartName="${chemin}" ContentType="${contenu}"/>`;
-  const FEUILLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
+  return empaqueter(
+    [
+      { nom: NOMS_XLSX[0], xml: metre },
+      { nom: NOMS_XLSX[1], xml: recap },
+    ],
+    { styles },
+  );
+}
+
+type FeuilleXlsx = { nom: string; xml: string; tableau?: string };
+
+/** Fichier xlsx de ces feuilles ; `noms` : ses noms définis, `styles` : sa feuille de styles. */
+function empaqueter(feuilles: FeuilleXlsx[], { styles, noms = '' }: { styles?: string; noms?: string }): Uint8Array {
+  const type = (chemin: string, contenu: string) =>
+    `<Override PartName="${chemin}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${contenu}+xml"/>`;
+  const relations = (liens: string[]) =>
+    `${TETE}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${liens.join('')}</Relationships>`;
+  const lien = (id: number, genre: string, cible: string) =>
+    `<Relationship Id="rId${id}" Type="${REL}/${genre}" Target="${cible}"/>`;
+  const tableaux = feuilles.flatMap(({ tableau }, rang) => (tableau ? [{ tableau, rang: rang + 1 }] : []));
   return makeStoredZip([
     {
       name: '[Content_Types].xml',
@@ -59,41 +77,116 @@ export function xlsxImport(): Uint8Array {
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
-        type('/xl/workbook.xml', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml') +
-        type('/xl/styles.xml', 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml') +
-        type('/xl/worksheets/sheet1.xml', FEUILLE) +
-        type('/xl/worksheets/sheet2.xml', FEUILLE) +
+        type('/xl/workbook.xml', 'sheet.main') +
+        (styles ? type('/xl/styles.xml', 'styles') : '') +
+        feuilles.map((_, rang) => type(`/xl/worksheets/sheet${rang + 1}.xml`, 'worksheet')).join('') +
+        tableaux.map(({ rang }) => type(`/xl/tables/table${rang}.xml`, 'table')).join('') +
         '</Types>',
     },
-    {
-      name: '_rels/.rels',
-      data:
-        TETE +
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    },
+    { name: '_rels/.rels', data: relations([lien(1, 'officeDocument', 'xl/workbook.xml')]) },
     {
       name: 'xl/workbook.xml',
       data:
         TETE +
         `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>` +
-        `<sheet name="${NOMS_XLSX[0]}" sheetId="1" r:id="rId1"/><sheet name="${NOMS_XLSX[1]}" sheetId="2" r:id="rId2"/>` +
-        '</sheets></workbook>',
+        feuilles.map(({ nom }, rang) => `<sheet name="${nom}" sheetId="${rang + 1}" r:id="rId${rang + 1}"/>`).join('') +
+        `</sheets>${noms && `<definedNames>${noms}</definedNames>`}</workbook>`,
     },
     {
       name: 'xl/_rels/workbook.xml.rels',
-      data:
-        TETE +
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
-        `<Relationship Id="rId2" Type="${REL}/worksheet" Target="worksheets/sheet2.xml"/>` +
-        `<Relationship Id="rId3" Type="${REL}/styles" Target="styles.xml"/>` +
-        '</Relationships>',
+      data: relations([
+        ...feuilles.map((_, rang) => lien(rang + 1, 'worksheet', `worksheets/sheet${rang + 1}.xml`)),
+        ...(styles ? [lien(feuilles.length + 1, 'styles', 'styles.xml')] : []),
+      ]),
     },
-    { name: 'xl/styles.xml', data: styles },
-    { name: 'xl/worksheets/sheet1.xml', data: metre },
-    { name: 'xl/worksheets/sheet2.xml', data: recap },
+    ...(styles ? [{ name: 'xl/styles.xml', data: styles }] : []),
+    ...feuilles.map(({ xml }, rang) => ({ name: `xl/worksheets/sheet${rang + 1}.xml`, data: xml })),
+    ...tableaux.flatMap(({ tableau, rang }) => [
+      {
+        name: `xl/worksheets/_rels/sheet${rang}.xml.rels`,
+        data: relations([lien(1, 'table', `../tables/table${rang}.xml`)]),
+      },
+      { name: `xl/tables/table${rang}.xml`, data: tableau },
+    ]),
   ]);
+}
+
+export const NOMS_MINUTES = ['Relevé', 'Ouvrages'];
+
+/**
+ * Minutes tenues dans Excel : une liste filtrée (lignes 3 et 5 cachées), une zone et des titres d'impression, des plages
+ * nommées, un taux nommé, un nom dont les cases ont disparu, et un tableau Excel avec sa colonne calculée et son total.
+ */
+export function xlsxMinutes(): Uint8Array {
+  const ligne = (rang: number, cases: string, cachee = false) =>
+    `<row r="${rang}"${cachee ? ' hidden="1"' : ''}>${cases}</row>`;
+  const piece = (rang: number, niveau: string, surface: number) =>
+    ligne(
+      rang,
+      texte(`A${rang}`, `Pièce ${rang}`) + texte(`B${rang}`, niveau) + nombre(`C${rang}`, surface),
+      niveau !== 'RDC',
+    );
+  const releve =
+    `${TETE}<worksheet xmlns="${MAIN}" xmlns:r="${REL}"><sheetData>` +
+    ligne(
+      1,
+      texte('A1', 'Local') +
+        texte('B1', 'Niveau') +
+        texte('C1', 'Surface') +
+        formule('E1', 'SUM(Surfaces)', 100) +
+        formule('F1', 'E1*(1+Taux)', 120) +
+        formule('G1', 'SUM(Jusquici)', 100) +
+        formule('H1', 'SUM(Perdue)+7', 7) +
+        '<c r="I1"><f t="array" ref="I1">SUM(Surfaces*2)</f><v>200</v></c>',
+    ) +
+    piece(2, 'RDC', 10) +
+    piece(3, 'R+1', 20) +
+    piece(4, 'RDC', 30) +
+    piece(5, 'R+1', 40) +
+    '</sheetData><autoFilter ref="A1:C5"><filterColumn colId="1"><filters><filter val="RDC"/></filters></filterColumn></autoFilter></worksheet>';
+  const nom = (cle: string, cible: string, attributs = '') =>
+    `<definedName name="${cle}"${attributs}>${cible}</definedName>`;
+  const ici = ' localSheetId="0"';
+  const ouvrage = (rang: number, local: string, surface: number, prix: number) =>
+    ligne(
+      rang,
+      texte(`A${rang}`, local) +
+        nombre(`B${rang}`, surface) +
+        nombre(`C${rang}`, prix) +
+        formule(`D${rang}`, 'Ouvrages[[#This Row],[Surface]]*Ouvrages[[#This Row],[Prix]]', surface * prix),
+    );
+  const entetes = ['Local', 'Surface', 'Prix', 'Total'];
+  const ouvrages =
+    `${TETE}<worksheet xmlns="${MAIN}" xmlns:r="${REL}"><sheetData>` +
+    ligne(
+      1,
+      entetes.map((entete, rang) => texte(`${'ABCD'[rang]}1`, entete)).join('') +
+        formule('F1', 'SUM(Ouvrages[Total])', 200),
+    ) +
+    ouvrage(2, 'Séjour', 10, 12) +
+    ouvrage(3, 'Bain', 5, 16) +
+    '</sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>';
+  const tableau =
+    `${TETE}<table xmlns="${MAIN}" id="1" name="Ouvrages" displayName="Ouvrages" ref="A1:D3" totalsRowShown="0">` +
+    '<autoFilter ref="A1:D3"/><tableColumns count="4">' +
+    entetes.map((entete, rang) => `<tableColumn id="${rang + 1}" name="${entete}"/>`).join('') +
+    '</tableColumns></table>';
+  return empaqueter(
+    [
+      { nom: NOMS_MINUTES[0], xml: releve },
+      { nom: NOMS_MINUTES[1], xml: ouvrages, tableau },
+    ],
+    {
+      noms:
+        nom('_xlnm._FilterDatabase', 'Relevé!$A$1:$C$5', `${ici} hidden="1"`) +
+        nom('_xlnm.Print_Area', 'Relevé!$A$1:$C$5', ici) +
+        nom('_xlnm.Print_Titles', 'Relevé!$1:$1', ici) +
+        nom('Jusquici', 'OFFSET(Relevé!$C$2,0,0,4,1)') +
+        nom('Perdue', '#REF!') +
+        nom('Surfaces', 'Relevé!$C$2:$C$5') +
+        nom('Taux', '0.2'),
+    },
+  );
 }
 
 export const NOM_ODS = 'Relevé ODS';

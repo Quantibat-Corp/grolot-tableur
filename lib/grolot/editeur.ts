@@ -4,6 +4,7 @@
 import { writeDespiteReadonly } from '../onlyoffice/readonly';
 import { lireLiens, lireNotes, poserLien, poserNote } from './annotations';
 import { poserFormule, recalculer } from './formules';
+import { sansNoms } from './noms-definis';
 import {
   casesDejaRemplies,
   cederLaPlace,
@@ -18,6 +19,7 @@ import {
 import {
   hauteurLigne,
   largeurColonne,
+  lignesFiltrees,
   lireFusions,
   lireVolets,
   niveauColonne,
@@ -61,6 +63,8 @@ export type FeuilleLue = {
   hauteurs: Map<number, number>;
   largeurs: Map<number, number>;
   lignesMasquees: Set<number>;
+  /** Lignes que cache un filtre, sur cet écran seulement. */
+  lignesFiltrees: Set<number>;
   colonnesMasquees: Set<number>;
   cellules: Map<string, CelluleLue>;
   /** Niveaux du plan (regroupement) non nuls. */
@@ -94,6 +98,8 @@ function policeDefaut(ws: any): PoliceDefaut {
 /** Valeur logique telle que Grolot la garde, quelle que soit la langue de l'éditeur qui la lit ou l'a écrite. */
 export const logique = (valeur: string): string => (/^(VRAI|TRUE|1)$/i.test(valeur) ? 'VRAI' : 'FAUX');
 
+const placeDe = ({ nRow, nCol }: any) => ({ r1: nRow, c1: nCol, r2: nRow, c2: nCol });
+
 export function lireCellule(cell: any, defaut: PoliceDefaut = POLICE_DEFAUT): CelluleLue | null {
   const formule = cell.getFormula?.() || '';
   const valeur = cell.getValueWithoutFormat?.() ?? '';
@@ -102,7 +108,7 @@ export function lireCellule(cell: any, defaut: PoliceDefaut = POLICE_DEFAUT): Ce
   const t = TYPES[cell.getType?.()] ?? 's';
   const lue: CelluleLue = { t, v: t === 'b' ? logique(cell.getValueWithoutFormat()) : String(valeur) };
   if (formule) {
-    lue.f = `=${formule}`;
+    lue.f = `=${sansNoms(cell.getFormulaParsed?.(), placeDe(cell)) ?? formule}`;
     const etendue = lireEtendue(cell);
     if (etendue) lue.m = etendue;
   }
@@ -208,6 +214,7 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
     hauteurs: new Map(),
     largeurs: new Map(),
     lignesMasquees: new Set(),
+    lignesFiltrees: new Set(),
     colonnesMasquees: new Set(),
     cellules: new Map(),
     niveauxLignes: new Map(),
@@ -225,10 +232,11 @@ export function lireFeuille(ws: any, win: any = null): FeuilleLue {
     });
   }
   annoter(ws, lue.cellules);
+  const filtree = lignesFiltrees(ws);
   for (let r = 0; r < lignes; r++) {
     const h = hauteurLigne(ws, r);
     if (h) lue.hauteurs.set(r, h);
-    if (ws.getRowHidden(r)) lue.lignesMasquees.add(r);
+    if (ws.getRowHidden(r)) (filtree(r) ? lue.lignesFiltrees : lue.lignesMasquees).add(r);
     const niveau = niveauLigne(ws, r);
     if (niveau) lue.niveauxLignes.set(r, niveau);
   }

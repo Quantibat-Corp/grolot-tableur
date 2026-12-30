@@ -766,7 +766,8 @@ export class Ombre {
   private ecartsDeTailles(feuille: FeuilleOmbre, lue: FeuilleLue, ops: Operation[]): void {
     feuille.lignes.forEach((id, r) => {
       const h = lue.hauteurs.get(r);
-      const m = lue.lignesMasquees.has(r);
+      // Un filtre ne vaut que sur cet écran : la ligne qu'il cache reste comme Grolot la connaît.
+      const m = lue.lignesFiltrees.has(r) ? feuille.lignesMasquees.has(id) : lue.lignesMasquees.has(r);
       const op: Operation = { op: 'ligne.modifier', ligne: id };
       if (h !== feuille.hauteurs.get(id)) {
         op.hauteur = h ?? null;

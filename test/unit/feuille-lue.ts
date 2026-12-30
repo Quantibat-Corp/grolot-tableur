@@ -18,6 +18,7 @@ export function feuilleLue(cellules: Record<string, any>, extra: Partial<Feuille
     hauteurs: new Map(),
     largeurs: new Map(),
     lignesMasquees: new Set(),
+    lignesFiltrees: new Set(),
     colonnesMasquees: new Set(),
     cellules: new Map(Object.entries(cellules)),
     niveauxLignes: new Map(),

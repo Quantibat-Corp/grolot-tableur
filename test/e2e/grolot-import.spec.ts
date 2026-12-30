@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test';
-import { NOM_ODS, NOMS_XLSX, odsImport, xlsxImport } from './lib/classeurs-import';
+import { NOM_ODS, NOMS_MINUTES, NOMS_XLSX, odsImport, xlsxImport, xlsxMinutes } from './lib/classeurs-import';
 import { capturer, envoyer, lier, ouvrir, recus, viderRecus } from './lib/grolot-hote';
 import { expect, test } from './lib/l0';
 import { toBase64 } from './lib/ooxml';
@@ -156,6 +156,49 @@ for (const langue of ['fr-FR', 'en-US']) {
       expect((await recus(page, 'sheet:changes')).flatMap((m) => m.payload.operations)).toEqual([
         { op: 'feuille.supprimer', feuille: ods.payload.feuilles[0] },
       ]);
+    });
+
+    test(`CLS-IMP-3 : minutes filtrées, zone d'impression, plages nommées et tableau Excel (${langue})`, async ({
+      page,
+    }) => {
+      const frame = await ouvrir(page);
+      const existante = await lier(page, frame);
+      await viderRecus(page);
+
+      const reponse = await importer(page, toBase64(xlsxMinutes()), 'Minutes.xlsx');
+      expect(reponse.type).toBe('sheet:imported');
+      expect(await noms(frame)).toEqual([existante, ...NOMS_MINUTES]);
+      const ops = (await recus(page, 'sheet:changes')).flatMap((m) => m.payload.operations);
+      const envoyees = (feuille: string) =>
+        ops
+          .filter((op: any) => op.op === 'cellules.ecrire' && op.feuille === feuille)
+          .flatMap((op: any) => op.cellules)
+          .map((c: any) => (c.f ? `${c.f} -> ${c.v}` : c.v));
+      const [releve, ouvrages] = reponse.payload.feuilles;
+      // Grolot ne garde ni nom défini ni tableau : chaque formule part avec les cases qu'elle lit.
+      expect(envoyees(releve)).toEqual(
+        expect.arrayContaining([
+          '=SUM(Relevé!$C$2:$C$5) -> 100',
+          '=E1*(1+0.2) -> 120',
+          '100',
+          '7',
+          '=SUM(Relevé!$C$2:$C$5*2) -> 200',
+        ]),
+      );
+      expect(envoyees(ouvrages)).toEqual(
+        expect.arrayContaining([
+          '=Ouvrages!$B2*Ouvrages!$C2 -> 120',
+          '=Ouvrages!$B3*Ouvrages!$C3 -> 80',
+          '=SUM(Ouvrages!$D$2:$D$3) -> 200',
+        ]),
+      );
+      // Le tableau disparaît aussi de cet écran : complété ici, il y agrandirait des sommes que les autres ne voient pas.
+      const restes = await frame.evaluate(() =>
+        (window as any).Asc.editor.wbModel.aWorksheets.flatMap((ws: any) => ws.TableParts ?? []),
+      );
+      expect(restes).toHaveLength(0);
+      // Le filtre reste sur cet écran : les lignes qu'il cache ne partent pas masquées.
+      expect(ops.filter((op: any) => op.masquee || op.lignes?.some?.((l: any) => l.m))).toEqual([]);
     });
 
     test(`CLS-IMP-2 : fichier illisible, format refusé, lecture seule (${langue})`, async ({ page }) => {

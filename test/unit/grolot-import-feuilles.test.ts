@@ -99,6 +99,7 @@ function editeur(options: { feuillesFichier?: string[]; conversion?: () => never
       executeInR1C1Mode: (_r1c1: boolean, fn: () => void) => fn(),
       Workbook: class {
         aWorksheets: Feuille[] = [];
+        dependencyFormulas = { defNames: { wb: {}, sheet: {} } };
         setCommonIndexObjectsFrom() {}
       },
       BinaryFileReader: class {
@@ -109,6 +110,7 @@ function editeur(options: { feuillesFichier?: string[]; conversion?: () => never
       g_clipboardExcel: { copyProcessor: { getBinaryForCopy: (ws: Feuille) => `xslData;${ws.getName()}` } },
     },
     Asc: {
+      c_oAscDefNameType: { table: 1 },
       editor: {
         wbModel: modele,
         canEdit: () => !options.lectureSeule,
